@@ -12,6 +12,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: ./.github/actions/maven-mirror
       - name: Build servers
         run: |
           cd integration_tests/real/spring_server && ./gradlew build -x test
@@ -54,6 +55,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: ./.github/actions/maven-mirror
       - uses: actions/download-artifact@v4
         with:
           name: integration-tests-generated
@@ -77,6 +79,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: ./.github/actions/maven-mirror
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -104,6 +107,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: ./.github/actions/maven-mirror
       - uses: actions/download-artifact@v4
         with:
           name: integration-tests-generated
@@ -127,6 +131,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: ./.github/actions/maven-mirror
       - uses: actions/download-artifact@v4
         with:
           name: integration-tests-generated
@@ -150,6 +155,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: ./.github/actions/maven-mirror
       - uses: actions/download-artifact@v4
         with:
           name: integration-tests-generated
@@ -173,6 +179,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: ./.github/actions/maven-mirror
       - uses: actions/download-artifact@v4
         with:
           name: integration-tests-generated
@@ -196,6 +203,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: ./.github/actions/maven-mirror
       - uses: actions/download-artifact@v4
         with:
           name: integration-tests-generated
@@ -220,6 +228,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: ./.github/actions/maven-mirror
       - uses: actions/download-artifact@v4
         with:
           name: integration-tests-generated
@@ -245,6 +254,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: ./.github/actions/maven-mirror
       - run: make ci
 
   python-real:
@@ -260,6 +270,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: ./.github/actions/maven-mirror
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -286,6 +297,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: ./.github/actions/maven-mirror
       - uses: actions/setup-go@v5
         with:
           go-version: '1.22'

@@ -1,0 +1,12 @@
+name: Maven Central mirror
+# Maven Central answers 429 to the shared runner addresses.
+description: Resolve Maven Central artifacts from Google's mirror, for Maven and Gradle
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        mkdir -p ~/.m2 ~/.gradle/init.d
+        cp "$GITHUB_ACTION_PATH/settings.xml" ~/.m2/settings.xml
+        cp "$GITHUB_ACTION_PATH/mirror.gradle" ~/.gradle/init.d/mirror.gradle
