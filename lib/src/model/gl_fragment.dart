@@ -185,6 +185,18 @@ class GLProjection extends GLToken with GLDirectivesMixin {
     directives.forEach(addDirective);
   }
 
+  /// A copy of this field selection that also carries [directive]. The original stays as written: it is shared by
+  /// every operation that spreads its fragment, and is what gets sent to the server.
+  GLProjection withDirective(GLDirectiveValue directive) => GLProjection(
+        fragmentName: fragmentName,
+        token: tokenInfo,
+        alias: alias,
+        block: block,
+        directives: [...getDirectives(), directive],
+        arguments: arguments,
+        allFieldsSpread: allFieldsSpread,
+      );
+
   String get actualName => alias?.token ?? targetToken;
 
   String get targetToken => tokenInfo.token == allFields && fragmentName != null

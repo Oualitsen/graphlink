@@ -593,7 +593,9 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
     GLToken context, {
     List<String> extraStatements = const [],
     bool skipJsonMethods = false,
+    List<GLField> requiredFields = const [],
   }) {
+    final checks = accessors.requiredChecks(requiredFields, context, owner: recordName);
     return codeGenUtils.createRecord(
         recordName: recordName,
         components: fields.map((f) {
@@ -605,6 +607,7 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
         }).toList(),
         interfaces: interfaceNames.toList(),
         statements: [
+          if (checks.isNotEmpty) 'public $recordName ${codeGenUtils.block(checks)}',
           if (!skipJsonMethods) generateToJson(fields, context),
           if (!skipJsonMethods) generateFromJson(fields, recordName, context),
           ...extraStatements,
@@ -681,6 +684,7 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
     }
     if (typesAsRecords && def.getDirectiveByName(glInternal) == null) {
       buffer.writeln(serializeRecord(codeName, def.fields, interfaceNames, def,
+          requiredFields: _checksTypeConstructors ? def.getSerializableFields(grammar.mode) : const [],
           skipJsonMethods: shouldSkipJsonMethods(def),
           extraStatements: [if (grammar.isStoreType(def)) ..._storeMethods(def), ...generateMappingMethods(def)]));
       return buffer.toString();
@@ -690,7 +694,8 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
       "",
       if (!immutableTypeFields) accessors.generateContructor(codeName, [], "public", def, checkForNulls: typesCheckForNulls, isTypeField: true),
       "",
-      accessors.generateContructor(codeName, def.getSerializableFields(grammar.mode), immutableTypeFields ? "public" : "private", def, isTypeField: true),
+      accessors.generateContructor(codeName, def.getSerializableFields(grammar.mode), immutableTypeFields ? "public" : "private", def,
+          checkForNulls: _checksTypeConstructors, isTypeField: true),
       "",
       accessors.generateBuilder(codeName, def.getSerializableFields(grammar.mode), false),
       "",
@@ -712,6 +717,9 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
     ]));
     return buffer.toString();
   }
+
+  /// Not on a server: its resolvers build these types, and a missing value there is reported as a GraphQL field error.
+  bool get _checksTypeConstructors => typesCheckForNulls && grammar.mode == CodeGenerationMode.client;
 
   List<String> _storeMethods(GLTypeDefinition def) {
     def.addImport('$importPrefix.client.GLStore');

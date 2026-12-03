@@ -6,13 +6,14 @@ Found 2026-12-03 while building `toStore` / `fromStore` (#589).
 
 | Item | State |
 |---|---|
-| Java accepts `null` for required values | open |
+| Java accepts `null` for required values | fixed: client type constructors check them |
 | Java accepts `null` list elements | won't fix |
 | TypeScript accepts a fraction for `Long` | fixed in #590 |
 | TypeScript accepts a missing enum | open |
 | Python coerces strings and accepts `null` enum elements | open |
 | Swift writes `"unknownValue__"` in `toJson` | by design (API) |
-| Unknown enum values in the store form | fixed: rejected in all seven languages |
+| Unknown enum values in the store form | fixed in #591: rejected in all seven languages |
+| Fields of a fragment under `@include` / `@skip` generated as non-null | fixed |
 
 All open items are in `fromJson`. `toStore` / `fromStore` reject these inputs.
 
@@ -46,15 +47,14 @@ for a list or an object, missing required list, number or object.
 
 ## The bugs
 
-### 1. Java accepts `null` for required values
+### 1. Java accepts `null` for required values (fixed)
 
-- **Cause:** a Java cast lets `null` through, and `Status.fromJson(null)` returns `null`. Required-field checks are emitted
-  only for REST-reachable types (`_requiredFieldChecks` in `lib/src/serializers/java/java_serializer.dart`). Numbers, lists
-  and objects fail anyway, with a `NullPointerException`.
-- **Effect:** the getter of a required field throws a `NullPointerException` when read, away from the decoding. `toJson`
-  reads the field directly and writes the `null` out. (Seen in the database-only output.)
-- **Fix:** apply the required-field checks to GraphQL types. Apps that receive such a `null` today but never read the field
-  would start failing at decode time.
+- **Cause:** a Java cast lets `null` through, and `Status.fromJson(null)` returns `null`; only getters checked.
+- **Fix:** client type constructors (compact constructors for records) call `Objects.requireNonNull(value, "Type.field")`.
+  Server output is unchanged.
+- **Needed first:** fields under `@include` / `@skip` on a fragment, and operation root fields with them, were generated
+  as non-null, so the check would have rejected valid responses. They are nullable now (all languages, in the IR), as are
+  the shared interface fields above them.
 - **Won't fix: `null` list elements** (`[String!]`, `[Status!]`, `[Ref!]`). Decided 2026-12-03: no per-element check in
   Java `fromJson`; a bad element fails at runtime where it is used.
 
@@ -75,12 +75,10 @@ for a list or an object, missing required list, number or object.
 ## Severity
 
 A GraphQL server that follows its schema never sends these inputs; they only show with a faulty server, proxy or cache.
-Java is the worst of them.
 
 ## Suggested order
 
-1. Java required fields.
-2. TypeScript and Python.
+TypeScript and Python are what is left.
 
 Fix them in a separate PR from the data layer, since they change behaviour for existing client users. When fixing, add the
 cases to a suite that runs `fromJson`: `data_integration_tests/fixtures/store_cases.json` only exercises `fromStore`.

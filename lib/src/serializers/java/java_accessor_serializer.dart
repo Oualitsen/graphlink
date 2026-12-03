@@ -3,7 +3,6 @@ import 'package:graphlink/src/model/gl_field.dart';
 import 'package:graphlink/src/model/gl_token.dart';
 import 'package:graphlink/src/model/gl_token_with_fields.dart';
 import 'package:graphlink/src/model/gl_type_definition.dart';
-import 'package:graphlink/src/utils.dart';
 import 'package:graphlink/src/serializers/java/java_serializer.dart';
 
 class JavaAccessorSerializer {
@@ -12,18 +11,7 @@ class JavaAccessorSerializer {
 
   String generateContructor(String name, List<GLField> fields, String? modifier, GLToken context,
       {bool checkForNulls = false, bool isTypeField = false}) {
-    String nullCheck = "";
-    if (checkForNulls) {
-      var checkingFields = fields
-          .where((e) => !e.type.nullable && e.initialValue == null && !_owner.isPrimitiveType(e.type))
-          .map((e) => "Objects.requireNonNull(${e.codeName});")
-          .toList();
-
-      if (checkingFields.isNotEmpty) {
-        nullCheck = serializeListText(checkingFields, join: "\n", withParenthesis: false);
-        context.addImport(JavaImports.objects);
-      }
-    }
+    final nullCheck = checkForNulls ? requiredChecks(fields, context, owner: isTypeField ? name : null).join('\n') : '';
 
     if (fields.isNotEmpty) {
       // Add Arrays import if any field has a list-type default value.
@@ -47,6 +35,17 @@ class JavaAccessorSerializer {
         }),
       ],
     );
+  }
+
+  /// One `Objects.requireNonNull` per required field; with [owner], the failure names the field.
+  List<String> requiredChecks(List<GLField> fields, GLToken context, {String? owner}) {
+    final checks = [
+      for (final e in fields)
+        if (!e.type.nullable && e.initialValue == null && !_owner.isPrimitiveType(e.type))
+          'Objects.requireNonNull(${e.codeName}${owner == null ? '' : ', "$owner.${e.name.token}"'});',
+    ];
+    if (checks.isNotEmpty) context.addImport(JavaImports.objects);
+    return checks;
   }
 
   String generateBuilder(String name, List<GLField> fields, bool forInput) {
