@@ -80,11 +80,11 @@ void main() {
 
       // Enum non-nullable toJson and fromJson
       expect(out, contains('"role": Role.toJson(obj.role)'));
-      expect(out, contains('role: Role.fromJson(json["role"] as string)'));
+      expect(out, contains('role: Role.fromJson(GraphLinkJson.expectString(json["role"], "User.role"))'));
 
       // Enum nullable: null guard
       expect(out, contains('obj.nullableRole != null ? Role.toJson(obj.nullableRole) : obj.nullableRole'));
-      expect(out, contains('json["nullableRole"] != null ? Role.fromJson(json["nullableRole"] as string) : null'));
+      expect(out, contains('json["nullableRole"] != null ? Role.fromJson(GraphLinkJson.expectString(json["nullableRole"], "User.nullableRole")) : null'));
 
       // Nested type non-nullable
       expect(out, contains('"address": Address.toJson(obj.address)'));

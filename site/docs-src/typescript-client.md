@@ -459,7 +459,8 @@ This completes proper discriminated-union (de)serialization on the TypeScript ta
     (new generated file `client/graph-link-json.ts`) instead of casting with `as`. A value of the wrong type, a
     non-integer or unsafe integer for an `Int`, a fraction for a `Long`, or a non-finite number for a `Float` throws a `TypeError` naming the
     field, for example `Product.id: expected string, got number`. The check follows the type a scalar is mapped
-    to: an `ID` mapped to `string` accepts only strings. Regenerate. A server that sent `"19"` for an `Int` used to
+    to: an `ID` mapped to `string` accepts only strings. An enum must be a string, so a missing required enum
+    is rejected too; a string the schema does not declare is still read as `unknownValue__`. Regenerate. A server that sent `"19"` for an `Int` used to
     be accepted and is now rejected. A scalar with a codec is checked only when it declares a
     [`jsonType`](#custom-scalar-codecs).
 

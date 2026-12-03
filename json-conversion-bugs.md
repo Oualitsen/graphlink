@@ -9,13 +9,13 @@ Found 2026-12-03 while building `toStore` / `fromStore` (#589).
 | Java accepts `null` for required values | fixed: client type constructors check them |
 | Java accepts `null` list elements | won't fix |
 | TypeScript accepts a fraction for `Long` | fixed in #590 |
-| TypeScript accepts a missing enum | open |
+| TypeScript accepts a missing enum | fixed |
 | Python coerces strings and accepts `null` enum elements | open |
 | Swift writes `"unknownValue__"` in `toJson` | by design (API) |
 | Unknown enum values in the store form | fixed in #591: rejected in all seven languages |
-| Fields of a fragment under `@include` / `@skip` generated as non-null | fixed |
+| Fields of a fragment under `@include` / `@skip` generated as non-null | fixed in #592 |
 
-All open items are in `fromJson`. `toStore` / `fromStore` reject these inputs.
+The open item is in `fromJson`. `toStore` / `fromStore` reject these inputs.
 
 ## How they were checked
 
@@ -58,10 +58,11 @@ for a list or an object, missing required list, number or object.
 - **Won't fix: `null` list elements** (`[String!]`, `[Status!]`, `[Ref!]`). Decided 2026-12-03: no per-element check in
   Java `fromJson`; a bad element fails at runtime where it is used.
 
-### 2. TypeScript accepts a missing enum
+### 2. TypeScript accepts a missing enum (fixed)
 
 - **Cause:** a missing or `null` enum reaches `fromJson`, which falls back to `unknownValue__`.
-- **Fix:** check required enums and enum list elements before the fallback.
+- **Fix:** client `fromJson` requires a string (`expectString`) before the fallback, for fields and list elements.
+  Unknown strings are still read as `unknownValue__`. Server output is unchanged.
 - **Fixed: fraction for `Long`.** `fromJson` now uses `expectWholeNumber`, which rejects `1.5` and still accepts values
   beyond 2^53 (`fromStore` keeps rejecting those). The table above shows the behaviour before the fix.
 
@@ -78,9 +79,9 @@ A GraphQL server that follows its schema never sends these inputs; they only sho
 
 ## Suggested order
 
-TypeScript and Python are what is left.
+Python is what is left.
 
-Fix them in a separate PR from the data layer, since they change behaviour for existing client users. When fixing, add the
+Fix it in a separate PR from the data layer, since it changes behaviour for existing client users. When fixing, add the
 cases to a suite that runs `fromJson`: `data_integration_tests/fixtures/store_cases.json` only exercises `fromStore`.
 
 ## Known limitation, by design: Swift unknown enum values
