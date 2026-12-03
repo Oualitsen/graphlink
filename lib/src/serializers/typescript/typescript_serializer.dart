@@ -719,7 +719,9 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
       case 'boolean':
         return 'expectBoolean';
       case 'number':
-        return type.token == 'Int' || (storing && type.token == 'Long') ? 'expectInteger' : 'expectNumber';
+        if (type.token == 'Int' || (storing && type.token == 'Long')) return 'expectInteger';
+        // A server may send a Long beyond 2^53, which JSON.parse has already rounded: only fractions are rejected.
+        return type.token == 'Long' ? 'expectWholeNumber' : 'expectNumber';
     }
     return null;
   }

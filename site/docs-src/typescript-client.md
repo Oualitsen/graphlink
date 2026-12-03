@@ -457,7 +457,7 @@ This completes proper discriminated-union (de)serialization on the TypeScript ta
 !!! danger "Breaking change in v6.0.0: run-time type checks"
     The generated `fromJson` of every type and input, and the result of a REST operation, check scalars at run time
     (new generated file `client/graph-link-json.ts`) instead of casting with `as`. A value of the wrong type, a
-    non-integer or unsafe integer for an `Int`, or a non-finite number for a `Float` throws a `TypeError` naming the
+    non-integer or unsafe integer for an `Int`, a fraction for a `Long`, or a non-finite number for a `Float` throws a `TypeError` naming the
     field, for example `Product.id: expected string, got number`. The check follows the type a scalar is mapped
     to: an `ID` mapped to `string` accepts only strings. Regenerate. A server that sent `"19"` for an `Int` used to
     be accepted and is now rejected. A scalar with a codec is checked only when it declares a
