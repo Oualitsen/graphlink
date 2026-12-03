@@ -1,3 +1,4 @@
+import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/serializers/gl_mapping_serializer.dart';
 import 'package:graphlink/src/serializers/code_generation_mode.dart';
 import 'package:graphlink/src/model/scalar_codec.dart';
@@ -331,6 +332,13 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
       instanceMethods.add('${toJsonPrefix}${_generateToJson(fields, def)}');
       companionMethods.add(_generateFromJson(fields, def.codeName, def));
     }
+    if (grammar.isStoreType(def)) {
+      if (grammar.storeTagsOf(def).isNotEmpty) def.addImport('$importPrefix.client.GLStore');
+      inStoreForm(() {
+        instanceMethods.add(_generateToJson(fields, def));
+        companionMethods.add(_generateFromJson(fields, def.codeName, def));
+      });
+    }
 
     if (!typesAsDataClass) {
       instanceMethods.addAll(_generateEqualsHashCode(def.codeName, fields, def));
@@ -509,13 +517,13 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
   // ── toJson ──────────────────────────────────────────────────────────────────
 
   String _generateToJson(List<GLField> fields, GLToken context) {
-    final typeName = context is GLTypeDefinition ? context.jsonTypeName : null;
+    final typeName = !storing && context is GLTypeDefinition ? context.jsonTypeName : null;
     final entries = [
       if (typeName != null) '"__typename" to "$typeName"',
-      ...fields.map((f) => '"${f.name}" to ${toJsonExpr(f.type, f.codeName)}'),
+      ...fields.map((f) => forField(f, () => '"${wireKeyOf(f)}" to ${toJsonExpr(f.type, f.codeName)}')),
     ];
     final omitNulls = context is GLInputDefinition && context.isOneOf;
-    return 'fun toJson(): $_mapType = ${codeGenUtils.constructorCall('mapOf', entries)}${omitNulls ? '.filterValues { it != null }' : ''}';
+    return 'fun ${storing ? 'toStore' : 'toJson'}(): $_mapType = ${codeGenUtils.constructorCall('mapOf', entries)}${omitNulls ? '.filterValues { it != null }' : ''}';
   }
 
   @override
@@ -530,7 +538,7 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
 
   @override
   String modelToJson(GLType type, String value) {
-    if (!carriesSourceFor(type)) return KotlinCodeGenUtils.safeCall(value, 'toJson()', type.nullable);
+    if (!carriesSourceFor(type)) return KotlinCodeGenUtils.safeCall(value, storesModel(type) ? 'toStore()' : 'toJson()', type.nullable);
     return KotlinCodeGenUtils.letCall(
         receiver: value, body: 'GraphLinkSource.attach(it.toJson(), it)', nullable: type.nullable);
   }
@@ -547,7 +555,7 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
     final codeName = resolveCodeName(type.token);
     String read(String map) => carriesSourceFor(type)
         ? 'GraphLinkSource.of($map, $codeName::class.java) { $codeName.fromJson(it) }'
-        : '$codeName.fromJson($map)';
+        : '$codeName.${storing ? 'fromStore' : 'fromJson'}($map)';
     if (type.nullable) {
       return KotlinCodeGenUtils.letCall(receiver: '($json as Map<*, *>?)', body: read('it as $_mapType'));
     }
@@ -583,25 +591,26 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
 
   String _generateFromJson(List<GLField> fields, String token, GLToken context) {
     final assignments = fields
-        .map((f) => '${f.codeName} = ${fromJsonExpr(f.type, 'map["${f.name}"]')}')
+        .map((f) => forField(f, () => '${f.codeName} = ${fromJsonExpr(f.type, 'map["${wireKeyOf(f)}"]')}'))
         .toList();
     final checks = _requiredFieldChecks(fields, context);
+    final name = storing ? 'fromStore' : 'fromJson';
     final constructed = codeGenUtils.constructorCall(token, assignments);
     if (checks.isEmpty) {
-      return '@Suppress("UNCHECKED_CAST")\nfun fromJson(map: $_mapType): $token = $constructed';
+      return '@Suppress("UNCHECKED_CAST")\nfun $name(map: $_mapType): $token = $constructed';
     }
-    return '@Suppress("UNCHECKED_CAST")\nfun fromJson(map: $_mapType): $token ${codeGenUtils.block([...checks, 'return $constructed'])}';
+    return '@Suppress("UNCHECKED_CAST")\nfun $name(map: $_mapType): $token ${codeGenUtils.block([...checks, 'return $constructed'])}';
   }
 
   List<String> _requiredFieldChecks(List<GLField> fields, GLToken context) {
     final token = context.token;
-    if (!grammar.restReachableTypeNames.contains(token)) return const [];
+    if (!storing && !grammar.restReachableTypeNames.contains(token)) return const [];
     return [
       for (final field in fields)
         if (!field.type.nullable && field.initialValue == null)
           codeGenUtils.ifStatement(
-            condition: 'map["${field.name}"] == null',
-            ifBlockStatements: ['throw IllegalArgumentException("$token.${field.name} is missing or null in the response")'],
+            condition: 'map["${wireKeyOf(field)}"] == null',
+            ifBlockStatements: ['throw IllegalArgumentException("$token.${field.name} is missing or null in the ${storing ? 'stored document' : 'response'}")'],
           ),
     ];
   }

@@ -1,0 +1,37 @@
+{
+  "schemaPaths": [
+    "../schema/store.graphql"
+  ],
+  "typeMappings": {
+    "DateTime": "String",
+    "BigDecimal": "String",
+    "Date": "String",
+    "Cents": {
+      "type": "Int",
+      "jsonType": "String",
+      "toJson": "{}.toString()",
+      "fromJson": "{}.toInt()",
+      "db": {
+        "store": "decimal"
+      }
+    },
+    "Birthday": {
+      "type": "String",
+      "db": {
+        "store": "date"
+      }
+    },
+    "Ref": {
+      "type": "String",
+      "db": {
+        "store": "objectId"
+      }
+    }
+  },
+  "outputDir": "src/main/kotlin/dev/graphlink/data/generated",
+  "mongodbConfig": {
+    "kotlin": {
+      "packageName": "dev.graphlink.data.generated"
+    }
+  }
+}

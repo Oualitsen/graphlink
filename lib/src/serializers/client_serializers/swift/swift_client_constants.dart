@@ -321,15 +321,7 @@ public struct GraphLinkPartialQuery: @unchecked Sendable {
 // swiftGraphLinkCacheEntry; it's a synthetic grammar type generated into
 // Types/GraphLinkError.swift. GraphLinkException just wraps a list of it.
 
-const swiftGraphLinkException = '''
-public struct GraphLinkException: Error, Sendable {
-    public let errors: [GraphLinkError]
-
-    public init(errors: [GraphLinkError]) {
-        self.errors = errors
-    }
-}
-
+const swiftGraphLinkDecodeError = '''
 public struct GraphLinkDecodeError: Error, Sendable, CustomStringConvertible {
     public let message: String
 
@@ -340,6 +332,17 @@ public struct GraphLinkDecodeError: Error, Sendable, CustomStringConvertible {
     public var description: String { message }
 }
 ''';
+
+const swiftGraphLinkException = '''
+public struct GraphLinkException: Error, Sendable {
+    public let errors: [GraphLinkError]
+
+    public init(errors: [GraphLinkError]) {
+        self.errors = errors
+    }
+}
+
+$swiftGraphLinkDecodeError''';
 
 // ── Resolver base ─────────────────────────────────────────────────────────────
 //

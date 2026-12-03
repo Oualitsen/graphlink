@@ -1,18 +1,19 @@
 # Data layer: MongoDB
 
-Status: all questions resolved (several marked "review later"). Written 2026-12-02, updated 2026-12-03. Vision: `data-layer-vision.md`.
+Status: all questions resolved (several marked "review later"). Written 2026-12-02, updated 2026-12-03
+(`toStore` / `fromStore` replace the runtime translation). Vision: `data-layer-vision.md`.
 Replaces the earlier phase 0 draft (Spring-bound codecs and entity classes), now deleted.
 
 ## Goal
 
 GraphLink becomes the generated client of the database, the way it is the generated client of the API. The developer
 declares entities, filters and operations in `.graphql`; GraphLink validates them and generates typed functions. A generated
-function builds a command and hands it to an adapter; the result is decoded by the `fromJson` GraphLink already generates.
+function builds a command and hands it to an adapter; the result is decoded by the generated `fromStore`.
 
 ```
-schema + declared operations ──glink──▶ typed functions ──command──▶ adapter ──▶ MongoDB
-                                               ▲                          │
-                                               └──── fromJson ◀── map ◀───┘
+schema + declared operations ──glink──▶ typed functions ──toStore──▶ command ──▶ adapter ──▶ MongoDB
+                                               ▲                                       │
+                                               └──────────── fromStore ◀──── map ◀─────┘
 ```
 
 No migrations, no DDL, no ORM semantics (vision, principles 1, 4).
@@ -26,8 +27,9 @@ No migrations, no DDL, no ORM semantics (vision, principles 1, 4).
 3. **Adapter, not driver.** Generated code depends on a generated adapter interface, as clients depend on their transport
    adapter. A reference adapter uses the official driver where one exists; without one, the user implements the interface.
    No framework (no Spring).
-4. **Reuse `fromJson`.** Documents come back as maps, are renamed and normalized by the runtime, then decoded by the
-   existing generated `fromJson`. Value conversion happens in the application, never in the query (portable to other stores).
+4. **Generated `toStore` / `fromStore`.** Database classes serialize themselves to and from the store's shape (stored
+   names, store types), decided in the IR. No runtime renaming or normalizing pass, no reflection. Conversion happens in the
+   application, never in the query.
 5. **Equality is the common case.** Every filter field has a plain equality member; operators are the advanced 10%.
 6. **Few built-in directives.** Only where nothing else can express the intent.
 
@@ -51,9 +53,44 @@ type Address { city: String! zip: String }
 - A field whose type is an entity is an error ("store the id").
 - Fields with arguments are an error on entities and on embedded types.
 - Every field type must have a codec (see Values).
-- `@glField(name: "user_name")` on an entity or embedded field sets its stored name (existing databases). The entity
-  descriptor renames it both ways, so filters, patches, sort and `fromJson` keep the GraphQL name. Allowed only on entity
-  and embedded types; two fields with the same stored name are an error. The directive takes more arguments later.
+- `@glField(name: "user_name")` on an entity or embedded field sets its stored name (existing databases). `toStore` /
+  `fromStore`, filters, patches and sort use it; code keeps the GraphQL name. Allowed only on entity and embedded types; two
+  fields with the same stored name are an error. The directive takes more arguments later.
+
+## Serialization: `toStore` / `fromStore`
+
+`toJson` / `fromJson` keep their meaning (GraphQL names, API wire format) and don't change for any existing schema.
+Database classes get a second pair:
+
+| Class | Methods |
+|---|---|
+| API types and inputs | `toJson` / `fromJson` |
+| Entities, embedded types, projected results of database operations | `toStore` / `fromStore` |
+| Filters, patches, options | `toStore` |
+| Document inputs (insert) | `toStore`, with the stored names of the entity they map to |
+| An input also used by an API operation | both pairs |
+
+```java
+user.toStore();   // { "_id": {"$oid": "65f1..."}, "user_name": "bob" }
+```
+
+- The IR decides, per field, the store key (`_id` for `@glId`, else `@glField(name:)`, else the GraphQL name) and the codec
+  (see Values). Serializers only render them.
+- `toStore` / `fromStore` are the same method names for every store; their content belongs to the store of the entity. An
+  embedded type shared by entities of two stores with different stored names is rejected when a second store arrives.
+- Enums keep their GraphQL value in both pairs.
+
+### Decoding is strict (built, all seven languages)
+
+`fromStore` fails on a missing or null non-null field, a null element of a non-null list, a value of the wrong type, and a
+typed value that doesn't carry exactly its tag. Unknown document fields are ignored. Where `fromJson` is more lenient,
+`fromStore` is stricter: Java list elements, Python numbers and booleans, TypeScript `Long` fractions.
+
+An unknown enum value never reaches the database: `fromStore` reads it as `unknownValue__` and `toStore` throws; Swift's
+`toStore` cannot throw, so its `fromStore` rejects it.
+
+`BigDecimal` travels as a string and MongoDB rewrites it (`-0.000000000000000001` comes back as `-1E-18`): compare
+decimals by value, not text.
 
 ## Config and output
 
@@ -287,9 +324,8 @@ new FindUsersOptions()
 
 → `"sort": [["createdAt", -1], ["name", 1]]` in the command; the adapter turns it into the driver's ordered sort document.
 
-- **Order:** call order is the sort order. `toJson` emits an ordered list of pairs (`[["CREATED_AT", "DESC"], ...]`). The
-  IR slot `{"$glSort": "options.sort", "entity": "User"}` makes the runtime map field names to storage names (descriptor) and
-  directions to `1` / `-1`, keeping the list.
+- **Order:** call order is the sort order. The options' `toStore` emits an ordered list of pairs with stored names and
+  directions `1` / `-1`; both are decided in the IR on the generated enums.
 - **Dynamic direction:** the direction is a value, so it can come straight from an API argument.
 - **No sort given:** natural order. There is no implicit `_id` tie-breaker; the docs warn that skip/limit paging without a
   sort is not stable.
@@ -309,19 +345,19 @@ No projection directive.
 
 ## Values
 
-The IR decides a codec per field from (type, `@glId`); the adapter converts tagged values to driver types and back.
+The IR decides a codec per field from (type, `@glId`). `toStore` writes typed values as Extended JSON tags, `fromStore`
+reads them, and the adapter converts tags to driver types and back.
 
-| GraphQL | Stored as | Read back as (before `fromJson`) |
-|---|---|---|
-| `ID` on `@glId` | `ObjectId` | hex string |
-| `ID` (other) | string | string |
-| `String`, `Boolean`, `Int`, `Long`, `Float` | same | same |
-| enum | its GraphQL value (string) | string |
-| `DateTime` | BSON date | ISO-8601 string |
-| `BigDecimal` | `Decimal128` | string |
-| `Date` | ISO string (`yyyy-MM-dd`) | `yyyy-MM-dd` |
-| list | array | list |
-| embedded type | sub-document | map |
+| GraphQL | In the `toStore` map | Stored as | Type in code |
+|---|---|---|---|
+| `ID` on `@glId` | `{"$oid": hex}` | `ObjectId` | string |
+| `ID` (other), `String`, `Boolean`, `Int`, `Long`, `Float` | same | same | same |
+| enum | its GraphQL value (string) | string | enum |
+| `DateTime` | `{"$date": ISO-8601}` | BSON date | the mapped scalar type |
+| `BigDecimal` | `{"$numberDecimal": string}` | `Decimal128` | the mapped scalar type |
+| `Date` | ISO string (`yyyy-MM-dd`) | string | the mapped scalar type |
+| list | list | array | list |
+| embedded type | its `toStore` map | sub-document | class |
 
 ### Custom scalars
 
@@ -332,7 +368,8 @@ A custom scalar on an entity answers two questions in its existing `typeMappings
 ```
 
 - `store`: how Mongo stores the JSON value (`string`, `int`, `long`, `double`, `bool`, `decimal`, `date`, `dateTime`,
-  `objectId`, `document`, `array`). The runtime applies it to what `toJson` produced and undoes it before `fromJson`.
+  `objectId`, `document`, `array`). `toStore` applies it to what the scalar's `toJson` expression produces; `fromStore`
+  undoes it before the scalar's `fromJson` expression.
   It must fit `jsonType` (`decimal`, `date`, `dateTime`, `objectId` need a String; `int`, `long` an Int), or generation fails.
 - `ordered: true`: the scalar gets `gt` / `gte` / `lt` / `lte` in its filter type and appears in sort enums.
 - No `db` entry: stored as its JSON value, equality filters only (`eq ne in nin exists`), not sortable.
@@ -350,32 +387,32 @@ neutral JSON for IR tests; each language serializer renders it as a native liter
 
 ```json
 { "find": "users",
-  "filter": { "$glFilter": "filter", "entity": "User" },
-  "projection": { "_id": 1, "name": 1 },
+  "filter": { "$gl": "filter" },
+  "projection": { "_id": 1, "user_name": 1 },
+  "sort": { "$gl": "options.sort" },
   "limit": { "$gl": "options.limit" },
   "skip":  { "$gl": "options.skip" } }
 ```
 
-Slot nodes:
+One slot node, `{"$gl": path}`: bound to a variable; null removes the key, an emptied parent is removed too. The variables
+are already in store shape, produced by `toStore`.
 
-| Node | Bound to |
-|---|---|
-| `{"$gl": path}` | a variable; null removes the key, an emptied parent is removed too |
-| `{"$glFilter": path, "entity": E}` | a filter, translated recursively with the entity descriptor |
-| `{"$glPatch": path, "entity": E}` | a patch, translated to `$set` (+ operators) |
-| `{"$glDocument": path, "entity": E}` | an inserted document (storage names, codecs) |
-| `{"$glSort": path, "entity": E}` | a list of (field, direction) pairs, kept as a list (see Adapter) |
+### Generated `toStore`
 
-### Entity descriptor
+Everything that used to need a runtime translation is generated, from member lists the IR computes:
 
-Generated per entity and embedded type: field name → storage name + codec (`id` → `_id`, `OBJECT_ID`). Used to translate
-filters, patches and documents, and to rename documents back before `fromJson`.
+- **Filter:** emits the query itself: stored names, `$eq` / `$gt` / ..., `$and` / `$or` / `$nor`, dotted paths for embedded
+  filters. Null members are omitted.
+- **Patch:** emits `$set` and the operator documents, dotted paths for embedded patches.
+- **Document input and entity:** stored names and codecs.
+- **Options:** sort pairs, `limit`, `skip`.
 
 ### Per-language runtime (static, small, no dependency)
 
-- `bind(plan, vars, descriptors)`: slot substitution, null dropping, filter / patch / document translation, codec tags.
-- `documents(result, descriptor)`: rename storage names to field names, normalize values.
-- Errors: empty filter on a write, decode errors from `fromJson`.
+- `bind(plan, vars)`: slot substitution and null dropping.
+- Value helpers used by `toStore` / `fromStore` (tagging and reading `$oid`, `$date`, `$numberDecimal`; dotted paths).
+- Errors: empty filter on a write, empty or contradictory patch, `setOnInsert` outside an upsert, decode errors from
+  `fromStore`.
 
 ### Adapter
 
@@ -437,7 +474,7 @@ Kept here so it is not forgotten. A streamed list query sends the same command; 
 public class GraphLinkDbQueries {
     private static final Map<String, Object> FIND_USERS = GLDoc.of(
         "find", "users",
-        "filter", GLDoc.of("$glFilter", "filter", "entity", "User"),
+        "filter", GLDoc.of("$gl", "filter"),
         "limit", GLDoc.of("$gl", "options.limit"),
         "skip", GLDoc.of("$gl", "options.skip"));
 
@@ -445,12 +482,12 @@ public class GraphLinkDbQueries {
 
     public List<User> findUsers(UserFilter filter, FindUsersOptions options) {
         Map<String, Object> vars = new HashMap<>();
-        vars.put("filter", filter == null ? null : filter.toJson());
-        vars.put("options", options == null ? null : options.toJson());
-        Map<String, Object> command = GLDbBinder.bind(FIND_USERS, vars, GLDbEntities.ALL);
-        List<Map<String, Object>> docs = GLDbBinder.documents(adapter.execute(command), GLDbEntities.USER);
+        vars.put("filter", filter == null ? null : filter.toStore());
+        vars.put("options", options == null ? null : options.toStore());
+        Map<String, Object> command = GLDbBinder.bind(FIND_USERS, vars);
+        List<Map<String, Object>> docs = GLDbBinder.documents(adapter.execute(command));
         List<User> result = new ArrayList<>(docs.size());
-        for (Map<String, Object> doc : docs) result.add(User.fromJson(doc));
+        for (Map<String, Object> doc : docs) result.add(User.fromStore(doc));
         return result;
     }
 }
@@ -477,11 +514,12 @@ Java 8 compatible: no records, no `var`, no `List.of`. One way to build filters 
 ## Build order (TDD)
 
 1. Register `@glEntity`, `@glId`, `@glField`, `@glFilter`, `@glPatch`, `@glAllowEmptyFilter`, the result types.
-2. IR: entities, descriptors and codecs; validation tests (inline schemas).
-3. IR: filters (members, comparison types, rules) and the neutral JSON of translated filters.
+2. Done: IR (entities, store keys and tags per field, validation) and `toStore` / `fromStore` on entities and embedded
+   types in all seven languages; `mongodbConfig` alone generates them (`generators/database_generator.dart`).
+3. IR: filters (members, comparison types, rules, the store path and operator of each member).
 4. IR: operation classification and plans; neutral JSON plan tests.
 5. Shared plan serializer (neutral JSON).
-6. Java: filters, options, descriptors, operations, runtime, adapter interface, reference Mongo adapter; serializer tests.
+6. Java: filters, patches, options, operations, runtime, adapter interface, reference Mongo adapter; serializer tests.
 7. Generator wiring and config (`mongodbConfig`).
 8. Integration tests (below).
 9. Kotlin, TypeScript, Python, Go, then Swift and Dart.
@@ -489,9 +527,10 @@ Java 8 compatible: no records, no `var`, no `List.of`. One way to build filters 
 
 ## Tests
 
-- **IR tests**: inline schemas, assertions on neutral JSON. Shared by every language.
-- **Binder conformance table**: one `cases.json` (plan + variables → expected command; document → expected map) run by every
-  language's runtime, like the fault suite's `cases.json`.
+- **IR tests**: inline schemas, assertions on members, store keys, codecs and neutral JSON plans. Shared by every language.
+- **Conformance table**: one `cases.json` run by every language against code generated from the suite's schema (filter,
+  patch, options → expected `toStore` map; operation + arguments → expected command; stored document → `fromStore` →
+  `toStore` round trip).
 - **Mock adapter**: generated code against a canned adapter per language (`integration_tests/mock/`).
 - **Real MongoDB**: every operation, every filter operator and every codec round trip against a real MongoDB container
   started and stopped by the suite Makefile, per language.

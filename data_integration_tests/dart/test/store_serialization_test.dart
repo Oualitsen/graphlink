@@ -1,0 +1,79 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:data_store_tests/generated/types/counter.dart';
+import 'package:data_store_tests/generated/types/customer.dart';
+import 'package:test/test.dart';
+
+typedef Doc = Map<String, dynamic>;
+
+class Model<T> {
+  final T Function(Doc) fromStore;
+  final Doc Function(T) toStore;
+  final T Function(Doc) fromJson;
+  final Doc Function(T) toJson;
+
+  Model(this.fromStore, this.toStore, this.fromJson, this.toJson);
+
+  Doc write(Object? value) => toStore(value as T);
+
+  void check(Doc store, Doc expectedStore, Doc expectedJson) {
+    final value = fromStore(store);
+    final expected = normalize(expectedStore);
+    expect(normalize(wire(toStore(value))), expected, reason: 'toStore');
+    expect(normalize(wire(toJson(value))), normalize(expectedJson), reason: 'toJson');
+    expect(normalize(wire(toStore(fromStore(wire(toStore(value)))))), expected, reason: 'toStore twice');
+    expect(normalize(wire(toStore(fromJson(wire(toJson(value)))))), expected, reason: 'toStore after fromJson');
+  }
+}
+
+final models = <String, Model>{
+  'Customer': Model<Customer>(Customer.fromStore, (v) => v.toStore(), Customer.fromJson, (v) => v.toJson()),
+  'Counter': Model<Counter>(Counter.fromStore, (v) => v.toStore(), Counter.fromJson, (v) => v.toJson()),
+};
+
+/// Through JSON text, as an adapter or an API would see the map.
+Doc wire(Doc value) => jsonDecode(jsonEncode(value)) as Doc;
+
+/// A missing key equals a null one.
+dynamic normalize(dynamic value) {
+  if (value is List) return value.map(normalize).toList();
+  if (value is Map) {
+    return {
+      for (final e in value.entries)
+        if (e.value != null) e.key: normalize(e.value)
+    };
+  }
+  return value;
+}
+
+void main() {
+  final path = Platform.environment['FIXTURES'] ?? '../fixtures/store_cases.json';
+  final table = jsonDecode(File(path).readAsStringSync()) as Doc;
+
+  group('documents round trip', () {
+    for (final c in (table['cases'] as List).cast<Doc>()) {
+      test(c['name'], () {
+        models[c['type']]!.check(c['store'] as Doc, (c['toStore'] ?? c['store']) as Doc, c['json'] as Doc);
+      });
+    }
+  });
+
+  group('unknown enum values are read but never written back', () {
+    for (final c in (table['unwritable'] as List).cast<Doc>()) {
+      test(c['name'], () {
+        final model = models[c['type']]!;
+        final value = model.fromStore(c['store'] as Doc);
+        expect(() => model.write(value), throwsA(anything));
+      });
+    }
+  });
+
+  group('invalid documents are rejected', () {
+    for (final c in (table['invalid'] as List).cast<Doc>()) {
+      test(c['name'], () {
+        expect(() => models[c['type']]!.fromStore(c['store'] as Doc), throwsA(anything));
+      });
+    }
+  });
+}

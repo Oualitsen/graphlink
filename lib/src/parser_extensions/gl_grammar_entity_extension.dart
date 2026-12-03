@@ -3,8 +3,12 @@ import 'package:graphlink/src/model/built_in_dirctive_definitions.dart';
 import 'package:graphlink/src/model/gl_field.dart';
 import 'package:graphlink/src/model/gl_type_definition.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 
 const mongoIdName = '_id';
+
+const _storeMembers = {'toStore', 'fromStore', 'to_store', 'from_store', 'ToStore'};
+final _validStoredName = RegExp(r'^[^.$"' "'" r'\\\x00-\x1f]+$');
 
 extension GLGrammarEntityExtension on GLParser {
   Iterable<GLTypeDefinition> get entityTypes => types.values.where(isEntity);
@@ -34,6 +38,7 @@ extension GLGrammarEntityExtension on GLParser {
 
   void validateEntities() {
     final embedded = embeddedTypes;
+    if (storeSerialization) storeTypes = {...entityTypes, ...embedded};
     for (final type in [...types.values, ...interfaces.values]) {
       if (isEntity(type)) {
         _validateId(type);
@@ -75,11 +80,27 @@ extension GLGrammarEntityExtension on GLParser {
       if (field.arguments.isNotEmpty) {
         throw ParseException('$path: fields of $kind cannot have arguments', info: field.name);
       }
-      final target = types[field.type.firstType.token];
+      final token = field.type.firstType.token;
+      if (interfaces.containsKey(token) || unions.containsKey(token)) {
+        throw ParseException("$path: '$token' is an interface or union, which cannot be stored", info: field.name);
+      }
+      final target = types[token];
+      if (target != null && target.isExternal) {
+        throw ParseException("$path: '$token' is $glExternal, which cannot be stored", info: field.name);
+      }
+      if (_storeMembers.contains(field.name.token)) {
+        throw ParseException("$path: '${field.name.token}' is the name of a generated method", info: field.name);
+      }
       if (target != null && isEntity(target)) {
         throw ParseException("$path: '${target.token}' is an entity, store its id", info: field.name);
       }
       final storedName = storedNameOf(field);
+      if (!_validStoredName.hasMatch(storedName)) {
+        throw ParseException(
+            "$path: stored name '$storedName' is not allowed: it cannot be empty or contain . \$ \\ quotes or control characters",
+            info: field.name);
+      }
+      if (storeSerialization) validateStoreCodec(type, field);
       final other = storedNames[storedName];
       if (other != null) {
         throw ParseException("$path: stored name '$storedName' is already used by ${_pathOf(type, other)}", info: field.name);

@@ -7,8 +7,9 @@ class GLScalarCodec {
   final String? toJson;
   final Set<String> imports;
   final String? jsonType;
+  final GLScalarDb? db;
 
-  const GLScalarCodec({required this.type, this.fromJson, this.toJson, this.imports = const {}, this.jsonType});
+  const GLScalarCodec({required this.type, this.fromJson, this.toJson, this.imports = const {}, this.jsonType, this.db});
 
   bool get canDecode => fromJson != null;
 
@@ -33,6 +34,7 @@ class GLScalarCodec {
       toJson: toJson,
       imports: _imports(scalar, raw['import']),
       jsonType: _jsonType(scalar, raw['jsonType']),
+      db: raw['db'] == null ? null : GLScalarDb.fromConfig(scalar, raw['db']),
     );
   }
 
@@ -66,5 +68,25 @@ class GLScalarCodec {
       throw ArgumentError('typeMappings["$scalar"].import must be a string or a list of strings, got $value.');
     }
     return Set.unmodifiable(items.cast<String>());
+  }
+}
+
+/// How a database stores the JSON value of a scalar: the `db` entry of its `typeMappings` entry.
+class GLScalarDb {
+  static const stores = {'string', 'int', 'long', 'double', 'bool', 'decimal', 'date', 'dateTime', 'objectId', 'document', 'array'};
+
+  final String store;
+  final bool ordered;
+
+  const GLScalarDb({required this.store, this.ordered = false});
+
+  factory GLScalarDb.fromConfig(String scalar, Object? raw) {
+    final key = 'typeMappings["$scalar"].db';
+    if (raw is! Map) throw ArgumentError('$key must be an object, got $raw.');
+    final store = raw['store'];
+    if (!stores.contains(store)) throw ArgumentError('$key.store must be one of ${stores.join(', ')}, got $store.');
+    final ordered = raw['ordered'] ?? false;
+    if (ordered is! bool) throw ArgumentError('$key.ordered must be a boolean, got $ordered.');
+    return GLScalarDb(store: store as String, ordered: ordered);
   }
 }

@@ -1,0 +1,170 @@
+import 'dart:io';
+
+import 'package:graphlink/src/config.dart';
+import 'package:graphlink/src/generators/python_client_generator.dart';
+import 'package:graphlink/src/io_utils.dart';
+import 'package:graphlink/src/model/gl_class_model.dart';
+import 'package:graphlink/src/model/gl_token.dart';
+import 'package:graphlink/src/model/new_parser/gl_parser.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
+import 'package:graphlink/src/serializers/client_serializers/go/go_client_serializer.dart';
+import 'package:graphlink/src/serializers/client_serializers/python/python_client_serializer.dart';
+import 'package:graphlink/src/serializers/client_serializers/swift/swift_client_constants.dart';
+import 'package:graphlink/src/serializers/client_serializers/swift/swift_client_serializer.dart';
+import 'package:graphlink/src/serializers/client_serializers/typescript/typescript_client_serializer.dart';
+import 'package:graphlink/src/serializers/dart/dart_serializer.dart';
+import 'package:graphlink/src/serializers/gl_serializer.dart';
+import 'package:graphlink/src/serializers/go/go_serializer.dart';
+import 'package:graphlink/src/serializers/java/java_serializer.dart';
+import 'package:graphlink/src/serializers/kotlin/kotlin_serializer.dart';
+import 'package:graphlink/src/serializers/python/python_serializer.dart';
+import 'package:graphlink/src/serializers/store_runtime_constants.dart';
+import 'package:graphlink/src/serializers/swift/swift_serializer.dart';
+import 'package:graphlink/src/serializers/typescript/typescript_serializer.dart';
+import 'package:graphlink/src/utils.dart';
+
+/// Writes the database classes of a `mongodbConfig`: the entities, their embedded types and enums, with `toStore` /
+/// `fromStore`, and the runtime those need.
+Future<Set<String>> generateDatabaseClasses(GLParser parser, GeneratorConfig config, DateTime started) async {
+  final language = config.mongodbConfig!.language;
+  final output = _DatabaseOutput(config.outputDir, hashComments: language is PythonClientConfig);
+  if (language is JavaClientConfig) {
+    _java(parser, config, language, output);
+  } else if (language is KotlinClientConfig) {
+    _kotlin(parser, config, language, output);
+  } else if (language is DartClientConfig) {
+    _dart(parser, config, language, output);
+  } else if (language is TypeScriptClientConfig) {
+    _typeScript(parser, config, output);
+  } else if (language is PythonClientConfig) {
+    _python(parser, config, output);
+  } else if (language is SwiftClientConfig) {
+    _swift(parser, config, language, output);
+  } else if (language is GoClientConfig) {
+    _go(parser, config, language, output);
+  } else {
+    throw ArgumentError('mongodbConfig does not support ${language.runtimeType}.');
+  }
+  final paths = (await Future.wait(output.files)).map((f) => f.path).toSet();
+  stdout.writeln('Generated ${paths.length} files in ${formatElapsedTime(started)}');
+  await cleanUpObsoleteFiles(paths);
+  return paths;
+}
+
+class _DatabaseOutput {
+  final String directory;
+  final bool hashComments;
+  final List<Future<File>> files = [];
+
+  _DatabaseOutput(this.directory, {required this.hashComments});
+
+  void add(String subdir, String fileName, String data, {String? packageName}) {
+    if (data.trim().isEmpty) return;
+    if (hashComments) {
+      files.add(saveSource(data: data, path: '$directory/$subdir/$fileName', hashCommentSource: true));
+      return;
+    }
+    files.add(writeToFile(
+        data: data, fileName: fileName, subdir: subdir, imports: [], destinationDir: directory, packageName: packageName));
+  }
+
+  void addModels(GLParser parser, GLSerializer serializer,
+      {required String enums, required String types, String? packageName}) {
+    for (final def in parser.storeEnums) {
+      add(enums, serializer.getFileNameFor(def), serializer.serializeEnumDefinition(def), packageName: packageName);
+    }
+    for (final def in parser.storeTypes) {
+      add(types, serializer.getFileNameFor(def), serializer.serializeTypeDefinition(def), packageName: packageName);
+    }
+  }
+}
+
+void _java(GLParser parser, GeneratorConfig config, JavaClientConfig java, _DatabaseOutput output) {
+  final serializer = JavaSerializer(parser,
+      immutableInputFields: java.immutableInputFields,
+      immutableTypeFields: java.immutableTypeFields,
+      inputsAsRecords: java.inputAsRecord,
+      typesAsRecords: java.typeAsRecord,
+      jspecify: java.jspecify,
+      typeMapOverrides: config.typeMappings ?? {},
+      importPrefix: java.packageName);
+  output.addModels(parser, serializer, enums: 'enums', types: 'types', packageName: java.packageName);
+  output.add('client', 'GLStore.java', 'import java.util.HashMap;\nimport java.util.Map;\n$javaStoreRuntime',
+      packageName: java.packageName);
+}
+
+void _kotlin(GLParser parser, GeneratorConfig config, KotlinClientConfig kotlin, _DatabaseOutput output) {
+  final serializer = KotlinSerializer(parser,
+      inputsAsDataClass: kotlin.inputAsDataClass,
+      typesAsDataClass: kotlin.typeAsDataClass,
+      typeMapOverrides: config.typeMappings ?? {},
+      importPrefix: kotlin.packageName);
+  output.addModels(parser, serializer, enums: 'enums', types: 'types', packageName: kotlin.packageName);
+  output.add('client', 'GLStore.kt', kotlinStoreRuntime, packageName: kotlin.packageName);
+}
+
+void _dart(GLParser parser, GeneratorConfig config, DartClientConfig dart, _DatabaseOutput output) {
+  final serializer = DartSerializer(parser,
+      typeMapOverrides: config.typeMappings ?? {}, importPrefix: createPrifix(config.outputDir, dart.packageName ?? ''));
+  output.addModels(parser, serializer, enums: 'enums', types: 'types');
+  output.add('client', 'graph_link_store.dart', dartStoreRuntime);
+}
+
+void _typeScript(GLParser parser, GeneratorConfig config, _DatabaseOutput output) {
+  final serializer = TypeScriptSerializer(parser, typeMapOverrides: config.typeMappings ?? {}, importPrefix: '');
+  final client = TypeScriptClientSerializer(parser, serializer);
+  output.addModels(parser, serializer, enums: 'enums', types: 'types');
+  output.add('client', 'graph-link-json${client.fileExtension}', serializer.serializeGlClass(client.runtime.generateJsonChecksFile()));
+  output.add('client', 'graph-link-store.ts', typeScriptStoreRuntime);
+}
+
+void _python(GLParser parser, GeneratorConfig config, _DatabaseOutput output) {
+  final serializer = PythonSerializer(parser, typeMapOverrides: config.typeMappings ?? {});
+  final client = PythonClientSerializer(parser, serializer);
+  final exports = <String>[];
+  final models = <String>[];
+  for (final def in parser.storeEnums) {
+    exports.add(pythonExportLine('enums', serializer, def.codeName, def));
+  }
+  for (final def in parser.storeTypes) {
+    exports.add(pythonExportLine('types', serializer, def.codeName, def));
+    models.add(def.codeName);
+  }
+  output.addModels(parser, serializer, enums: 'enums', types: 'types');
+  void runtime(String fileName, GLClassModel model) => output.add('client', fileName, serializer.serializeGlClass(model));
+  runtime('graph_link_model.py', client.runtime.generateModelBaseFile());
+  runtime('graph_link_json.py', client.runtime.generateJsonChecksFile());
+  output.add('client', 'graph_link_store.py', pythonStoreRuntime);
+  for (final subdir in ['enums', 'types', 'client']) {
+    output.files.add(saveSource(data: '', path: '${output.directory}/$subdir/__init__.py', hashCommentSource: true));
+  }
+  output.files.add(saveSource(data: pythonBarrel(exports, models), path: '${output.directory}/__init__.py', hashCommentSource: true));
+}
+
+void _swift(GLParser parser, GeneratorConfig config, SwiftClientConfig swift, _DatabaseOutput output) {
+  final serializer = SwiftSerializer(parser, typeMapOverrides: config.typeMappings ?? {}, importPrefix: swift.moduleName);
+  final client = SwiftClientSerializer(parser, serializer);
+  output.addModels(parser, serializer, enums: 'Enums', types: 'Types');
+  void runtime(String fileName, GLClassModel model) => output.add('Client', fileName, serializer.serializeGlClass(model));
+  runtime('GraphLinkJson.swift', client.generateJsonFile());
+  runtime('GraphLinkDecode.swift', client.generateDecodeFile());
+  runtime('GraphLinkDecodeError.swift', const GLClassModel(body: swiftGraphLinkDecodeError));
+  output.add('Client', 'GLStore.swift', 'import Foundation\n$swiftStoreRuntime');
+}
+
+void _go(GLParser parser, GeneratorConfig config, GoClientConfig go, _DatabaseOutput output) {
+  final serializer = GoSerializer(parser, packageName: go.packageName, typeMapOverrides: config.typeMappings ?? {});
+  final client = GoClientSerializer(parser, serializer);
+  void add(GLToken token, String content) => _addGo(output, serializer.getFileNameFor(token), content);
+  for (final def in parser.storeEnums) {
+    add(def, serializer.serializeEnumDefinition(def));
+  }
+  for (final def in parser.storeTypes) {
+    add(def, serializer.serializeTypeDefinition(def));
+  }
+  _addGo(output, 'graph_link_util.go', serializer.serializeGlClass(client.generateUtilFile()));
+  _addGo(output, 'graph_link_store.go', serializer.serializeGlClass(GLClassModel(body: goStoreRuntime)));
+}
+
+void _addGo(_DatabaseOutput output, String fileName, String content) =>
+    output.files.add(saveSource(data: content, path: '${output.directory}/$fileName', typescriptSource: true));

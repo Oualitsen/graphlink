@@ -198,6 +198,9 @@ class GeneratorConfig {
   final ClientConfig? clientConfig;
   final MongodbConfig? mongodbConfig;
 
+  /// A config with only `mongodbConfig`: the database classes are generated and nothing else.
+  final bool databaseOnly;
+
   CodeGenerationMode getMode() =>
       mode == 'client' ? CodeGenerationMode.client : CodeGenerationMode.server;
 
@@ -216,6 +219,7 @@ class GeneratorConfig {
     this.serverConfig,
     this.clientConfig,
     this.mongodbConfig,
+    this.databaseOnly = false,
   });
 
   factory GeneratorConfig.fromJson(Map<String, dynamic> json) {
@@ -223,9 +227,11 @@ class GeneratorConfig {
       for (final e in ((json['typeMappings'] as Map?) ?? const {}).entries)
         '${e.key}': GLScalarCodec.fromConfig('${e.key}', e.value),
     };
+    final mongodbConfig = json['mongodbConfig'] != null ? MongodbConfig.fromJson(json['mongodbConfig'] as Map<String, dynamic>) : null;
+    final databaseOnly = mongodbConfig != null && json['clientConfig'] == null && json['serverConfig'] == null;
     return GeneratorConfig(
       schemaPaths: List<String>.from(json['schemaPaths'] ?? []),
-      mode: json['mode'] ?? 'server',
+      mode: databaseOnly ? 'client' : json['mode'] ?? 'server',
       identityFields: List<String>.from(json['identityFields'] ?? []),
       typeMappings: {for (final e in scalarCodecs.entries) e.key: e.value.type},
       scalarCodecs: scalarCodecs,
@@ -236,8 +242,11 @@ class GeneratorConfig {
       mapperAsClass: _mapperAsClass(json['mapperStyle']),
       outputDir: json['outputDir'] ?? 'src/main/java',
       serverConfig: json['serverConfig'] != null ? ServerConfig.fromJson(json['serverConfig'] as Map<String, dynamic>) : null,
-      clientConfig: json['clientConfig'] != null ? ClientConfig.fromJson(json['clientConfig'] as Map<String, dynamic>) : null,
-      mongodbConfig: json['mongodbConfig'] != null ? MongodbConfig.fromJson(json['mongodbConfig'] as Map<String, dynamic>) : null,
+      clientConfig: databaseOnly
+          ? ClientConfig(mongodbConfig.language)
+          : json['clientConfig'] != null ? ClientConfig.fromJson(json['clientConfig'] as Map<String, dynamic>) : null,
+      mongodbConfig: mongodbConfig,
+      databaseOnly: databaseOnly,
     );
   }
 }
@@ -245,27 +254,15 @@ class GeneratorConfig {
 // ── Data layer config ────────────────────────────────────────────────────────
 
 class MongodbConfig {
-  final JavaMongodbConfig? java;
+  final ClientLanguageConfig language;
 
-  const MongodbConfig({this.java});
+  const MongodbConfig(this.language);
 
   factory MongodbConfig.fromJson(Map<String, dynamic> json) {
-    if (json['java'] == null) throw ArgumentError('mongodbConfig must specify one of: java');
-    return MongodbConfig(java: JavaMongodbConfig.fromJson(json['java'] as Map<String, dynamic>));
-  }
-}
-
-class JavaMongodbConfig {
-  final String packageName;
-
-  const JavaMongodbConfig({required this.packageName});
-
-  factory JavaMongodbConfig.fromJson(Map<String, dynamic> json) {
-    final packageName = json['packageName'];
-    if (packageName is! String || packageName.isEmpty) {
-      throw ArgumentError('mongodbConfig.java.packageName must be a non-empty string, got $packageName.');
+    if (json.length != 1) {
+      throw ArgumentError('mongodbConfig must specify exactly one of: dart, java, typescript, kotlin, swift, python, go');
     }
-    return JavaMongodbConfig(packageName: packageName);
+    return MongodbConfig(ClientLanguageConfig.fromJson(json));
   }
 }
 

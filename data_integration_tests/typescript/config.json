@@ -1,0 +1,37 @@
+{
+  "schemaPaths": [
+    "../schema/store.graphql"
+  ],
+  "typeMappings": {
+    "DateTime": "string",
+    "BigDecimal": "string",
+    "Date": "string",
+    "Cents": {
+      "type": "number",
+      "jsonType": "String",
+      "toJson": "String({})",
+      "fromJson": "Number({})",
+      "db": {
+        "store": "decimal"
+      }
+    },
+    "Birthday": {
+      "type": "string",
+      "db": {
+        "store": "date"
+      }
+    },
+    "Ref": {
+      "type": "string",
+      "db": {
+        "store": "objectId"
+      }
+    },
+    "ID": "string",
+    "Long": "number"
+  },
+  "outputDir": "lib/generated",
+  "mongodbConfig": {
+    "typescript": {}
+  }
+}

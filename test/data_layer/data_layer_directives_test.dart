@@ -53,7 +53,7 @@ void main() {
   });
 
   test('mongodbConfig reads the Java package', () {
-    expect(config().mongodbConfig!.java!.packageName, 'com.example.db');
+    expect((config().mongodbConfig!.language as JavaClientConfig).packageName, 'com.example.db');
     expect(config(mongodb: false).mongodbConfig, isNull);
   });
 

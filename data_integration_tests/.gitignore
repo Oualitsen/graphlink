@@ -1,0 +1,7 @@
+# Written by scripts/export_from_mongo.sh
+fixtures/.from_mongo.json*
+
+# Generated Swift sources (the other languages use directories named generated/)
+swift/Sources/
+
+.kotlin/

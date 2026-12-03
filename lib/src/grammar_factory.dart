@@ -134,7 +134,9 @@ GLParser createGrammar(GeneratorConfig config) {
     captureErrors: lang.captureErrors,
     autoQueryArgumentLimit: lang.autoGenerateQueriesArgumentLimit,
     maxFragmentBodySize: lang.maxFragmentBodySize,
-  )..unknownScalarType = config.unknownScalarType;
+  )
+    ..unknownScalarType = config.unknownScalarType
+    ..storeSerialization = config.databaseOnly;
 }
 
 String? buildExtraGql(GLParser parser, GeneratorConfig config) {

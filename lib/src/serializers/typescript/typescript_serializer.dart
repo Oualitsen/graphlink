@@ -1,3 +1,4 @@
+import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/serializers/code_generation_mode.dart';
 import 'package:graphlink/src/model/scalar_codec.dart';
 import 'package:graphlink/src/graphql_string_literal.dart';
@@ -361,11 +362,20 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
             _generateTypeFromJson(def.codeName, fields, def,
                 wireTypeName: wireTypeName, requiredChecksFor: def.token),
           ],
+          if (grammar.isStoreType(def)) ..._storeMethods(def, fields),
           ...mappingMethods,
         ],
       ));
     }
     return buf.toString();
+  }
+
+  List<String> _storeMethods(GLTypeDefinition def, List<GLField> fields) {
+    if (grammar.storeTagsOf(def).isNotEmpty) def.addImport("import { GLStore } from '../client/graph-link-store.js';");
+    return inStoreForm(() => [
+          _generateTypeToJson(def.codeName, fields),
+          _generateTypeFromJson(def.codeName, fields, def, requiredChecksFor: def.token),
+        ]);
   }
 
   /// Overridden to add interface implementations as import deps for union types,
@@ -490,7 +500,7 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
       ...fields.map(_fieldToJsonExpr),
     ].map((e) => '$e,').toList();
     final func = codeGenUtils.createMethod(
-      methodName: 'toJson',
+      methodName: storing ? 'toStore' : 'toJson',
       arguments: ['obj: $typeName'],
       returnType: 'Record<string, unknown>',
       statements: [
@@ -503,13 +513,13 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
   }
 
   List<String> _requiredFieldChecks(List<GLField> fields, String? token) {
-    if (token == null || !grammar.restReachableTypeNames.contains(token)) return const [];
+    if (token == null || (!storing && !grammar.restReachableTypeNames.contains(token))) return const [];
     return [
       for (final field in fields)
         if (!field.type.nullable && field.initialValue == null)
           codeGenUtils.ifStatement(
-            condition: 'json["${field.name.token}"] == null',
-            ifBlockStatements: ["throw new Error('$token.${field.name.token} is missing or null in the response');"],
+            condition: 'json["${wireKeyOf(field)}"] == null',
+            ifBlockStatements: ["throw new Error('$token.${field.name.token} is missing or null in the ${storing ? 'stored document' : 'response'}');"],
           ),
     ];
   }
@@ -521,7 +531,7 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
       ...fields.map((f) => _fieldFromJsonExpr(f, typeName, context)),
     ].map((e) => '$e,').toList();
     final func = codeGenUtils.createMethod(
-      methodName: 'fromJson',
+      methodName: storing ? 'fromStore' : 'fromJson',
       arguments: ['json: Record<string, unknown>'],
       returnType: typeName,
       statements: [
@@ -635,11 +645,12 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
     return 'export function $func';
   }
 
-  String _fieldToJsonExpr(GLField field) => '"${field.name.token}": ${toJsonExpr(field.type, 'obj.${field.codeName}')}';
+  String _fieldToJsonExpr(GLField field) =>
+      forField(field, () => '"${wireKeyOf(field)}": ${toJsonExpr(field.type, 'obj.${field.codeName}')}');
 
   String _fieldFromJsonExpr(GLField field, String typeName, GLImportSink context) {
     _checkSink = context;
-    final expr = checkedFromJsonExpr(field.type, 'json["${field.name.token}"]', '$typeName.${field.name.token}');
+    final expr = forField(field, () => checkedFromJsonExpr(field.type, 'json["${wireKeyOf(field)}"]', '$typeName.${field.name.token}'));
     _checkSink = null;
     return '${field.codeName}: $expr';
   }
@@ -671,7 +682,7 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
   @override
   String modelToJson(GLType type, String value) {
     if (carriesSourceFor(type)) return 'attachSource(${resolveCodeName(type.token)}.toJson, $value)';
-    final call = '${resolveCodeName(type.token)}.toJson($value)';
+    final call = '${resolveCodeName(type.token)}.${storesModel(type) ? 'toStore' : 'toJson'}($value)';
     return type.nullable ? '$value != null ? $call : $value' : call;
   }
 
@@ -683,7 +694,7 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
 
   @override
   String modelFromJson(GLType type, String json) {
-    final call = '${resolveCodeName(type.token)}.fromJson($json as Record<string, unknown>)';
+    final call = '${resolveCodeName(type.token)}.${storing ? 'fromStore' : 'fromJson'}($json as Record<string, unknown>)';
     return type.nullable ? '$json != null ? $call : null' : call;
   }
 
@@ -708,7 +719,7 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
       case 'boolean':
         return 'expectBoolean';
       case 'number':
-        return type.token == 'Int' ? 'expectInteger' : 'expectNumber';
+        return type.token == 'Int' || (storing && type.token == 'Long') ? 'expectInteger' : 'expectNumber';
     }
     return null;
   }

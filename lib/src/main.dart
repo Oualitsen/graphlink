@@ -7,6 +7,7 @@ import 'package:glob/glob.dart';
 import 'package:glob/list_local_fs.dart';
 import 'package:graphlink/src/cli_help.dart';
 import 'package:graphlink/src/config.dart';
+import 'package:graphlink/src/generators/database_generator.dart';
 import 'package:graphlink/src/generators/dart_client_generator.dart';
 import 'package:graphlink/src/generators/go_client_generator.dart';
 import 'package:graphlink/src/generators/java_client_generator.dart';
@@ -310,7 +311,9 @@ Future<void> handleGeneration(GeneratorConfig config, {bool watching = false}) a
     }
 
     final mode = config.getMode();
-    if (mode == CodeGenerationMode.server) {
+    if (config.databaseOnly) {
+      await generateDatabaseClasses(grammar, config, now);
+    } else if (mode == CodeGenerationMode.server) {
       await generateServerClasses(grammar,  config, now);
     } else if (mode == CodeGenerationMode.client) {
       final lang = config.clientConfig!.language;

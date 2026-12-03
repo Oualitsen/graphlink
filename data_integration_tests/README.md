@@ -1,34 +1,43 @@
 # Data layer integration tests
 
-Plan: `../plans/data-layer-mongo.md`. Needs Docker, a JDK and Maven.
+Plan: `../plans/data-layer-mongo.md`. Needs Docker, a JDK, Maven and the toolchain of each language.
 
 ```bash
-make java        # start MongoDB in a container, run the Java suite, remove the container
+make store          # toStore / fromStore in all seven languages on fixtures/store_cases.json, no database
+make store-mongo    # the same on those documents as a real MongoDB returns them
+make store-go       # one language (java, kotlin, dart, typescript, python, swift, go)
+make java           # the command contract against MongoDB, plus the Java store suite
+make ci             # java and store-mongo
 ```
 
-`MONGO_PORT` (default 27917) and `MONGO_IMAGE` (default `mongo:7`) can be overridden.
+`MONGO_PORT` (default 27917) and `MONGO_IMAGE` (default `mongo:7`) can be overridden. TypeScript uses
+`NODE_BIN` (default `/opt/homebrew/bin`, Node 18 or later). The Swift suite is a plain executable, so Xcode is not needed.
 
 | Path | Content |
 |---|---|
-| `schema/users.graphql` | The schema every language generates from |
-| `cases/binder_cases.json` | The conformance table shared by every language |
-| `java/` | The Java suite |
+| `schema/store.graphql` | The schema every language generates its store classes from |
+| `fixtures/store_cases.json` | Documents shared by every language |
+| `<language>/` | Its `config.json` (`mongodbConfig` only) and suite; generated code is not committed |
+| `schema/users.graphql`, `cases/binder_cases.json` | The command contract (below) |
 
-## The case table
+## Store cases
 
-- `commands`: `plan` + `vars` must bind to `command`; running `command` on the `seed` data must give `result`
-  (`"*"` = any value) and, when present, leave the collection as `after`.
-- `documents`: a `stored` document must be normalized to `expected` before `fromJson`.
-- `entities`: the descriptors the binder needs.
+Values are Extended JSON (`$oid`, `$date`, `$numberDecimal`), as an adapter passes them.
 
-## What is checked today
+- `cases`: `fromStore(store)` must write back `store` (or `toStore` when given), have `json` as its `toJson`, and survive
+  a second pass through both pairs. A missing key equals a null one.
+- `invalid`: `fromStore` must fail.
+- `unwritable`: an unknown enum value must never be written back.
 
-Only `command` → `result` / `after`, through the hand-written `OracleAdapter`. Nothing is generated yet, so `plan`,
-`vars`, `entities` and `documents` are **not exercised**: they are checked once the Java runtime exists
-(build order step 6), and the same commands then also run through the generated adapter.
+`store-mongo` inserts every `cases` document, reads it back and writes `fixtures/.from_mongo.json`. The `invalid`
+documents are not sent to the database. Dates in the fixtures are written as MongoDB returns them (no `.000`, after
+1970), decimals in its canonical form, and longs stay within 2^53 - 1.
 
-The plan does not fix these, so the table's choices are drafts: the JSON shape of the descriptors, the command keys of
-`count`, `updateMany`, `deleteMany` and `findOneAnd*`, and the sort pairs in `vars`. Inserts have no case: their command
-and result shapes are not defined yet.
+## Command contract
 
-`java/config.json` is not used until `mongodbConfig` is wired into the generator (step 7).
+`plan` + `vars` must bind to `command`; running `command` on the `seed` data must give `result` (`"*"` = any value) and,
+when present, leave the collection as `after`. `vars` are already in store shape.
+
+Only `command` → `result` / `after` is checked today, through the hand-written `OracleAdapter`; `plan` and `vars` are
+checked once the runtime binds them. The command keys of `count`, `updateMany`, `deleteMany` and `findOneAnd*` are
+drafts, and inserts have no case yet.
