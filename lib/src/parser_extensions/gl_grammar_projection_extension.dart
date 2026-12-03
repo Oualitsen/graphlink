@@ -1,3 +1,4 @@
+import 'package:graphlink/src/model/gl_directives_mixin.dart';
 import 'package:graphlink/src/constants.dart';
 import 'package:graphlink/src/exceptions/parse_exception.dart';
 import 'package:graphlink/src/extensions.dart';
@@ -218,7 +219,12 @@ extension GLGrammarProjectionExtension on GLParser {
     var result = <GLField>[];
     map.forEach((fieldName, count) {
       if (count == types.length && interfaceFieldNames.contains(fieldName)) {
-        result.addAll(fields.where((f) => f.name.token == fieldName));
+        // The shared getter must be nullable when one member only has the field under `@include` / `@skip`.
+        final conditional = types.any((t) {
+          final own = t.getFieldByName(fieldName)!;
+          return own.hasInculeOrSkipDiretives && own.type.nullable;
+        });
+        result.addAll(fields.where((f) => f.name.token == fieldName).map((f) => conditional ? f.ofType(GLType.makeNullable(f.type)) : f));
       }
     });
     return result;
@@ -574,6 +580,10 @@ extension GLGrammarProjectionExtension on GLParser {
     final declaredFields = {
       for (final f in realType.getSerializableFields(mode)) f.name.token: f
     };
+    // A field made nullable by `@include` / `@skip` makes this another shape than the declared type.
+    if (result.any((f) => f.hasInculeOrSkipDiretives && declaredFields[f.name.token]?.type.nullable == false)) {
+      return false;
+    }
     return result.every((f) {
       final declared = declaredFields[f.name.token];
       if (declared == null || !typeRequiresProjection(declared.type)) return true;
@@ -1098,28 +1108,38 @@ extension GLGrammarProjectionExtension on GLParser {
   bool _appliesTo(String conditionTypeToken, String memberToken) =>
       possibleTypeTokens(conditionTypeToken).contains(memberToken);
 
+  /// The fields [projections] selects on [onTypeName], with spreads and inline fragments flattened. The fields of a
+  /// fragment under `@include` / `@skip` carry that [condition] too.
   Map<String, GLProjection> _collectProjection(
-      Map<String, GLProjection> projections, String onTypeName) {
+      Map<String, GLProjection> projections, String onTypeName,
+      [GLDirectiveValue? condition]) {
     var result = <String, GLProjection>{};
+    void add(String key, GLProjection projection) {
+      // A field also selected without a condition is always in the response.
+      final required = result[key]?.hasInculeOrSkipDiretives == false && projection.hasInculeOrSkipDiretives;
+      if (!required) result[key] = projection;
+    }
+
     projections.forEach((k, v) {
       if (v.isFragmentReference) {
         var fragment = getFragmentByName(v.fragmentName!)!;
         if (!_appliesTo(fragment.onTypeName.token, onTypeName)) return;
-        var r = _collectProjection(fragment.block.projections, onTypeName);
-        result.addAll(r);
+        _collectProjection(fragment.block.projections, onTypeName, _conditionOf(v) ?? condition).forEach(add);
       } else if (v is GLInlineFragmentsProjection) {
         v.inlineFragments
             .where((inline) => _appliesTo(inline.onTypeName.token, onTypeName))
             .forEach((inline) {
-          var r = _collectProjection(inline.block.projections, onTypeName);
-          result.addAll(r);
+          _collectProjection(inline.block.projections, onTypeName, _conditionOf(inline) ?? condition).forEach(add);
         });
       } else {
-        result[k] = v;
+        add(k, condition == null || v.hasInculeOrSkipDiretives ? v : v.withDirective(condition));
       }
     });
     return result;
   }
+
+  GLDirectiveValue? _conditionOf(GLDirectivesMixin spread) =>
+      spread.getDirectiveByName(includeDirective) ?? spread.getDirectiveByName(skipDirective);
 
   GLField _applyProjectionToField(GLField field, GLProjection projection,
       [List<GLDirectiveValue> fieldDirectives = const [],

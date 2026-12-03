@@ -212,7 +212,7 @@ class GLQueryDefinition extends GLToken with GLDirectivesMixin {
         .map(
           (e) => GLField(
             name: e.alias ?? e.tokenInfo,
-            type: e.returnProjectedType,
+            type: e.hasInculeOrSkipDiretives ? GLType.makeNullable(e.returnProjectedType) : e.returnProjectedType,
             arguments: [],
             directives: e.getDirectives(),
           ),
