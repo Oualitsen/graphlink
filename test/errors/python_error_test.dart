@@ -54,7 +54,7 @@ void main() {
     test('enum fields are imported and decoded', () {
       final out = _error('Banned');
       expect(out, contains('from ..enums.reason import Reason'));
-      expect(flat(out), contains('reason=Reason.from_json(json["reason"])'));
+      expect(flat(out), contains('reason=Reason.from_json(graph_link_json.expect_str(json["reason"], "Banned.reason"))'));
     });
 
     test('keyword-named fields get a safe identifier but keep their wire key', () {

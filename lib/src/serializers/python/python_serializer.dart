@@ -561,7 +561,11 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
   }
 
   @override
-  String enumFromJson(GLType type, String json) => modelFromJson(type, json);
+  String enumFromJson(GLType type, String json) {
+    // `_missing_` maps anything unknown to the fallback, `None` included.
+    final value = _checksValues ? _checked('expect_str', json) : json;
+    return codeGenUtils.nullSafe(json, '${resolveCodeName(type.token)}.${storing ? 'from_store' : 'from_json'}($value)', type.nullable);
+  }
 
   @override
   String modelFromJson(GLType type, String json) =>
@@ -569,17 +573,19 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
 
   @override
   String plainFromJson(GLType type, String json) {
-    // Pydantic would coerce "5" or "yes"; a stored document with the wrong type must fail instead.
-    final check = storing && _checkPath != null ? _storeTypeChecks[typeMap[type.token]] : null;
-    if (check != null) {
-      return codeGenUtils.nullSafe(json, 'graph_link_json.$check($json, ${pythonStringLiteral(_checkPath!)})', type.nullable);
-    }
+    // Pydantic would coerce "5" or "yes".
+    final check = _checksValues ? _plainTypeChecks[typeMap[type.token]] : null;
+    if (check != null) return codeGenUtils.nullSafe(json, _checked(check, json), type.nullable);
     return type.token == 'Float' ? codeGenUtils.nullSafe(json, 'float($json)', type.nullable) : json;
   }
 
-  static const _storeTypeChecks = {'int': 'expect_int', 'float': 'expect_float', 'bool': 'expect_bool'};
+  static const _plainTypeChecks = {'int': 'expect_int', 'float': 'expect_float', 'bool': 'expect_bool'};
 
   String? _checkPath;
+
+  bool get _checksValues => _checkPath != null && grammar.mode == CodeGenerationMode.client;
+
+  String _checked(String check, String json) => 'graph_link_json.$check($json, ${pythonStringLiteral(_checkPath!)})';
 
   String checkedFromJsonExpr(GLType type, String json, String path) {
     _checkPath = path;
@@ -602,9 +608,7 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
   @override
   String scalarFromJson(GLScalarCodec codec, String json, {required bool nullable}) {
     final check = _jsonTypeChecks[codec.jsonType];
-    final source = check != null && codec.canDecode && _checkPath != null
-        ? 'graph_link_json.$check($json, ${pythonStringLiteral(_checkPath!)})'
-        : json;
+    final source = check != null && codec.canDecode && _checkPath != null ? _checked(check, json) : json;
     return codeGenUtils.nullSafe(json, codec.decode(source), nullable);
   }
 

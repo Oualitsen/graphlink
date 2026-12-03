@@ -40,7 +40,7 @@ void main() {
         'def from_json(cls, json: Dict[str, Any]) -> "UserInput":',
         'return cls(',
         'username=json.get("username"),',
-        'agen=json.get("agen"),',
+        'agen=(None if json.get("agen") is None else graph_link_json.expect_int(json.get("agen"), "UserInput.agen")),',
         'first_name=json["first_name"]',
         ')',
       ]));
@@ -64,7 +64,7 @@ void main() {
     test('a field with a default is not required', () {
       final withDefault = _input('input D { a: Int! = 3 b: String! }', 'D');
       expect(withDefault, contains('for key in ("b",):'));
-      expect(lines(withDefault), contains('a=json.get("a", 3),'));
+      expect(lines(withDefault), contains('a=graph_link_json.expect_int(json.get("a", 3), "D.a"),'));
     });
 
     test('an input has no typename', () {
@@ -87,7 +87,7 @@ void main() {
         '"return": self.return_,',
         '"from": self.from_',
         'class_=json["class"],',
-        'return_=json["return"],',
+        'return_=graph_link_json.expect_int(json["return"], "I.return"),',
         'from_=json.get("from")',
       ]));
     });
@@ -140,9 +140,9 @@ void main() {
 
     test('from_json converts enums, nested types and floats', () {
       expect(lines(out), containsAll([
-        'role=Role.from_json(json["role"]),',
-        'maybe_role=(None if json.get("maybeRole") is None else Role.from_json(json.get("maybeRole"))),',
-        'score=float(json["score"]),',
+        'role=Role.from_json(graph_link_json.expect_str(json["role"], "User.role")),',
+        'maybe_role=(None if json.get("maybeRole") is None else Role.from_json(graph_link_json.expect_str(json.get("maybeRole"), "User.maybeRole"))),',
+        'score=graph_link_json.expect_float(json["score"], "User.score"),',
         'address=(None if json.get("address") is None else Address.from_json(json.get("address"))),',
         'addresses=[Address.from_json(e0) for e0 in json["addresses"]],',
         'names=json.get("names")',

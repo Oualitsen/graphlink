@@ -10,12 +10,12 @@ Found 2026-12-03 while building `toStore` / `fromStore` (#589).
 | Java accepts `null` list elements | won't fix |
 | TypeScript accepts a fraction for `Long` | fixed in #590 |
 | TypeScript accepts a missing enum | fixed |
-| Python coerces strings and accepts `null` enum elements | open |
+| Python coerces strings and accepts `null` enum elements | fixed |
 | Swift writes `"unknownValue__"` in `toJson` | by design (API) |
 | Unknown enum values in the store form | fixed in #591: rejected in all seven languages |
 | Fields of a fragment under `@include` / `@skip` generated as non-null | fixed in #592 |
 
-The open item is in `fromJson`. `toStore` / `fromStore` reject these inputs.
+Nothing is open.
 
 ## How they were checked
 
@@ -66,23 +66,22 @@ for a list or an object, missing required list, number or object.
 - **Fixed: fraction for `Long`.** `fromJson` now uses `expectWholeNumber`, which rejects `1.5` and still accepts values
   beyond 2^53 (`fromStore` keeps rejecting those). The table above shows the behaviour before the fix.
 
-### 3. Python coerces strings and accepts `null` enum elements
+### 3. Python coerces strings and accepts `null` enum elements (fixed)
 
 - **Cause:** built-in numbers and booleans are left to pydantic, which converts `"5"` and `"true"`
   (`plainFromJson` in `lib/src/serializers/python/python_serializer.dart`).
-- **Fix:** run the `expect_int` / `expect_float` / `expect_bool` checks outside the store form too. The `null` enum
-  element needs its own check.
+- **Fix:** client `from_json` runs the `expect_int` / `expect_float` / `expect_bool` checks, and requires a string
+  (`expect_str`) for an enum before `_missing_`. This also rejects a `null` required enum. A float such as `1.0` is no
+  longer accepted for an `Int` or `Long`. Server output is unchanged.
 
 ## Severity
 
 A GraphQL server that follows its schema never sends these inputs; they only show with a faulty server, proxy or cache.
 
-## Suggested order
+## Tests
 
-Python is what is left.
-
-Fix it in a separate PR from the data layer, since it changes behaviour for existing client users. When fixing, add the
-cases to a suite that runs `fromJson`: `data_integration_tests/fixtures/store_cases.json` only exercises `fromStore`.
+`data_integration_tests/fixtures/store_cases.json` only exercises `fromStore`; the `fromJson` checks are covered by
+serializer unit tests.
 
 ## Known limitation, by design: Swift unknown enum values
 
