@@ -496,6 +496,8 @@ handle that itself. A codec with no `fromJson` is a plain type alias and ignores
   (`99999999999999999999999`) or with a fraction (`19.5`) throws an `ArithmeticException`; `19.0` and `1e3` are
   accepted. These used to wrap or truncate silently. To get another type, declare a
   [scalar codec](#custom-scalar-codecs).
+- `fromJson` of a client type or input, and the result of a REST operation, refuse a `null` element in a non-null list
+  such as `[String!]`: a `NullPointerException` names the field. Nullable elements (`[String]`) are still accepted.
 - A leading UTF-8 byte order mark is ignored.
 - The WebClient adapters wrap the `WebClient` (yours too) with a generated `GLWebClientContentType` filter that
   drops a `Content-Type` charset Spring cannot parse, so `application/json; charset=nonsense` decodes as UTF-8.

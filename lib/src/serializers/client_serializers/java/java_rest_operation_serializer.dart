@@ -379,7 +379,7 @@ class JavaRestOperationSerializer {
 
   String _decode(GLRestOperation op) {
     if (op.responseKind == RestResponseKind.text) return _json;
-    return _serializer.fromJsonExpr(op.field.type, _json, context: _sink);
+    return _serializer.checkedFromJsonExpr(op.field.type, _json, op.name, context: _sink);
   }
 
   String _listOf(List<String> items) {

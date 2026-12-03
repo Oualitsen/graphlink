@@ -253,7 +253,7 @@ void main() {
         containsAllInOrder([
           'public static UserInput fromJson(Map<String, Object> json) {',
           'return new UserInput(',
-          '((List<?>)json.get("name")).stream().map(e0 -> (String)e0).collect(Collectors.toList())',
+          '((List<?>)json.get("name")).stream().map(e0 -> (String)Objects.requireNonNull(e0, "UserInput.name")).collect(Collectors.toList())',
           ');',
           "}"
         ]));
@@ -304,7 +304,7 @@ void main() {
         containsAllInOrder([
           'public static UserInput fromJson(Map<String, Object> json) {',
           'return new UserInput(',
-          '((List<?>)json.get("age")).stream().map(e0 -> new java.math.BigDecimal(((Number)e0).toString()).intValueExact()).collect(Collectors.toList())',
+          '((List<?>)json.get("age")).stream().map(e0 -> new java.math.BigDecimal(((Number)Objects.requireNonNull(e0, "UserInput.age")).toString()).intValueExact()).collect(Collectors.toList())',
           ');',
           "}"
         ]));
@@ -356,7 +356,7 @@ void main() {
         containsAllInOrder([
           'public static UserInput fromJson(Map<String, Object> json) {',
           'return new UserInput(',
-          '((List<?>)json.get("gender")).stream().map(e0 -> Gender.fromJson((String)e0)).collect(Collectors.toList())',
+          '((List<?>)json.get("gender")).stream().map(e0 -> Gender.fromJson((String)Objects.requireNonNull(e0, "UserInput.gender"))).collect(Collectors.toList())',
           ');',
           "}"
         ]));
@@ -412,7 +412,7 @@ void main() {
         containsAllInOrder([
           'public static UserInput fromJson(Map<String, Object> json) {',
           'return new UserInput(',
-          '((List<?>)json.get("age")).stream().map(e0 -> AgeInput.fromJson((Map<String, Object>)e0)).collect(Collectors.toList())',
+          '((List<?>)json.get("age")).stream().map(e0 -> AgeInput.fromJson((Map<String, Object>)Objects.requireNonNull(e0, "UserInput.age"))).collect(Collectors.toList())',
           ');',
           "}"
         ]));
