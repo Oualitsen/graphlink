@@ -7,7 +7,7 @@ Found 2026-12-03 while building `toStore` / `fromStore` (#589).
 | Item | State |
 |---|---|
 | Java accepts `null` for required values | fixed: client type constructors check them |
-| Java accepts `null` list elements | won't fix |
+| Java accepts `null` list elements | fixed |
 | TypeScript accepts a fraction for `Long` | fixed in #590 |
 | TypeScript accepts a missing enum | fixed |
 | Python coerces strings and accepts `null` enum elements | fixed |
@@ -55,8 +55,9 @@ for a list or an object, missing required list, number or object.
 - **Needed first:** fields under `@include` / `@skip` on a fragment, and operation root fields with them, were generated
   as non-null, so the check would have rejected valid responses. They are nullable now (all languages, in the IR), as are
   the shared interface fields above them.
-- **Won't fix: `null` list elements** (`[String!]`, `[Status!]`, `[Ref!]`). Decided 2026-12-03: no per-element check in
-  Java `fromJson`; a bad element fails at runtime where it is used.
+- **Fixed: `null` list elements** (`[String!]`, `[Status!]`, `[Ref!]`). Client `fromJson` wraps each non-null element in
+  `requireNonNull`, inside the stream that already copies the list, so there is no extra pass. This replaces an earlier
+  decision of the same day not to check them. Server output is unchanged.
 
 ### 2. TypeScript accepts a missing enum (fixed)
 

@@ -430,8 +430,27 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
   @override
   String fromJsonExpr(GLType type, String json, {int depth = 0, GLImportSink? context}) {
     // A cast lets null through, so elements of a non-null list are checked.
-    final source = storing && depth > 0 && !type.nullable ? 'GLStore.element($json)' : json;
+    final source = depth > 0 && !type.nullable ? _checkedElement(json, context) : json;
     return super.fromJsonExpr(type, source, depth: depth, context: context);
+  }
+
+  String? _checkPath;
+
+  /// [fromJsonExpr] of a response value: [path] names it when a client refuses one of its list elements.
+  String checkedFromJsonExpr(GLType type, String json, String path, {GLImportSink? context}) {
+    _checkPath = path;
+    try {
+      return fromJsonExpr(type, json, context: context);
+    } finally {
+      _checkPath = null;
+    }
+  }
+
+  String _checkedElement(String json, GLImportSink? context) {
+    if (storing) return 'GLStore.element($json)';
+    if (_checkPath == null || !_checksClientNulls) return json;
+    context?.addImport(JavaImports.objects);
+    return 'Objects.requireNonNull($json, "$_checkPath")';
   }
 
   @override
@@ -479,7 +498,8 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
         ..._requiredFieldChecks(fields, context),
         "return new ${token}(",
         ...fields.map((field) {
-          var statement = forField(field, () => fromJsonExpr(field.type, 'json.get("${wireKeyOf(field)}")', context: context));
+          var statement = forField(
+              field, () => checkedFromJsonExpr(field.type, 'json.get("${wireKeyOf(field)}")', '$token.${field.name.token}', context: context));
           if (field != fields.last) {
             return "${statement},";
           }
@@ -684,7 +704,7 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
     }
     if (typesAsRecords && def.getDirectiveByName(glInternal) == null) {
       buffer.writeln(serializeRecord(codeName, def.fields, interfaceNames, def,
-          requiredFields: _checksTypeConstructors ? def.getSerializableFields(grammar.mode) : const [],
+          requiredFields: _checksClientNulls ? def.getSerializableFields(grammar.mode) : const [],
           skipJsonMethods: shouldSkipJsonMethods(def),
           extraStatements: [if (grammar.isStoreType(def)) ..._storeMethods(def), ...generateMappingMethods(def)]));
       return buffer.toString();
@@ -695,7 +715,7 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
       if (!immutableTypeFields) accessors.generateContructor(codeName, [], "public", def, checkForNulls: typesCheckForNulls, isTypeField: true),
       "",
       accessors.generateContructor(codeName, def.getSerializableFields(grammar.mode), immutableTypeFields ? "public" : "private", def,
-          checkForNulls: _checksTypeConstructors, isTypeField: true),
+          checkForNulls: _checksClientNulls, isTypeField: true),
       "",
       accessors.generateBuilder(codeName, def.getSerializableFields(grammar.mode), false),
       "",
@@ -719,7 +739,7 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
   }
 
   /// Not on a server: its resolvers build these types, and a missing value there is reported as a GraphQL field error.
-  bool get _checksTypeConstructors => typesCheckForNulls && grammar.mode == CodeGenerationMode.client;
+  bool get _checksClientNulls => typesCheckForNulls && grammar.mode == CodeGenerationMode.client;
 
   List<String> _storeMethods(GLTypeDefinition def) {
     def.addImport('$importPrefix.client.GLStore');
@@ -739,7 +759,7 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
     if (checksNulls) type.addImport(JavaImports.objects);
     final fieldParams = fields.map((f) => serializeArgumentField(f, isTypeField: true)).toList();
     final fromJsonArgs = [
-      ...fields.map((f) => fromJsonExpr(f.type, 'json.get("${f.name.token}")', context: type)),
+      ...fields.map((f) => checkedFromJsonExpr(f.type, 'json.get("${f.name.token}")', '$name.${f.name.token}', context: type)),
       'message',
     ];
     final requiredChecks = [
