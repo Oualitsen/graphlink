@@ -1,3 +1,4 @@
+import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/serializers/gl_mapping_serializer.dart';
 import 'package:graphlink/src/serializers/code_generation_mode.dart';
 import 'package:graphlink/src/model/scalar_codec.dart';
@@ -215,11 +216,18 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
         '',
         if (fields.isEmpty) 'pass' else ...fields.map(fieldDeclaration),
         if (!shouldSkipJsonMethods(def)) ..._jsonMethods(def, fields, typename: def.jsonTypeName),
+        if (grammar.isStoreType(def)) ..._storeMethods(def, fields),
         if (identity.isNotEmpty) ..._equalsAndHash(def, identity),
         ...generateMappingMethods(def).expand((m) => ['', m]),
       ],
     );
   }
+
+  @override
+  String readTagged(GLStoreTag tag, String json) => 'GLStore.read_${tag.write}($json)';
+
+  List<String> _storeMethods(GLTypeDefinition def, List<GLField> fields) =>
+      inStoreForm(() => _jsonMethods(def, fields));
 
   String serializeErrorDefinition(GLErrorDefinition def) {
     final type = def.type;
@@ -440,12 +448,12 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
   String _toJsonMethod(List<GLField> fields, {String? typename, bool omitNulls = false}) {
     final entries = [
       if (typename != null) '"__typename": ${pythonStringLiteral(typename)}',
-      for (final f in fields) '${pythonStringLiteral(f.name.token)}: ${toJsonExpr(f.type, 'self.${f.codeName}')}',
+      for (final f in fields) forField(f, () => '${pythonStringLiteral(wireKeyOf(f))}: ${toJsonExpr(f.type, 'self.${f.codeName}')}'),
     ];
     final body = entries.isEmpty ? '' : '\n${entries.join(',\n').identPy()}\n';
     final dict = omitNulls ? 'return {k: v for k, v in {$body}.items() if v is not None}' : 'return {$body}';
     return codeGenUtils.createMethod(
-      methodName: 'to_json',
+      methodName: storing ? 'to_store' : 'to_json',
       arguments: ['self'],
       returnType: 'Dict[str, Any]',
       statements: [dict],
@@ -453,10 +461,12 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
   }
 
   String _fromJsonMethod(GLTokenWithFields def, List<GLField> fields, {List<String> dispatch = const []}) {
-    final args = fields.map((f) => '${f.codeName}=${checkedFromJsonExpr(f.type, _jsonAccess(f), '${resolveCodeName(def.token)}.${f.name.token}')}');
+    final args = fields
+        .map((f) => forField(f, () => '${f.codeName}=${checkedFromJsonExpr(f.type, _jsonAccess(f), '${resolveCodeName(def.token)}.${f.name.token}')}'))
+        .toList();
     return codeGenUtils.createMethod(
       decorators: ['@classmethod'],
-      methodName: 'from_json',
+      methodName: storing ? 'from_store' : 'from_json',
       arguments: ['cls', 'json: Dict[str, Any]'],
       returnType: '"${resolveCodeName(def.token)}"',
       statements: [
@@ -469,7 +479,7 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
   }
 
   List<String> _requiredKeyCheck(GLTokenWithFields def, List<GLField> fields) {
-    final keys = fields.where((f) => f.initialValue == null && !f.type.nullable).map((f) => pythonStringLiteral(f.name.token));
+    final keys = fields.where((f) => f.initialValue == null && !f.type.nullable).map((f) => pythonStringLiteral(wireKeyOf(f)));
     if (keys.isEmpty) return const [];
     return [
       codeGenUtils.forEachLoop(
@@ -488,7 +498,7 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
   }
 
   String _jsonAccess(GLField f) {
-    final key = pythonStringLiteral(f.name.token);
+    final key = pythonStringLiteral(wireKeyOf(f));
     if (f.initialValue != null) return 'json.get($key, ${serializeDefaultLiteral(f.type, f.initialValue)})';
     return f.type.nullable ? 'json.get($key)' : 'json[$key]';
   }
@@ -522,7 +532,7 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
   @override
   String modelToJson(GLType type, String value) {
     if (carriesSourceFor(type)) return 'attach_source($value)';
-    return codeGenUtils.nullSafe(value, '$value.to_json()', type.nullable);
+    return codeGenUtils.nullSafe(value, '$value.${storesModel(type) ? 'to_store' : 'to_json'}()', type.nullable);
   }
 
   @override
@@ -530,11 +540,19 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
 
   @override
   String modelFromJson(GLType type, String json) =>
-      codeGenUtils.nullSafe(json, '${resolveCodeName(type.token)}.from_json($json)', type.nullable);
+      codeGenUtils.nullSafe(json, '${resolveCodeName(type.token)}.${storing && !grammar.isEnum(type.token) ? 'from_store' : 'from_json'}($json)', type.nullable);
 
   @override
-  String plainFromJson(GLType type, String json) =>
-      type.token == 'Float' ? codeGenUtils.nullSafe(json, 'float($json)', type.nullable) : json;
+  String plainFromJson(GLType type, String json) {
+    // Pydantic would coerce "5" or "yes"; a stored document with the wrong type must fail instead.
+    final check = storing && _checkPath != null ? _storeTypeChecks[typeMap[type.token]] : null;
+    if (check != null) {
+      return codeGenUtils.nullSafe(json, 'graph_link_json.$check($json, ${pythonStringLiteral(_checkPath!)})', type.nullable);
+    }
+    return type.token == 'Float' ? codeGenUtils.nullSafe(json, 'float($json)', type.nullable) : json;
+  }
+
+  static const _storeTypeChecks = {'int': 'expect_int', 'float': 'expect_float', 'bool': 'expect_bool'};
 
   String? _checkPath;
 
@@ -683,6 +701,7 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
         'from ..$runtimeDir.graph_link_model import $pythonModelBaseName',
       ...{...runtimeImports},
       if (body.contains('graph_link_json.')) 'from ..$runtimeDir import graph_link_json',
+      if (body.contains('GLStore.')) 'from ..$runtimeDir.graph_link_store import GLStore',
       if (typeCheckingImports.isNotEmpty) ...[
         '',
         'if TYPE_CHECKING:',

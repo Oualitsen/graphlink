@@ -1,0 +1,140 @@
+import Foundation
+import Store
+
+private typealias Doc = [String: Any?]
+
+private struct Model {
+    let fromStore: (Doc) throws -> Any
+    let toStore: (Any) throws -> Doc
+    let fromJson: (Doc) throws -> Any
+    let toJson: (Any) throws -> Doc
+}
+
+private let models: [String: Model] = [
+    "Customer": Model(
+        fromStore: { try Customer.fromStore($0) },
+        toStore: { ($0 as! Customer).toStore() },
+        fromJson: { try Customer.fromJson($0) },
+        toJson: { ($0 as! Customer).toJson() }),
+    "Counter": Model(
+        fromStore: { try Counter.fromStore($0) },
+        toStore: { ($0 as! Counter).toStore() },
+        fromJson: { try Counter.fromJson($0) },
+        toJson: { ($0 as! Counter).toJson() }),
+]
+
+private struct Case {
+    let name: String
+    let model: Model
+    let store: Doc
+    let toStore: Doc
+    let json: Doc
+}
+
+private struct Failure: Error, CustomStringConvertible {
+    let description: String
+}
+
+private func require<T>(_ value: T?, _ message: String) throws -> T {
+    guard let present = value else { throw Failure(description: message) }
+    return present
+}
+
+private func cases(_ section: String) throws -> [Case] {
+    let path = ProcessInfo.processInfo.environment["FIXTURES"] ?? "../fixtures/store_cases.json"
+    let table = try GraphLinkJson.decode(Data(contentsOf: URL(fileURLWithPath: path)))
+    let list = try require(table[section] as? [Any?], "no section \(section)")
+    if list.isEmpty { throw Failure(description: "empty section \(section)") }
+    return try list.map { item in
+        let c = try require(item as? Doc, "a case is not an object")
+        let name = try require(c["name"] as? String, "a case has no name")
+        let store = try require(c["store"] as? Doc, "\(name): no store document")
+        return Case(
+            name: name,
+            model: try require((c["type"] as? String).flatMap { models[$0] }, "\(name): unknown type"),
+            store: store,
+            toStore: (c["toStore"] as? Doc) ?? store,
+            json: (c["json"] as? Doc) ?? [:])
+    }
+}
+
+/// Through JSON text, as an adapter or an API would see the map.
+private func wire(_ value: Doc) throws -> Doc {
+    try GraphLinkJson.decode(GraphLinkJson.encode(value))
+}
+
+/// A missing key equals a null one; booleans are not numbers.
+private func normalize(_ value: Any?) -> NSObject {
+    guard let present = value, !(present is NSNull) else { return NSNull() }
+    if let map = present as? Doc {
+        let result = NSMutableDictionary()
+        for (key, item) in map {
+            let normalized = normalize(item)
+            if !(normalized is NSNull) { result[key] = normalized }
+        }
+        return result
+    }
+    if let list = present as? [Any?] { return list.map { normalize($0) } as NSArray }
+    if let number = present as? NSNumber, String(cString: number.objCType) == "c" {
+        return ["bool", number.stringValue] as NSArray
+    }
+    return present as! NSObject
+}
+
+private func assertSame(_ expected: Doc, _ actual: Doc, _ message: String) throws {
+    let wanted = normalize(try wire(expected))
+    let got = normalize(try wire(actual))
+    if !wanted.isEqual(got) {
+        throw Failure(description: "\(message)\nexpected \(wanted)\nactual \(got)")
+    }
+}
+
+private func expectFailure(_ message: String, _ body: () throws -> Void) throws {
+    do {
+        try body()
+    } catch {
+        return
+    }
+    throw Failure(description: message)
+}
+
+private var passed = 0
+private var failures: [String] = []
+
+private func run(_ section: String, _ check: (Case) throws -> Void) {
+    do {
+        for c in try cases(section) {
+            do {
+                try check(c)
+                passed += 1
+            } catch {
+                failures.append("\(section) / \(c.name): \(error)")
+            }
+        }
+    } catch {
+        failures.append("\(section): \(error)")
+    }
+}
+
+run("cases") { c in
+    let value = try c.model.fromStore(c.store)
+    try assertSame(c.toStore, c.model.toStore(value), "toStore")
+    try assertSame(c.json, c.model.toJson(value), "toJson")
+    let again = try c.model.fromStore(wire(c.model.toStore(value)))
+    try assertSame(c.toStore, c.model.toStore(again), "toStore twice")
+    let fromJson = try c.model.fromJson(wire(c.model.toJson(value)))
+    try assertSame(c.toStore, c.model.toStore(fromJson), "toStore after fromJson")
+}
+
+run("invalid") { c in
+    try expectFailure("fromStore accepted the document") { _ = try c.model.fromStore(c.store) }
+}
+
+// An unknown enum value stops at fromStore here: the generated enum has no fallback to carry it.
+run("unwritable") { c in
+    try expectFailure("the unknown value was written back") { _ = try c.model.toStore(c.model.fromStore(c.store)) }
+}
+
+failures.forEach { print("FAILED \($0)") }
+print("\(passed) passed, \(failures.count) failed")
+exit(failures.isEmpty ? 0 : 1)

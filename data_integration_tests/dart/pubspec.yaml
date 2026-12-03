@@ -1,0 +1,10 @@
+name: data_store_tests
+description: toStore / fromStore of the generated Dart database classes.
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: ">=2.19.0 <4.0.0"
+
+dev_dependencies:
+  test: ^1.24.0

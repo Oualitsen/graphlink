@@ -1,3 +1,4 @@
+import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/serializers/code_generation_mode.dart';
 import 'package:graphlink/src/model/scalar_codec.dart';
 import 'package:graphlink/src/serializers/gl_mapping_serializer.dart';
@@ -407,6 +408,13 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
   }
 
   @override
+  String fromJsonExpr(GLType type, String json, {int depth = 0, GLImportSink? context}) {
+    // A cast lets null through, so elements of a non-null list are checked.
+    final source = storing && depth > 0 && !type.nullable ? 'GLStore.element($json)' : json;
+    return super.fromJsonExpr(type, source, depth: depth, context: context);
+  }
+
+  @override
   String enumFromJson(GLType type, String json) =>
       JavaCodeGenUtils.nullSafeExpr(json, '${resolveCodeName(type.token)}.fromJson((String)$json)', type.nullable);
 
@@ -416,7 +424,7 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
     final map = '(${mapOf('String', 'Object')})$json';
     final call = carriesSourceFor(type)
         ? 'GraphLinkSource.of($map, $codeName.class, $codeName::fromJson)'
-        : '$codeName.fromJson($map)';
+        : '$codeName.${storing ? 'fromStore' : 'fromJson'}($map)';
     return JavaCodeGenUtils.nullSafeExpr(json, call, type.nullable);
   }
 
@@ -428,13 +436,13 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
 
   List<String> _requiredFieldChecks(List<GLField> fields, GLToken context) {
     final token = context.token;
-    if (!grammar.restReachableTypeNames.contains(token)) return const [];
+    if (!storing && !grammar.restReachableTypeNames.contains(token)) return const [];
     return [
       for (final field in fields)
         if (!field.type.nullable && field.initialValue == null)
           codeGenUtils.ifStatement(
-            condition: 'json.get("${field.name.token}") == null',
-            ifBlockStatements: ['throw new IllegalArgumentException("$token.${field.name.token} is missing or null in the response");'],
+            condition: 'json.get("${wireKeyOf(field)}") == null',
+            ifBlockStatements: ['throw new IllegalArgumentException("$token.${field.name.token} is missing or null in the ${storing ? 'stored document' : 'response'}");'],
           ),
     ];
   }
@@ -445,13 +453,13 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
 
     buffer.writeln('@SuppressWarnings("unchecked")');
     buffer.writeln(
-      codeGenUtils.createMethod(returnType: "public static ${token}", methodName: "fromJson", arguments: [
+      codeGenUtils.createMethod(returnType: "public static ${token}", methodName: storing ? 'fromStore' : 'fromJson', arguments: [
         '${mapOf('String', 'Object')} json'
       ], statements: [
         ..._requiredFieldChecks(fields, context),
         "return new ${token}(",
         ...fields.map((field) {
-          var statement = fromJsonExpr(field.type, 'json.get("${field.name.token}")', context: context);
+          var statement = forField(field, () => fromJsonExpr(field.type, 'json.get("${wireKeyOf(field)}")', context: context));
           if (field != fields.last) {
             return "${statement},";
           }
@@ -472,15 +480,15 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
     context.addImport(JavaImports.hashMap);
     context.addImport(JavaImports.map);
 
-    final typeName = context is GLTypeDefinition ? context.jsonTypeName : null;
+    final typeName = !storing && context is GLTypeDefinition ? context.jsonTypeName : null;
     final omitNulls = context is GLInputDefinition && context.isOneOf;
 
     buffer.writeln(
-      codeGenUtils.createMethod(returnType: "public ${mapOf('String', 'Object')}", methodName: "toJson", statements: [
+      codeGenUtils.createMethod(returnType: "public ${mapOf('String', 'Object')}", methodName: storing ? 'toStore' : 'toJson', statements: [
         "${mapOf('String', 'Object')} glMap__ = new HashMap<>();",
         if (typeName != null) 'glMap__.put("__typename", "$typeName");',
         ...fields.map((field) {
-          final put = 'glMap__.put("${field.name}", ${toJsonExpr(field.type, field.codeName, context: context)});';
+          final put = forField(field, () => 'glMap__.put("${wireKeyOf(field)}", ${toJsonExpr(field.type, field.codeName, context: context)});');
           return omitNulls
               ? codeGenUtils.ifStatement(condition: '${field.codeName} != null', ifBlockStatements: [put])
               : put;
@@ -501,7 +509,7 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
 
   @override
   String modelToJson(GLType type, String value) {
-    if (!carriesSourceFor(type)) return JavaCodeGenUtils.safeCall(value, 'toJson()', type.nullable);
+    if (!carriesSourceFor(type)) return JavaCodeGenUtils.safeCall(value, storesModel(type) ? 'toStore()' : 'toJson()', type.nullable);
     return JavaCodeGenUtils.nullSafeExpr(value, 'GraphLinkSource.attach($value.toJson(), $value)', type.nullable);
   }
 
@@ -653,7 +661,8 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
     }
     if (typesAsRecords && def.getDirectiveByName(glInternal) == null) {
       buffer.writeln(serializeRecord(codeName, def.fields, interfaceNames, def,
-          skipJsonMethods: shouldSkipJsonMethods(def), extraStatements: generateMappingMethods(def)));
+          skipJsonMethods: shouldSkipJsonMethods(def),
+          extraStatements: [if (grammar.isStoreType(def)) ..._storeMethods(def), ...generateMappingMethods(def)]));
       return buffer.toString();
     }
     buffer.writeln(codeGenUtils.createClass(className: codeName, interfaceNames: interfaceNames.toList(), statements: [
@@ -678,9 +687,16 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
         generateFromJson(def.getSerializableFields(grammar.mode), codeName, def),
         generateToJson(def.getSerializableFields(grammar.mode), def),
       ],
+      if (grammar.isStoreType(def)) ..._storeMethods(def),
       ...generateMappingMethods(def),
     ]));
     return buffer.toString();
+  }
+
+  List<String> _storeMethods(GLTypeDefinition def) {
+    def.addImport('$importPrefix.client.GLStore');
+    final fields = def.getSerializableFields(grammar.mode);
+    return inStoreForm(() => [generateFromJson(fields, def.codeName, def), generateToJson(fields, def)]);
   }
 
   String serializeErrorDefinition(GLErrorDefinition def) {

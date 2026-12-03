@@ -1,0 +1,54 @@
+scalar DateTime
+scalar BigDecimal
+scalar Date
+scalar Long
+# A number in code, a string in JSON, a Decimal128 in the store.
+scalar Cents
+# A date-only string in code, a BSON date in the store.
+scalar Birthday
+# A string in code, an ObjectId in the store.
+scalar Ref
+
+enum Status { ACTIVE TRIAL BANNED }
+
+type Customer @glEntity(name: "customers") {
+  id: ID! @glId
+  name: String! @glField(name: "full_name")
+  nickname: String @glField(name: "nick name")
+  class: String @glField(name: "klass")
+  default: Int
+  age: Int
+  visits: Long!
+  score: Float!
+  active: Boolean!
+  externalId: ID
+  status: Status!
+  lastStatus: Status
+  history: [Status!]!
+  tags: [String!]!
+  aliases: [String]
+  createdAt: DateTime!
+  deletedAt: DateTime
+  logins: [DateTime!]!
+  balance: BigDecimal!
+  limits: [BigDecimal]
+  price: Cents!
+  discount: Cents
+  born: Date
+  birthday: Birthday
+  referrer: Ref
+  friends: [Ref!]!
+  address: Address!
+  previous: [Address!]
+  matrix: [[Int!]!]
+  grid: [[Place]]
+  tree: Node
+}
+
+type Address { city: String! @glField(name: "town") zip: String place: Place since: DateTime }
+
+type Place { lat: Float! lng: Float! label: String }
+
+type Node { value: Int! children: [Node!]! }
+
+type Counter @glEntity { key: String! @glId count: Long! }

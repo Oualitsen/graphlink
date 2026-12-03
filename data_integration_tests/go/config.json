@@ -1,0 +1,38 @@
+{
+  "schemaPaths": [
+    "../schema/store.graphql"
+  ],
+  "typeMappings": {
+    "DateTime": "string",
+    "BigDecimal": "string",
+    "Date": "string",
+    "Cents": {
+      "type": "int",
+      "jsonType": "String",
+      "toJson": "strconv.Itoa({})",
+      "fromJson": "func() int { n, _ := strconv.Atoi({}); return n }()",
+      "db": {
+        "store": "decimal"
+      },
+      "import": "\"strconv\""
+    },
+    "Birthday": {
+      "type": "string",
+      "db": {
+        "store": "date"
+      }
+    },
+    "Ref": {
+      "type": "string",
+      "db": {
+        "store": "objectId"
+      }
+    }
+  },
+  "outputDir": "generated",
+  "mongodbConfig": {
+    "go": {
+      "packageName": "generated"
+    }
+  }
+}

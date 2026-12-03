@@ -1,7 +1,10 @@
 MONGO_PORT ?= 27917
 export MONGO_URI = mongodb://127.0.0.1:$(MONGO_PORT)
 
-.PHONY: mongo-start mongo-stop test-java java ci
+LANGUAGES = java kotlin dart typescript python swift go
+FROM_MONGO = $(CURDIR)/fixtures/.from_mongo.json
+
+.PHONY: mongo-start mongo-stop test-java java ci store store-mongo test-store-mongo $(LANGUAGES:%=store-%)
 
 mongo-start:
 	./scripts/mongo.sh start $(MONGO_PORT)
@@ -13,6 +16,26 @@ test-java:
 	cd java && mvn -B -q test
 
 java: mongo-start
-	status=0; $(MAKE) test-java || status=$$?; $(MAKE) mongo-stop; exit $$status
+	status=0; $(MAKE) java-generate test-java || status=$$?; $(MAKE) mongo-stop; exit $$status
 
-ci: java
+java-generate:
+	$(MAKE) -C java generate
+
+# toStore / fromStore on the hand-written documents; no database needed.
+store: $(LANGUAGES:%=store-%)
+
+$(filter-out store-java,$(LANGUAGES:%=store-%)): store-%:
+	$(MAKE) -C $* ci
+
+store-java:
+	$(MAKE) -C java ci MVN_ARGS=-Dtest=StoreSerializationTest
+
+# The same suites on the documents as a real MongoDB returns them.
+store-mongo: mongo-start
+	status=0; $(MAKE) test-store-mongo || status=$$?; $(MAKE) mongo-stop; exit $$status
+
+test-store-mongo:
+	./scripts/export_from_mongo.sh
+	$(MAKE) store FIXTURES=$(FROM_MONGO)
+
+ci: java store-mongo

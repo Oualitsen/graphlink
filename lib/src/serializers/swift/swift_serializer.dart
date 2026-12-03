@@ -1,3 +1,4 @@
+import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/serializers/gl_mapping_serializer.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_throwing_decode_extension.dart';
 import 'package:graphlink/src/model/scalar_codec.dart';
@@ -280,6 +281,12 @@ class SwiftSerializer extends GLSerializer with JsonExpressions {
       extraBody.add('public ${_generateToJson(fields, def)}');
       extraBody.add('public static ${_generateFromJson(fields, def.codeName, def)}');
     }
+    if (grammar.isStoreType(def)) {
+      inStoreForm(() {
+        extraBody.add('public ${_generateToJson(fields, def)}');
+        extraBody.add('public static ${_generateFromJson(fields, def.codeName, def)}');
+      });
+    }
     extraBody.addAll(generateMappingMethods(def));
 
     // Deduplicate by name to avoid "redundant conformance" compile errors.
@@ -433,14 +440,14 @@ class SwiftSerializer extends GLSerializer with JsonExpressions {
   // ── toJson ──────────────────────────────────────────────────────────────────
 
   String _generateToJson(List<GLField> fields, GLToken context) {
-    final typeName = context is GLTypeDefinition ? context.jsonTypeName : null;
+    final typeName = !storing && context is GLTypeDefinition ? context.jsonTypeName : null;
     final entries = [
       if (typeName != null) '"__typename": "$typeName"',
-      ...fields.map((f) => '"${f.name}": ${toJsonExpr(f.type, f.codeName)}'),
+      ...fields.map((f) => forField(f, () => '"${wireKeyOf(f)}": ${toJsonExpr(f.type, f.codeName)}')),
     ].join(',\n').ident();
     return codeGenUtils.method(
       returnType: '[String: Any?]',
-      methodName: 'toJson',
+      methodName: storing ? 'toStore' : 'toJson',
       statements: ['return [\n$entries,\n]${context is GLInputDefinition && context.isOneOf ? '.filter { \$0.value != nil }' : ''}'],
     );
   }
@@ -462,17 +469,21 @@ class SwiftSerializer extends GLSerializer with JsonExpressions {
   }
 
   @override
-  String modelToJson(GLType type, String value) => SwiftCodeGenUtils.safeCall(value, 'toJson()', type.nullable);
+  String modelToJson(GLType type, String value) => SwiftCodeGenUtils.safeCall(value, storesModel(type) ? 'toStore()' : 'toJson()', type.nullable);
 
   @override
   String enumFromJson(GLType type, String json) {
     final codeName = resolveCodeName(type.token);
     final fromJson = '$codeName.fromJson';
-    final throwing = grammar.enums[type.token]?.unknownValue == null ? 'try ' : '';
+    final fallback = grammar.enums[type.token]?.unknownValue;
+    // `toStore` cannot throw, so the fallback case must never be read from a stored document.
+    final rejects = storing && fallback != null;
+    String decode(String text) => rejects ? 'GLStore.known($fromJson($text), unless: .$unknownEnumValueName)' : '$fromJson($text)';
+    final throwing = fallback == null || rejects ? 'try ' : '';
     if (type.nullable) {
-      return 'try glStringOrNil($json, ${_pathLiteral()}).map { $throwing$fromJson(\$0) }';
+      return 'try glStringOrNil($json, ${_pathLiteral()}).map { $throwing${decode(r'$0')} }';
     }
-    return 'try $fromJson(glString($json, ${_pathLiteral()}))';
+    return 'try ${decode('glString($json, ${_pathLiteral()})')}';
   }
 
   // Interfaces don't carry their own `fromJson` (a protocol can't declare "construct one of
@@ -483,10 +494,11 @@ class SwiftSerializer extends GLSerializer with JsonExpressions {
     final codeName = resolveCodeName(type.token);
     final isInterface = grammar.interfaces.containsKey(type.token) || grammar.projectedInterfaces.containsKey(type.token);
     final target = isInterface ? '${codeName}Json' : codeName;
+    final from = storing ? 'fromStore' : 'fromJson';
     if (type.nullable) {
-      return 'try glMapOrNil($json, ${_pathLiteral()}).map { try $target.fromJson(\$0) }';
+      return 'try glMapOrNil($json, ${_pathLiteral()}).map { try $target.$from(\$0) }';
     }
-    return 'try $target.fromJson(glMap($json, ${_pathLiteral()}))';
+    return 'try $target.$from(glMap($json, ${_pathLiteral()}))';
   }
 
   String _tryIf(bool throws) => throws ? 'try ' : '';
@@ -531,16 +543,19 @@ class SwiftSerializer extends GLSerializer with JsonExpressions {
   String scalarToJson(GLScalarCodec codec, String value, {required bool nullable}) =>
       nullable ? SwiftCodeGenUtils.mapCall(receiver: value, body: codec.encode('\$0')) : codec.encode(value);
 
+  @override
+  String readTagged(GLStoreTag tag, String json) => 'try ${super.readTagged(tag, json)}';
+
   // ── fromJson ────────────────────────────────────────────────────────────────
 
   String _generateFromJson(List<GLField> fields, String token, GLToken context) {
     final args = fields
-        .map((f) => '${f.codeName}: ${checkedFromJsonExpr(f.type, 'map["${f.name}"]', '$token.${f.name}')}')
+        .map((f) => forField(f, () => '${f.codeName}: ${checkedFromJsonExpr(f.type, 'map["${wireKeyOf(f)}"]', '$token.${f.name}')}'))
         .join(',\n')
         .ident();
     return codeGenUtils.createMethod(
       returnType: token,
-      methodName: 'fromJson',
+      methodName: storing ? 'fromStore' : 'fromJson',
       arguments: ['_ map: [String: Any?]'],
       statements: ['return $token(\n$args\n)'],
       throws: true,

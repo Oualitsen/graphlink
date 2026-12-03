@@ -1,10 +1,15 @@
+import 'package:graphlink/src/model/gl_field.dart';
 import 'package:graphlink/src/model/gl_token.dart';
 import 'package:graphlink/src/model/gl_type.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_source_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_validation_extension.dart';
 import 'package:graphlink/src/serializers/gl_serializer.dart';
 
 /// The one place that decides how a value of a GraphQL type is turned into JSON and back.
+///
+/// The same walk also produces the database form (`toStore` / `fromStore`): see [inStoreForm].
 ///
 /// The walk is the same in every language and respects nullability at every level:
 /// list, then scalar codec, then enum, then type/input/interface/union (their own
@@ -28,6 +33,47 @@ mixin JsonExpressions on GLSerializer {
 
   bool carriesSourceFor(GLType type) => _carriesSource && grammar.sourceTypeNames.contains(type.token);
 
+  bool _storing = false;
+  GLStoreTag? _tag;
+
+  /// True while the `toStore` / `fromStore` methods of a store type are built.
+  bool get storing => _storing;
+
+  /// The tag of the field being converted, null outside the store form or for values stored as their JSON value.
+  GLStoreTag? get storeTag => _tag;
+
+  T inStoreForm<T>(T Function() build) {
+    final previous = _storing;
+    _storing = true;
+    try {
+      return build();
+    } finally {
+      _storing = previous;
+    }
+  }
+
+  /// Wraps the conversion of one field, so its values get the field's tag.
+  T forField<T>(GLField field, T Function() build) {
+    final previous = _tag;
+    _tag = _storing ? grammar.storeTagOf(field) : null;
+    try {
+      return build();
+    } finally {
+      _tag = previous;
+    }
+  }
+
+  String wireKeyOf(GLField field) => _storing ? grammar.storedNameOf(field) : field.name.token;
+
+  /// The name of the method that turns a model of [type] into a map: enums have the same value in both forms.
+  bool storesModel(GLType type) => _storing && !grammar.isEnum(type.token);
+
+  /// Writes a value with its Extended JSON tag through the generated store runtime.
+  String writeTagged(GLStoreTag tag, String value) => 'GLStore.${tag.write}($value)';
+
+  /// Reads a tagged value back to its JSON value through the generated store runtime.
+  String readTagged(GLStoreTag tag, String json) => 'GLStore.${tag.read}($json)';
+
   @override
   String toJsonExpr(GLType type, String value, {int depth = 0, GLImportSink? context}) {
     if (type is GLListType) {
@@ -35,6 +81,12 @@ mixin JsonExpressions on GLSerializer {
       final body = toJsonExpr(type.inlineType, element, depth: depth + 1, context: context);
       return listToJson(type, value, element, body, context);
     }
+    final tag = _tag;
+    final json = _leafToJson(type, value);
+    return tag == null ? json : writeTagged(tag, json);
+  }
+
+  String _leafToJson(GLType type, String value) {
     final codec = toJsonCodecOf(type);
     if (codec != null) return scalarToJson(codec, value, nullable: type.nullable);
     if (grammar.isEnum(type.token) || grammar.isProjectableType(type.token)) return modelToJson(type, value);
@@ -48,6 +100,11 @@ mixin JsonExpressions on GLSerializer {
       final body = fromJsonExpr(type.inlineType, element, depth: depth + 1, context: context);
       return listFromJson(type, json, element, body, context);
     }
+    final tag = _tag;
+    return _leafFromJson(type, tag == null ? json : readTagged(tag, json));
+  }
+
+  String _leafFromJson(GLType type, String json) {
     final codec = fromJsonCodecOf(type);
     if (codec != null) return scalarFromJson(codec, json, nullable: type.nullable);
     if (grammar.isEnum(type.token)) return enumFromJson(type, json);

@@ -242,6 +242,12 @@ class GLParser {
   final Map<String, GLController> controllers = {};
   final Map<String, GLRestController> restControllers = {};
 
+  /// Generates `toStore` / `fromStore` on entities and embedded types.
+  bool storeSerialization = false;
+
+  /// The types that get `toStore` / `fromStore`: filled by `validateEntities` when [storeSerialization] is on.
+  Set<GLTypeDefinition> storeTypes = const {};
+
   /// True when the server schema has REST operations and no GraphQL one: nothing GraphQL is generated then.
   bool restOnly = false;
 

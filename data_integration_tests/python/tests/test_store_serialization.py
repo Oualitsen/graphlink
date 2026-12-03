@@ -1,0 +1,52 @@
+import json
+import os
+import unittest
+
+from generated import Counter, Customer
+
+MODELS = {"Customer": Customer, "Counter": Counter}
+
+with open(os.environ.get("FIXTURES", "../fixtures/store_cases.json"), encoding="utf-8") as file:
+    TABLE = json.load(file)
+
+
+def wire(value):
+    """Through JSON text, as an adapter or an API would see the map."""
+    return json.loads(json.dumps(value))
+
+
+def normalize(value):
+    """A missing key equals a null one."""
+    if isinstance(value, list):
+        return [normalize(item) for item in value]
+    if isinstance(value, dict):
+        return {k: normalize(v) for k, v in value.items() if v is not None}
+    return value
+
+
+class StoreSerializationTest(unittest.TestCase):
+    def test_documents_round_trip(self):
+        for case in TABLE["cases"]:
+            with self.subTest(case["name"]):
+                model = MODELS[case["type"]]
+                value = model.from_store(case["store"])
+                expected = normalize(case.get("toStore", case["store"]))
+                self.assertEqual(expected, normalize(wire(value.to_store())), "to_store")
+                self.assertEqual(normalize(case["json"]), normalize(wire(value.to_json())), "to_json")
+                again = model.from_store(wire(value.to_store()))
+                self.assertEqual(expected, normalize(wire(again.to_store())), "to_store twice")
+                from_json = model.from_json(wire(value.to_json()))
+                self.assertEqual(expected, normalize(wire(from_json.to_store())), "to_store after from_json")
+
+    def test_unknown_enum_values_are_read_but_never_written_back(self):
+        for case in TABLE["unwritable"]:
+            with self.subTest(case["name"]):
+                value = MODELS[case["type"]].from_store(case["store"])
+                with self.assertRaises(Exception):
+                    value.to_store()
+
+    def test_invalid_documents_are_rejected(self):
+        for case in TABLE["invalid"]:
+            with self.subTest(case["name"]):
+                with self.assertRaises(Exception):
+                    MODELS[case["type"]].from_store(case["store"])

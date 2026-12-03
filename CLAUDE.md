@@ -149,6 +149,7 @@ mapped inputs, etc.) so generators never duplicate derivation logic.
 | `generators/python_client_generator.dart` | Python client output (a package with `__init__.py` barrel) |
 | `generators/go_client_generator.dart` | Go client output (one flat package, no barrel) |
 | `generators/server_generator.dart` | Server output: Spring (Java/Kotlin), Express, NestJS, FastAPI, Django (dispatches on config) |
+| `generators/database_generator.dart` | A config with only `mongodbConfig`: entity classes with `toStore` / `fromStore` and their runtime (`serializers/store_runtime_constants.dart`) |
 | `generators/openapi_generator.dart` | OpenAPI spec + docs page for REST operations (`openapi` config section); servers serve it |
 | `generators/barrel_file_handler.dart` | Barrel/index file generation |
 
@@ -485,8 +486,9 @@ don't confuse them:
   the `java11` transports excepted). Fails today, see `server_integration_tests/reports/JAVA8_COMPAT.md`.
 
 - **`data_integration_tests/`** — the data layer (`plans/data-layer-mongo.md`) against a real MongoDB container that its Makefile
-  starts and removes. `cases/binder_cases.json` is the conformance table every language runs; `make -C data_integration_tests java`.
-  See its README for what is checked so far.
+  starts and removes. `fixtures/store_cases.json` checks `toStore` / `fromStore` in all seven languages
+  (`make -C data_integration_tests store` or `store-mongo`); `cases/binder_cases.json` is the command contract
+  (`make -C data_integration_tests java`). See its README.
 
 ```bash
 cd integration_tests && make all-real                              # generated clients vs hand-written Spring server
