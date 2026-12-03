@@ -1,7 +1,7 @@
 # `toJson` / `fromJson` bugs
 
-Found 2026-12-03 while building `toStore` / `fromStore` (branch `feature/data-layer-store-serialization`). All are open in
-`toJson` / `fromJson`. `toStore` / `fromStore` already behave correctly.
+Found 2026-12-03 while building `toStore` / `fromStore` (branch `feature/data-layer-store-serialization`, #589). Three bugs,
+all in `fromJson`: Java, TypeScript and Python. `toStore` / `fromStore` already reject these inputs.
 
 ## How they were checked
 
@@ -31,42 +31,28 @@ An empty cell means rejected.
 Rejected in all seven: `null` in `[[Int!]]`, fraction for `Int`, number for `String`, number inside `[String]`, string
 for a list or an object, missing required list, number or object.
 
-Unknown enum value, read with `fromJson` and written with `toJson`:
-
-| Swift | The other six |
-|---|---|
-| writes the literal `"unknownValue__"` | `toJson` throws |
-
 ## The bugs
 
-### 1. Swift `toJson` writes `"unknownValue__"`
+### 1. Java accepts `null` for required values
 
-- **Cause:** the generated enum's `toJson()` returns `rawValue` for every case, the fallback included
-  (`doSerializeEnumDefinition` in `lib/src/serializers/swift/swift_serializer.dart`).
-- **When:** the server adds an enum value and an older app sends that value back. No faulty server is needed.
-- **Effect:** a validating GraphQL server rejects the request with a confusing error. A lenient REST server could store
-  the literal.
-- **Fix:** `toJson()` cannot throw today. Either change its signature (affects users' code) or check where requests are
-  built. The second looks better; not tried.
+- **Cause:** a Java cast lets `null` through, and `Status.fromJson(null)` returns `null`. Required-field checks are emitted
+  only for REST-reachable types (`_requiredFieldChecks` in `lib/src/serializers/java/java_serializer.dart`). Numbers, lists
+  and objects fail anyway, with a `NullPointerException`.
+- **Effect:** the getter of a required field throws a `NullPointerException` when read, away from the decoding. `toJson`
+  reads the field directly and writes the `null` out. (Seen in the database-only output.)
+- **Fix:** apply the required-field checks to GraphQL types. Apps that receive such a `null` today but never read the field
+  would start failing at decode time.
+- **Won't fix: `null` list elements** (`[String!]`, `[Status!]`, `[Ref!]`). Decided 2026-12-03: no per-element check in
+  Java `fromJson`; a bad element fails at runtime where it is used.
 
-### 2. Java accepts `null` for required values
+### 2. TypeScript accepts a missing enum
 
-- **Cause:** a Java cast lets `null` through. Required-field checks are emitted only for REST-reachable types
-  (`_requiredFieldChecks` in `lib/src/serializers/java/java_serializer.dart`), and list elements are not checked.
-  Numbers, lists and objects fail anyway, with a `NullPointerException`.
-- **Effect:** the `null` surfaces later, far from its cause.
-- **Fix:** apply the `fromStore` checks (required fields, `GLStore.element`) to GraphQL types. It adds code to every
-  generated class, and apps that silently receive these `null`s today would start getting errors.
+- **Cause:** a missing or `null` enum reaches `fromJson`, which falls back to `unknownValue__`.
+- **Fix:** check required enums and enum list elements before the fallback.
+- **Fixed: fraction for `Long`.** `fromJson` now uses `expectWholeNumber`, which rejects `1.5` and still accepts values
+  beyond 2^53 (`fromStore` keeps rejecting those). The table above shows the behaviour before the fix.
 
-### 3. TypeScript accepts a fraction for `Long` and a missing enum
-
-- **Cause:** `Long` is checked with `expectNumber`, only `Int` with `expectInteger` (`_scalarCheck` in
-  `lib/src/serializers/typescript/typescript_serializer.dart`). A missing or `null` enum reaches `fromJson`, which falls
-  back to `unknownValue__`.
-- **Fix:** use `expectInteger` for `Long` as `fromStore` does (it also rejects values beyond 2^53 - 1), and check
-  required enums and enum list elements before the fallback.
-
-### 4. Python coerces strings and accepts `null` enum elements
+### 3. Python coerces strings and accepts `null` enum elements
 
 - **Cause:** built-in numbers and booleans are left to pydantic, which converts `"5"` and `"true"`
   (`plainFromJson` in `lib/src/serializers/python/python_serializer.dart`).
@@ -75,14 +61,27 @@ Unknown enum value, read with `fromJson` and written with `toJson`:
 
 ## Severity
 
-A GraphQL server that follows its schema never sends the inputs behind bugs 2 to 4; they only show with a faulty server,
-proxy or cache. Java is the worst of them. Bug 1 happens with a correct server.
+A GraphQL server that follows its schema never sends these inputs; they only show with a faulty server, proxy or cache.
+Java is the worst of them.
 
 ## Suggested order
 
-1. Swift `toJson`.
-2. Java required fields and list nulls.
-3. TypeScript and Python.
+1. Java required fields.
+2. TypeScript and Python.
 
 Fix them in a separate PR from the data layer, since they change behaviour for existing client users. When fixing, add the
 cases to a suite that runs `fromJson`: `data_integration_tests/fixtures/store_cases.json` only exercises `fromStore`.
+
+## Known limitation, by design: Swift unknown enum values
+
+Not a bug. It was first listed here as one.
+
+With `strictEnums: false`, `fromJson` reads an undeclared enum value as `unknownValue__`. Writing it back with `toJson`
+throws in the other six languages; Swift writes the literal `"unknownValue__"`, because `toJson()` is non-throwing across
+the generated code and making it `throws` would force a `try` at every call site. Documented in
+`site/docs-src/swift-client.md` ("Unknown enum values"), `site/docs-src/configuration.md` and the CHANGELOG.
+
+- **Gain:** serializing a decoded object never fails, and the result reads back as `unknownValue__`.
+- **Cost:** if the value is sent, directly or inside an input built from a response, the request leaves the client and a
+  validating GraphQL server rejects it. A server that does not validate enums could store the literal (not tested).
+- **Store form:** Swift `fromStore` rejects unknown values, so the literal cannot be written to the database.

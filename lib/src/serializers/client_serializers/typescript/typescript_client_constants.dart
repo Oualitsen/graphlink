@@ -304,6 +304,11 @@ export function expectInteger(value: unknown, path: string): number {
   return value;
 }
 
+export function expectWholeNumber(value: unknown, path: string): number {
+  if (typeof value !== 'number' || !Number.isInteger(value)) fail(path, 'integer', value);
+  return value;
+}
+
 export function expectObject(value: unknown, path: string): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) fail(path, 'object', value);
   return value as Record<string, unknown>;
