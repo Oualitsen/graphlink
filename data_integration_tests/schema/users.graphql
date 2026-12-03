@@ -1,0 +1,51 @@
+scalar DateTime
+
+enum UserStatus { ACTIVE TRIAL BANNED }
+
+type User @glEntity(name: "users") {
+  id: ID! @glId
+  name: String @glField(name: "user_name")
+  age: Float
+  status: UserStatus!
+  tags: [String!]!
+  address: Address
+  createdAt: DateTime!
+}
+
+type Address { city: String! zip: String }
+
+input UserFilter @glFilter(entity: "User") {
+  id: ID
+  name: String
+  age: Float
+  status: UserStatus
+  tags: String
+  address: AddressFilter
+}
+
+input AddressFilter @glFilter(entity: "Address") { city: String }
+
+input UserInput {
+  name: String
+  age: Float
+  status: UserStatus!
+  tags: [String!]!
+  createdAt: DateTime!
+}
+
+input UserPatch @glPatch(entity: "User") { name: String status: UserStatus age: Float }
+
+type Query {
+  findUsers(filter: UserFilter): [User!]!
+  findUser(filter: UserFilter!): User
+  countUsers(filter: UserFilter): Long!
+}
+
+type Mutation {
+  createUser(user: UserInput!): ID!
+  createUsers(users: [UserInput!]!): [ID!]!
+  banUsers(filter: UserFilter!, patch: UserPatch!): GLUpdateResult!
+  saveUser(filter: UserFilter!, patch: UserPatch!): GLUpsertResult!
+  deleteUsers(filter: UserFilter!): GLDeleteResult!
+  renameUser(filter: UserFilter!, patch: UserPatch!): User
+}

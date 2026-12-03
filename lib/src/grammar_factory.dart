@@ -140,21 +140,17 @@ GLParser createGrammar(GeneratorConfig config) {
 String? buildExtraGql(GLParser parser, GeneratorConfig config) {
   if (parser.mode != CodeGenerationMode.client) return null;
   final lang = config.clientConfig!.language;
-  if (lang is JavaClientConfig) {
-    return [
+  final parts = [
+    if (lang is JavaClientConfig) ...[
       javaJsonEncoderDecorder,
-      if (parser.operationNameAsParameter)
-        javaClientAdapterWithParamSync
-      else
-        javaClientAdapterNoParamSync,
+      if (parser.operationNameAsParameter) javaClientAdapterWithParamSync else javaClientAdapterNoParamSync,
       javaGraphLinkWebSocketAdapter,
-    ].join();
-  }
-  if (lang is KotlinClientConfig) {
-    return [
+    ],
+    if (lang is KotlinClientConfig) ...[
       kotlinJsonEncoderDecoder,
       kotlinClientAdapterGql,
-    ].join();
-  }
-  return null;
+    ],
+    if (config.mongodbConfig != null) mongoResultTypes,
+  ];
+  return parts.isEmpty ? null : parts.join();
 }

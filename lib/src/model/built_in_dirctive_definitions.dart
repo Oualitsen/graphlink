@@ -129,6 +129,16 @@ const glErrorStatusArg = "status";
 const glThrows = "@glThrows";
 const glThrowsErrorsArg = "errors";
 
+/// Data layer — see plans/data-layer-mongo.md.
+const glEntity = "@glEntity";
+const glEntityNameArg = "name";
+const glId = "@glId";
+const glField = "@glField";
+const glFieldNameArg = "name";
+const glFilter = "@glFilter";
+const glPatch = "@glPatch";
+const glAllowEmptyFilter = "@glAllowEmptyFilter";
+
 /// REST operations — see rest-client-specs.md.
 const glRest = "@glRest";
 const glRestPrefix = "@glRestPrefix";

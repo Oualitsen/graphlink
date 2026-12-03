@@ -98,3 +98,6 @@ server_integration_tests/**/.server.pid
 **/.venv/
 
 .openidea/
+
+# Data layer integration tests — MongoDB container id
+data_integration_tests/.mongo.cid

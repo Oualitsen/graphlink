@@ -1,0 +1,526 @@
+# Data layer: MongoDB
+
+Status: all questions resolved (several marked "review later"). Written 2026-12-02, updated 2026-12-03. Vision: `data-layer-vision.md`.
+Replaces the earlier phase 0 draft (Spring-bound codecs and entity classes), now deleted.
+
+## Goal
+
+GraphLink becomes the generated client of the database, the way it is the generated client of the API. The developer
+declares entities, filters and operations in `.graphql`; GraphLink validates them and generates typed functions. A generated
+function builds a command and hands it to an adapter; the result is decoded by the `fromJson` GraphLink already generates.
+
+```
+schema + declared operations ──glink──▶ typed functions ──command──▶ adapter ──▶ MongoDB
+                                               ▲                          │
+                                               └──── fromJson ◀── map ◀───┘
+```
+
+No migrations, no DDL, no ORM semantics (vision, principles 1, 4).
+
+## Principles
+
+1. **Declare, don't generate a CRUD surface.** Only declared operations exist. GraphLink refuses to generate when a
+   declaration doesn't match the entity.
+2. **Every language.** The IR decides everything and produces a language-neutral plan. Serializers only render it.
+   Java first (the hardest: no default arguments, verbose maps, Java 8), then the others.
+3. **Adapter, not driver.** Generated code depends on a generated adapter interface, as clients depend on their transport
+   adapter. A reference adapter uses the official driver where one exists; without one, the user implements the interface.
+   No framework (no Spring).
+4. **Reuse `fromJson`.** Documents come back as maps, are renamed and normalized by the runtime, then decoded by the
+   existing generated `fromJson`. Value conversion happens in the application, never in the query (portable to other stores).
+5. **Equality is the common case.** Every filter field has a plain equality member; operators are the advanced 10%.
+6. **Few built-in directives.** Only where nothing else can express the intent.
+
+## Entities
+
+```graphql
+type User @glEntity(name: "users") {     # name: collection; defaults to the type name
+  id: ID! @glId                           # stored as _id
+  name: String
+  age: Float
+  status: UserStatus!
+  tags: [String!]!
+  address: Address                        # a non-entity object type: an embedded document
+  createdAt: DateTime!
+}
+type Address { city: String! zip: String }
+```
+
+- Entity types and every operation touching them are never served, never in the emitted schema, never in API clients.
+- Exactly one `@glId` per entity, on a non-null field.
+- A field whose type is an entity is an error ("store the id").
+- Fields with arguments are an error on entities and on embedded types.
+- Every field type must have a codec (see Values).
+- `@glField(name: "user_name")` on an entity or embedded field sets its stored name (existing databases). The entity
+  descriptor renames it both ways, so filters, patches, sort and `fromJson` keep the GraphQL name. Allowed only on entity
+  and embedded types; two fields with the same stored name are an error. The directive takes more arguments later.
+
+## Config and output
+
+A new top-level section next to `clientConfig` and `serverConfig`, one language key, saved as usual (`outputDir`, package):
+
+```json
+{ "schemaPaths": ["schema/*.graphql"], "outputDir": "src/main/java",
+  "mongodbConfig": { "java": { "packageName": "com.example.db" } } }
+```
+
+The generator collects the `@glEntity` types and the `Query` / `Mutation` fields that touch them (return an entity or
+`GL*Result`, or take a `@glFilter` / `@glPatch` / entity-mapped input). Those fields form the DB client; every other root
+field stays API. Since entities are never served, the split needs no marker. Output layout is revisited after real use.
+
+## Filters
+
+### Declaration
+
+```graphql
+input UserFilter @glFilter(entity: "User") {
+  id: ID
+  name: String
+  age: Float
+  status: UserStatus
+  tags: String              # element type: "contains"
+  address: AddressFilter
+}
+input AddressFilter @glFilter(entity: "Address") { city: String }
+```
+
+The input lists the filterable fields. Each one must exist on the entity with the same type (nullability may differ; a list
+field is declared with its element type). Anything else is a generation error naming the field:
+
+```
+UserFilter.nonExistantFieldInUser: no such field on User
+```
+
+### Generated shape
+
+For each declared field, two members:
+
+| Member | Type | Meaning |
+|---|---|---|
+| `age` | the field type | equality (`$eq`); on a list field, contains; on an embedded field, a nested filter (dotted paths) |
+| `ageFilter` | the comparison type of the field type | operators |
+
+Plus `and: [UserFilter]`, `or: [UserFilter]`, `not: UserFilter` (`$and`, `$or`, `$nor`). Keywords are escaped by the existing
+keyword handling (`in_`, `and_`, ...).
+
+Embedded fields get no `xFilter` member (the nested filter covers it). A declared field that collides with a generated
+member name (`ageFilter`) is an error.
+
+### Comparison types
+
+One per scalar type and per enum, shared by every entity:
+
+| Field type | Operators |
+|---|---|
+| `String`, `ID` | `eq ne in nin regex regexOptions exists` |
+| `Int`, `Long`, `Float` | `eq ne gt gte lt lte in nin exists` |
+| `Boolean` | `eq ne exists` |
+| enum | `eq ne in nin exists` |
+| ordered custom scalar (`DateTime`, `BigDecimal`, ...) | as numbers |
+| other custom scalar | `eq ne in nin exists` |
+| list field | element operators plus `all size` |
+
+### Rules
+
+- A null member drops its condition; a null operator drops that operator.
+- Equality and operators on the same field are AND-ed: `age: 18` + `ageFilter: {gt: 10}` → `{age: {$eq: 18, $gt: 10}}`.
+- `in: []` matches nothing (not the same as null).
+- Is-null is `exists: false`.
+- A non-null declared field (`id: ID!`) makes its equality member required and generates no `xFilter` member. This covers
+  lookups by key without scalar arguments.
+
+### Example (Java)
+
+```java
+new UserFilter()
+    .name("bob")
+    .statusFilter(new UserStatusFilter().in(UserStatus.ACTIVE, UserStatus.TRIAL))
+    .ageFilter(new FloatFilter().gte(18.0).lt(30.0))
+    .or(new UserFilter().tags("vip"), new UserFilter().address(new AddressFilter().city("Paris")))
+```
+
+```json
+{ "name": "bob",
+  "status": { "$in": ["ACTIVE", "TRIAL"] },
+  "age": { "$gte": 18, "$lt": 30 },
+  "$or": [ { "tags": "vip" }, { "address.city": "Paris" } ] }
+```
+
+## Operations
+
+### Queries
+
+Every field of `type Query` touching an entity is a read. The return type decides the kind:
+
+| Return | Kind | Command |
+|---|---|---|
+| `[User!]!` | find many | `find` |
+| `User` | find one (see "More than one match") | `find`, `limit: 1` with a sort, `limit: 2` without |
+| `Int` / `Long` | count | `count` |
+| `Boolean` | exists | `find`, `limit: 1`, `_id` only |
+
+Arguments: none (everything) or exactly one `@glFilter` input of the same entity. Anything else is an error.
+
+### Mutations
+
+Every field of `type Mutation` touching an entity is a write. An insert is the default; the others are explicit.
+
+```graphql
+input UserInput @glMapsTo(type: "User") { name: String age: Float status: UserStatus! tags: [String!]! createdAt: DateTime! }
+input UserPatch @glPatch(entity: "User") { name: String status: UserStatus age: Float }
+
+type Mutation {
+  createUser(user: UserInput!): ID!                                   # insertOne
+  createUsers(users: [UserInput!]!): [ID!]!                           # insertMany
+  banUsers(filter: UserFilter!, patch: UserPatch!): GLUpdateResult!   # updateMany
+  saveUser(filter: UserFilter!, patch: UserPatch!): GLUpsertResult!   # updateMany, upsert: true
+  deleteUsers(filter: UserFilter!): GLDeleteResult!                   # deleteMany
+}
+```
+
+- **Insert:** one document input (`@glMapsTo` the entity) or a list of them. It must set every non-null entity field
+  except `@glId` (generated when missing). A mutation with only a filter that doesn't return `GLDeleteResult` therefore fails
+  as an incomplete insert, and the message suggests what was probably meant.
+- **Update / upsert:** one filter + one patch of the same entity; the return type (`GLUpdateResult` / `GLUpsertResult`) says which.
+- **Delete:** one filter; must return `GLDeleteResult`.
+- Built-in result types: `GLUpdateResult { matched: Long! modified: Long! }`, `GLUpsertResult { matched: Long! modified: Long!
+  upsertedId: ID }`, `GLDeleteResult { deleted: Long! }`, added through `buildExtraGql`.
+- Roles come from the input types, so filter and patch can't be swapped by argument order or name.
+- **Patch semantics:** see "Patches" below.
+- **Empty filter guard:** an update or delete whose bound filter is empty throws at runtime, unless the mutation carries
+  `@glAllowEmptyFilter`.
+
+### Patches
+
+Same pattern as filters: each declared field gets a `$set` shortcut and an `xUpdate` member of a shared update type.
+
+```graphql
+input UserPatch @glPatch(entity: "User") { name: String  age: Int }
+# generated: name, nameUpdate: StringUpdate { unset }, age, ageUpdate: IntUpdate { inc mul min max unset }
+```
+
+```java
+new UserPatch().name("Bob").ageUpdate(new IntUpdate().inc(1))
+```
+
+→ `{ "$set": { "name": "Bob" }, "$inc": { "age": 1 } }`
+
+- Update types: `IntUpdate` / `FloatUpdate` `{ inc mul min max unset }`, `StringUpdate { unset }`, one per enum, and one
+  per list type (`StringListUpdate { push pushAll addToSet pull pullAll pop unset }`).
+- Null leaves the field untouched (all languages, no absent/null tracking). Clearing is `xUpdate.unset()`.
+- Shortcut and `xUpdate` on the same field throw at bind time (filters AND-merge; a patch would contradict itself).
+- An empty patch throws.
+- A non-null patch field is a required shortcut with no `xUpdate` member.
+- An embedded patch writes dotted paths (`address.city`) and leaves the other embedded fields alone.
+- One IR mechanism serves `@glFilter` and `@glPatch`; only the operator table and the two rules above differ.
+- `setOnInsert` is a member of every `xUpdate`; using it in a mutation that is not an upsert throws at bind time.
+- One vs many: a `GL*Result` return updates or deletes every match (`updateMany` / `deleteMany`); a single document is
+  the findAndModify form (entity return).
+
+### findAndModify (resolved, review later)
+
+> **Review later:** this extends the return-type rule of "Mutations". Revisit it after real use, before other stores
+> copy it.
+
+A mutation that returns the entity itself modifies one document and returns it:
+
+```graphql
+type Mutation {
+  incrementLogin(filter: UserFilter!, patch: UserPatch!): User   # findOneAndUpdate
+  popOldestJob(filter: JobFilter!): Job                          # findOneAndDelete
+}
+```
+
+```java
+Job j = db.popOldestJob(new JobFilter().status(JobStatus.PENDING),
+                        new PopOldestJobOptions().sort(JobSortField.CREATED_AT, GLSortDirection.ASC));
+```
+
+- No new directive: like queries, the return type decides (`GL*Result` → many, entity → `findOneAnd*`).
+- Single-document: it gets the sort-only options class; the sort picks which document is modified.
+- Projection through selection sets, as for queries.
+- The return type must be nullable (null = nothing matched); a non-null entity or a list of entities is an error.
+- Returns the document after the update; the before-image is deferred.
+- Upsert returning the document is deferred (nothing in the signature says upsert; a non-null return meaning upsert was
+  rejected as implicit).
+
+### Options
+
+Every list query gets a synthetic, never-declared options class, appended as the last parameter:
+
+```java
+List<User> findUsers(UserFilter filter);                              // Java: overload
+List<User> findUsers(UserFilter filter, FindUsersOptions options);
+```
+
+Other languages default the parameter to null; Go gets `FindUsers` and `FindUsersWithOptions`.
+
+`FindUsersOptions { limit, skip, sort }`. Options never change the result type or what a write does.
+Single-result queries get an options class with `sort` only (`FindLatestOrderOptions { sort }`), so "latest order" is
+deterministic. Counts and writes get no options class.
+
+### More than one match (resolved, review later)
+
+> **Review later:** decided to move forward; check it against real use.
+
+A single result type promises at most one match, and without a sort "the first one" is arbitrary (no store guarantees an
+order). Same reasoning as JPA `getSingleResult` and Spring Data `findFirstBy`:
+
+- **With a sort:** `limit: 1`; the first by that order is intended.
+- **Without a sort:** `limit: 2`; a second document throws (non-unique result) instead of returning an arbitrary one.
+- findAndModify keeps first match for now (its check would cost a find plus a write by `_id`).
+
+### Sort
+
+Two generated enums, never declared:
+
+- `UserSortField { ID NAME AGE CREATED_AT ADDRESS_CITY }`, one per entity and shared by all its queries. It lists the
+  scalar and enum fields, plus scalars inside embedded objects (dotted path). List fields are excluded.
+- `GLSortDirection { ASC DESC }`, one shared enum.
+
+```java
+new FindUsersOptions()
+    .sort(UserSortField.CREATED_AT, GLSortDirection.DESC)
+    .sort(UserSortField.NAME, GLSortDirection.ASC)
+    .limit(20);
+```
+
+→ `"sort": [["createdAt", -1], ["name", 1]]` in the command; the adapter turns it into the driver's ordered sort document.
+
+- **Order:** call order is the sort order. `toJson` emits an ordered list of pairs (`[["CREATED_AT", "DESC"], ...]`). The
+  IR slot `{"$glSort": "options.sort", "entity": "User"}` makes the runtime map field names to storage names (descriptor) and
+  directions to `1` / `-1`, keeping the list.
+- **Dynamic direction:** the direction is a value, so it can come straight from an API argument.
+- **No sort given:** natural order. There is no implicit `_id` tie-breaker; the docs warn that skip/limit paging without a
+  sort is not stable.
+- **Nulls and collation:** store-native, out of v1.
+- **Name clash:** a user-declared `UserSortField` or `GLSortDirection` is a generation error.
+
+### Projection
+
+A declared operation returns every field. A projection is a client-style operation against the declared field; its selection
+set (or a fragment, `_all_fields` included) is the projection, and the result type is the projected type, as on the client:
+
+```graphql
+query activeUserNames($filter: UserFilter) { findUsers(filter: $filter) { id name } }
+```
+
+No projection directive.
+
+## Values
+
+The IR decides a codec per field from (type, `@glId`); the adapter converts tagged values to driver types and back.
+
+| GraphQL | Stored as | Read back as (before `fromJson`) |
+|---|---|---|
+| `ID` on `@glId` | `ObjectId` | hex string |
+| `ID` (other) | string | string |
+| `String`, `Boolean`, `Int`, `Long`, `Float` | same | same |
+| enum | its GraphQL value (string) | string |
+| `DateTime` | BSON date | ISO-8601 string |
+| `BigDecimal` | `Decimal128` | string |
+| `Date` | ISO string (`yyyy-MM-dd`) | `yyyy-MM-dd` |
+| list | array | list |
+| embedded type | sub-document | map |
+
+### Custom scalars
+
+A custom scalar on an entity answers two questions in its existing `typeMappings` entry:
+
+```json
+"Money": { ...existing codec..., "db": { "store": "decimal", "ordered": true } }
+```
+
+- `store`: how Mongo stores the JSON value (`string`, `int`, `long`, `double`, `bool`, `decimal`, `date`, `dateTime`,
+  `objectId`, `document`, `array`). The runtime applies it to what `toJson` produced and undoes it before `fromJson`.
+  It must fit `jsonType` (`decimal`, `date`, `dateTime`, `objectId` need a String; `int`, `long` an Int), or generation fails.
+- `ordered: true`: the scalar gets `gt` / `gte` / `lt` / `lte` in its filter type and appears in sort enums.
+- No `db` entry: stored as its JSON value, equality filters only (`eq ne in nin exists`), not sortable.
+- Built-ins have these answers predefined (the table above; `Int`, `Float`, `String`, `Date`, `DateTime`, `BigDecimal`
+  are ordered).
+- Known limit: `typeMappings` is per config file, so several language configs on one collection repeat the entries. Move
+  to a schema directive only if they drift in practice.
+
+## Runtime and generated code
+
+### IR plan
+
+For each operation the IR produces a plan: command name, collection, slots, projection. A shared serializer renders it as
+neutral JSON for IR tests; each language serializer renders it as a native literal (no JSON parser needed at runtime):
+
+```json
+{ "find": "users",
+  "filter": { "$glFilter": "filter", "entity": "User" },
+  "projection": { "_id": 1, "name": 1 },
+  "limit": { "$gl": "options.limit" },
+  "skip":  { "$gl": "options.skip" } }
+```
+
+Slot nodes:
+
+| Node | Bound to |
+|---|---|
+| `{"$gl": path}` | a variable; null removes the key, an emptied parent is removed too |
+| `{"$glFilter": path, "entity": E}` | a filter, translated recursively with the entity descriptor |
+| `{"$glPatch": path, "entity": E}` | a patch, translated to `$set` (+ operators) |
+| `{"$glDocument": path, "entity": E}` | an inserted document (storage names, codecs) |
+| `{"$glSort": path, "entity": E}` | a list of (field, direction) pairs, kept as a list (see Adapter) |
+
+### Entity descriptor
+
+Generated per entity and embedded type: field name → storage name + codec (`id` → `_id`, `OBJECT_ID`). Used to translate
+filters, patches and documents, and to rename documents back before `fromJson`.
+
+### Per-language runtime (static, small, no dependency)
+
+- `bind(plan, vars, descriptors)`: slot substitution, null dropping, filter / patch / document translation, codec tags.
+- `documents(result, descriptor)`: rename storage names to field names, normalize values.
+- Errors: empty filter on a write, decode errors from `fromJson`.
+
+### Adapter
+
+```java
+public interface GLDbAdapter {
+    Map<String, Object> execute(Map<String, Object> command);
+}
+```
+
+**Map in, map out.** The generated code builds the command as a map (filters, patches and sort are built at runtime, so a
+string would only be that map encoded and parsed again). Rules that keep it identical in every language:
+
+- Typed values use Extended JSON tags: `{"$oid": "65f1..."}`, `{"$date": "2026-12-03T10:00:00Z"}`,
+  `{"$numberDecimal": "12.50"}`. The map stays plain JSON, so an adapter that wants text (an HTTP API, logs, tests)
+  encodes it with one call.
+- Anything whose order matters is a list, never a map: sort is `[["createdAt", -1], ["name", 1]]`, and the adapter builds
+  the ordered driver document (Go `bson.D`). Go `map` and Swift `Dictionary` do not keep order.
+- The command's own key order does not matter, because adapters call driver methods rather than `runCommand`.
+
+Reference adapters dispatch on the command name to the driver's
+own methods (`find` with cursor iteration, `insertMany`, `updateMany`, `deleteMany`, `countDocuments`) instead of
+`runCommand`, so cursors, retryable writes and sessions stay the driver's job.
+
+Result: one map per command, the same shape in every language. `find` → `{"documents": [...]}`, `count` →
+`{"n": 42}`, update → `{"matched": 3, "modified": 2}`, upsert adds `"upsertedId"`, delete → `{"deleted": 1}`,
+findAndModify → `{"document": {...}}` or `{"document": null}`. The interface stays one method; a new operation kind adds
+keys, not methods.
+
+### Streaming (draft feature, not in v1)
+
+Kept here so it is not forgotten. A streamed list query sends the same command; only the execution mode differs.
+
+- IR: each list operation gets `modes: [list, stream]`, decided in the IR. The only input for now is a config flag
+  (`mongodbConfig.<lang>.streams: true`); a per-query opt-in can be added later as a pure IR change.
+- Generated: `findUsers` (list) plus `streamUsers` returning a closable cursor (Java `GLCursor<User>` with
+  `AutoCloseable`; later Kotlin `Sequence`/`Flow`, TS `AsyncIterable`, Python generator, Go `iter.Seq2`, Swift
+  `AsyncSequence`, Dart `Stream`).
+- Adapter: a second method `stream(command)` returning a closable iterator of maps; Java gives it a `default` that throws,
+  so custom adapters do not break.
+- Until then: batch paging on a sorted unique field (`createdAtFilter.gt(lastSeen)` + `limit`), not deep `skip`.
+
+### Sessions, transactions and async (resolved, review later)
+
+> **Review later:** decided to move forward; check it against real use, especially the async signatures.
+
+- The generated client holds an adapter and nothing else; the session belongs to the adapter. A transaction builds a
+  client on a session-bound adapter (`new GraphLinkDb(new GLMongoAdapter(database, session))`). Generated code never sees
+  a session type: no driver dependency, no extra parameter, no IR impact.
+- Commit, abort, retry, read/write concern and other transaction options are the driver's, configured on the session or
+  the reference adapter. Transactions stay in business logic.
+- Go: every generated function takes `ctx context.Context` first; the driver carries the session in the ctx.
+- Async flavors are in v1, per language idiom: TS `Promise`, Kotlin `suspend`, Dart `Future`, Swift `async`, Python
+  `async def` (plus sync where the language has a sync driver: Java, Kotlin, Python, Go). The adapter signature follows the
+  flavor; the session model does not change.
+
+### Java shape
+
+```java
+public class GraphLinkDbQueries {
+    private static final Map<String, Object> FIND_USERS = GLDoc.of(
+        "find", "users",
+        "filter", GLDoc.of("$glFilter", "filter", "entity", "User"),
+        "limit", GLDoc.of("$gl", "options.limit"),
+        "skip", GLDoc.of("$gl", "options.skip"));
+
+    public List<User> findUsers(UserFilter filter) { return findUsers(filter, null); }
+
+    public List<User> findUsers(UserFilter filter, FindUsersOptions options) {
+        Map<String, Object> vars = new HashMap<>();
+        vars.put("filter", filter == null ? null : filter.toJson());
+        vars.put("options", options == null ? null : options.toJson());
+        Map<String, Object> command = GLDbBinder.bind(FIND_USERS, vars, GLDbEntities.ALL);
+        List<Map<String, Object>> docs = GLDbBinder.documents(adapter.execute(command), GLDbEntities.USER);
+        List<User> result = new ArrayList<>(docs.size());
+        for (Map<String, Object> doc : docs) result.add(User.fromJson(doc));
+        return result;
+    }
+}
+```
+
+```java
+GraphLinkDb db = new GraphLinkDb(new GLMongoSyncAdapter(mongoClient.getDatabase("app")));
+List<User> users = db.queries.findUsers(new UserFilter().status(UserStatus.ACTIVE), new FindUsersOptions().limit(20));
+```
+
+Java 8 compatible: no records, no `var`, no `List.of`. One way to build filters (`new XFilter()`), no lambda overloads.
+
+## Validation (one IR test each)
+
+- `@glEntity` only on `type`; exactly one non-null `@glId`; no fields with arguments; no entity-typed fields.
+- `@glFilter` / `@glPatch` name an existing entity or embedded type; every field exists there with the same type.
+- A generated member collides with a declared field.
+- Query: zero or one filter of the returned entity; return type is a list, the entity, `Int`/`Long` or `Boolean`.
+- Mutation: one of the four shapes above; filter and patch of the same entity; result type matches the shape.
+- Insert misses a non-null field.
+- A field type with no codec.
+- An entity or embedded type reachable from the served API.
+
+## Build order (TDD)
+
+1. Register `@glEntity`, `@glId`, `@glField`, `@glFilter`, `@glPatch`, `@glAllowEmptyFilter`, the result types.
+2. IR: entities, descriptors and codecs; validation tests (inline schemas).
+3. IR: filters (members, comparison types, rules) and the neutral JSON of translated filters.
+4. IR: operation classification and plans; neutral JSON plan tests.
+5. Shared plan serializer (neutral JSON).
+6. Java: filters, options, descriptors, operations, runtime, adapter interface, reference Mongo adapter; serializer tests.
+7. Generator wiring and config (`mongodbConfig`).
+8. Integration tests (below).
+9. Kotlin, TypeScript, Python, Go, then Swift and Dart.
+10. Docs page and directive reference, CHANGELOG.
+
+## Tests
+
+- **IR tests**: inline schemas, assertions on neutral JSON. Shared by every language.
+- **Binder conformance table**: one `cases.json` (plan + variables → expected command; document → expected map) run by every
+  language's runtime, like the fault suite's `cases.json`.
+- **Mock adapter**: generated code against a canned adapter per language (`integration_tests/mock/`).
+- **Real MongoDB**: every operation, every filter operator and every codec round trip against a real MongoDB container
+  started and stopped by the suite Makefile, per language.
+
+## Out of scope
+
+SQL and other stores, aggregations and native queries, relations / `$lookup`, text and geo search, change streams,
+migrations and index management.
+
+## Open questions
+
+1. **Sort.** Resolved: see "Sort" (single-result queries get a sort-only options class; embedded paths are in v1).
+2. **Mutation kinds.** Resolved: see "Mutations" (input roles + built-in result types; `GL*Result` = many, entity
+   return = one).
+3. **Patch operators.** Resolved: see "Patches" (shortcut + `xUpdate`, same as filters).
+4. **More than one match.** Resolved, **review later**: see "More than one match".
+5. **findAndModify.** Resolved, **review later**: see "findAndModify".
+6. **`ID` fields that reference other documents.** Resolved: only `@glId` is stored as `ObjectId`; every other `ID` is a
+   plain string. No implicit hex-string conversion. Reference fields stored as `ObjectId` come later through a custom scalar
+   whose language type stays `String` and whose store codec is `ObjectId` (question 8).
+7. **`Date` in Mongo.** Resolved: ISO string (`"2026-12-03"`). Sorts and ranges work, no timezone shift; a BSON date is opt-in
+   through a custom scalar codec (question 8). `DateTime` stays a BSON date.
+8. **Custom scalars.** Resolved: a `db` entry (`store`, `ordered`) in `typeMappings` (see "Custom scalars").
+9. **Config and output.** Resolved: see "Config and output" (`mongodbConfig`, driven by `@glEntity`).
+10. **Docker in CI.** Resolved: the Makefile starts and stops a real MongoDB container, like the other integration suites.
+11. **Storage names.** Resolved: `@glField(name:)` on entity and embedded fields (see Entities).
+12. **Adapter result contract.** Resolved: one map per command (see "Adapter"). Streaming is a draft feature (see
+    "Streaming").
+13. **Sessions and transactions.** Resolved, **review later**: see "Sessions, transactions and async".
+14. **Default limit.** Resolved: none; the driver behavior applies.
+15. **Scalar filter arguments.** Resolved: at most one scalar filter argument per operation for the moment, never more
+   (no many-parameter methods). The first build stays inputs-only.
