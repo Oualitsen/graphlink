@@ -714,7 +714,9 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
 
   @override
   String enumFromJson(GLType type, String json) {
-    final call = '${resolveCodeName(type.token)}.${storing ? 'fromStore' : 'fromJson'}($json as string)';
+    // `fromJson` of an enum maps anything it does not know to the fallback, a missing value included.
+    final value = _checksResponse ? _checked('expectString', json) : '$json as string';
+    final call = '${resolveCodeName(type.token)}.${storing ? 'fromStore' : 'fromJson'}($value)';
     return type.nullable ? '$json != null ? $call : null' : call;
   }
 
@@ -730,12 +732,16 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
   @override
   String plainFromJson(GLType type, String json) {
     final check = _scalarCheck(type);
-    if (check == null || _checkPath == null || grammar.mode != CodeGenerationMode.client) {
-      return '$json as ${serializeType(type)}';
-    }
-    _checkSink?.addImport("import * as GraphLinkJson from '../client/graph-link-json.js';");
-    final call = 'GraphLinkJson.$check($json, "$_checkPath")';
+    if (check == null || !_checksResponse) return '$json as ${serializeType(type)}';
+    final call = _checked(check, json);
     return type.nullable ? '$json != null ? $call : null' : call;
+  }
+
+  bool get _checksResponse => _checkPath != null && grammar.mode == CodeGenerationMode.client;
+
+  String _checked(String check, String json) {
+    _checkSink?.addImport("import * as GraphLinkJson from '../client/graph-link-json.js';");
+    return 'GraphLinkJson.$check($json, "$_checkPath")';
   }
 
   String? _scalarCheck(GLType type) {
@@ -765,10 +771,7 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
   String scalarFromJson(GLScalarCodec codec, String json, {required bool nullable}) {
     final check = _jsonTypeChecks[codec.jsonType];
     var source = json;
-    if (check != null && codec.canDecode && _checkPath != null && grammar.mode == CodeGenerationMode.client) {
-      _checkSink?.addImport("import * as GraphLinkJson from '../client/graph-link-json.js';");
-      source = 'GraphLinkJson.$check($json, "$_checkPath")';
-    }
+    if (check != null && codec.canDecode && _checksResponse) source = _checked(check, json);
     final decoded = codec.decode(source);
     return nullable ? '$json != null ? $decoded : null' : decoded;
   }
