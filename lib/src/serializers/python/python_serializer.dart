@@ -133,8 +133,33 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
         '',
         fromJson,
         if (missing != null) ...['', missing],
+        if (grammar.hasStoreForm(def)) ..._enumStoreMethods(def),
       ],
     );
+  }
+
+  List<String> _enumStoreMethods(GLEnumDefinition def) {
+    final unknown = def.unknownValue;
+    return [
+      '',
+      codeGenUtils.createMethod(methodName: 'to_store', arguments: ['self'], returnType: 'str', statements: ['return self.to_json()']),
+      '',
+      codeGenUtils.createMethod(
+        decorators: ['@classmethod'],
+        methodName: 'from_store',
+        arguments: ['cls', 'value: str'],
+        returnType: '"${def.codeName}"',
+        statements: [
+          'result = cls.from_json(value)',
+          if (unknown != null)
+            codeGenUtils.ifStatement(
+              condition: 'result is cls.${unknown.codeName}',
+              ifBlockStatements: ['raise ValueError(f"Unknown ${def.codeName} value in the stored document: {value}")'],
+            ),
+          'return result',
+        ],
+      ),
+    ];
   }
 
   @override
@@ -532,7 +557,7 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
   @override
   String modelToJson(GLType type, String value) {
     if (carriesSourceFor(type)) return 'attach_source($value)';
-    return codeGenUtils.nullSafe(value, '$value.${storesModel(type) ? 'to_store' : 'to_json'}()', type.nullable);
+    return codeGenUtils.nullSafe(value, '$value.${storing ? 'to_store' : 'to_json'}()', type.nullable);
   }
 
   @override
@@ -540,7 +565,7 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
 
   @override
   String modelFromJson(GLType type, String json) =>
-      codeGenUtils.nullSafe(json, '${resolveCodeName(type.token)}.${storing && !grammar.isEnum(type.token) ? 'from_store' : 'from_json'}($json)', type.nullable);
+      codeGenUtils.nullSafe(json, '${resolveCodeName(type.token)}.${storing ? 'from_store' : 'from_json'}($json)', type.nullable);
 
   @override
   String plainFromJson(GLType type, String json) {

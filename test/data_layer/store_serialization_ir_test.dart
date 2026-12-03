@@ -71,6 +71,12 @@ void main() {
     expect(parser.storeEnums.map((e) => e.token), ['Status']);
   });
 
+  test('only the enums of the store types get a store form', () {
+    final parser = parse(schema);
+    expect(parser.hasStoreForm(parser.enums['Status']!), isTrue);
+    expect(parser.hasStoreForm(parser.enums['Unused']!), isFalse);
+  });
+
   test('a client config alone gets no store types', () {
     final parser = GLParser()..parse('type User @glEntity { id: ID! @glId } type Query { a: String }');
     expect(parser.storeTypes, isEmpty);

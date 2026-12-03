@@ -151,8 +151,42 @@ class SwiftSerializer extends GLSerializer with JsonExpressions {
     return codeGenUtils.enumDecl(
       name: def.codeName,
       cases: cases,
-      extraBody: [toJson, fromJson],
+      extraBody: [toJson, fromJson, if (grammar.hasStoreForm(def)) ..._enumStoreMethods(def)],
     );
+  }
+
+  List<String> _enumStoreMethods(GLEnumDefinition def) {
+    final unknown = def.unknownValue;
+    final toStore = 'public ${codeGenUtils.createMethod(
+      returnType: 'String',
+      methodName: 'toStore',
+      arguments: [],
+      statements: [
+        if (unknown != null)
+          codeGenUtils.ifStatement(
+            condition: 'self == .${unknown.codeName}',
+            ifBlockStatements: ['throw GraphLinkDecodeError("${def.codeName}.${unknown.codeName} cannot be stored")'],
+          ),
+        'return rawValue',
+      ],
+      throws: true,
+    )}';
+    final fromStore = 'public static ${codeGenUtils.createMethod(
+      returnType: def.codeName,
+      methodName: 'fromStore',
+      arguments: ['_ value: String'],
+      statements: [
+        'let result = ${unknown == null ? 'try ' : ''}fromJson(value)',
+        if (unknown != null)
+          codeGenUtils.ifStatement(
+            condition: 'result == .${unknown.codeName}',
+            ifBlockStatements: ['throw GraphLinkDecodeError("Unknown ${def.codeName} value in the stored document: " + value)'],
+          ),
+        'return result',
+      ],
+      throws: true,
+    )}';
+    return [toStore, fromStore];
   }
 
   /// Every case gets an explicit `= "wireToken"` raw value — always correct
@@ -445,10 +479,14 @@ class SwiftSerializer extends GLSerializer with JsonExpressions {
       if (typeName != null) '"__typename": "$typeName"',
       ...fields.map((f) => forField(f, () => '"${wireKeyOf(f)}": ${toJsonExpr(f.type, f.codeName)}')),
     ].join(',\n').ident();
-    return codeGenUtils.method(
+    final map = '[\n$entries,\n]${context is GLInputDefinition && context.isOneOf ? '.filter { \$0.value != nil }' : ''}';
+    if (!storing) return codeGenUtils.method(returnType: '[String: Any?]', methodName: 'toJson', statements: ['return $map']);
+    return codeGenUtils.createMethod(
       returnType: '[String: Any?]',
-      methodName: storing ? 'toStore' : 'toJson',
-      statements: ['return [\n$entries,\n]${context is GLInputDefinition && context.isOneOf ? '.filter { \$0.value != nil }' : ''}'],
+      methodName: 'toStore',
+      arguments: [],
+      statements: ['return $map'],
+      throws: true,
     );
   }
 
@@ -457,7 +495,8 @@ class SwiftSerializer extends GLSerializer with JsonExpressions {
     // `map { $0 as Any? }` so the result is always `[Any?]` whatever the source element
     // type, matching the `as? [Any?]` cast of GraphLinkJson.normalize.
     if (element == body) return SwiftCodeGenUtils.safeCall(value, 'map { \$0 as Any? }', list.nullable);
-    return SwiftCodeGenUtils.mapCall(receiver: value, param: element, body: body, chainThroughOptional: list.nullable);
+    final mapped = SwiftCodeGenUtils.mapCall(receiver: value, param: element, body: body, chainThroughOptional: list.nullable);
+    return body.contains('try ') ? 'try $mapped' : mapped;
   }
 
   @override
@@ -469,21 +508,20 @@ class SwiftSerializer extends GLSerializer with JsonExpressions {
   }
 
   @override
-  String modelToJson(GLType type, String value) => SwiftCodeGenUtils.safeCall(value, storesModel(type) ? 'toStore()' : 'toJson()', type.nullable);
+  String modelToJson(GLType type, String value) {
+    final call = SwiftCodeGenUtils.safeCall(value, storing ? 'toStore()' : 'toJson()', type.nullable);
+    return storing ? 'try $call' : call;
+  }
 
   @override
   String enumFromJson(GLType type, String json) {
     final codeName = resolveCodeName(type.token);
-    final fromJson = '$codeName.fromJson';
-    final fallback = grammar.enums[type.token]?.unknownValue;
-    // `toStore` cannot throw, so the fallback case must never be read from a stored document.
-    final rejects = storing && fallback != null;
-    String decode(String text) => rejects ? 'GLStore.known($fromJson($text), unless: .$unknownEnumValueName)' : '$fromJson($text)';
-    final throwing = fallback == null || rejects ? 'try ' : '';
+    final from = '$codeName.${storing ? 'fromStore' : 'fromJson'}';
+    final throwing = storing || grammar.enums[type.token]?.unknownValue == null ? 'try ' : '';
     if (type.nullable) {
-      return 'try glStringOrNil($json, ${_pathLiteral()}).map { $throwing${decode(r'$0')} }';
+      return 'try glStringOrNil($json, ${_pathLiteral()}).map { $throwing$from(\$0) }';
     }
-    return 'try ${decode('glString($json, ${_pathLiteral()})')}';
+    return 'try $from(glString($json, ${_pathLiteral()}))';
   }
 
   // Interfaces don't carry their own `fromJson` (a protocol can't declare "construct one of

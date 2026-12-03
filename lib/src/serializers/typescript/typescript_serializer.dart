@@ -120,6 +120,7 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
       statements: [
         _generateEnumToJson(def),
         _generateEnumFromJson(def),
+        if (grammar.hasStoreForm(def)) ..._enumStoreFunctions(def),
       ],
     ));
     return buf.toString();
@@ -451,6 +452,31 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
 
   // ── JSON serialization helpers ─────────────────────────────────────────────
 
+  List<String> _enumStoreFunctions(GLEnumDefinition def) {
+    final unknown = def.unknownValue;
+    final toStore = codeGenUtils.createMethod(
+      methodName: 'toStore',
+      arguments: ['value: ${def.codeName}'],
+      returnType: 'string',
+      statements: ['return toJson(value);'],
+    );
+    final fromStore = codeGenUtils.createMethod(
+      methodName: 'fromStore',
+      arguments: ['value: string'],
+      returnType: def.codeName,
+      statements: [
+        'const result = fromJson(value);',
+        if (unknown != null)
+          codeGenUtils.ifStatement(
+            condition: 'result === ${def.codeName}.${unknown.codeName}',
+            ifBlockStatements: ['throw new Error(`Unknown ${def.codeName} value in the stored document: \${value}`);'],
+          ),
+        'return result;',
+      ],
+    );
+    return ['export function $toStore', 'export function $fromStore'];
+  }
+
   String _generateEnumToJson(GLEnumDefinition def) {
     final unknown = def.unknownValue;
     final func = codeGenUtils.createMethod(
@@ -682,13 +708,13 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
   @override
   String modelToJson(GLType type, String value) {
     if (carriesSourceFor(type)) return 'attachSource(${resolveCodeName(type.token)}.toJson, $value)';
-    final call = '${resolveCodeName(type.token)}.${storesModel(type) ? 'toStore' : 'toJson'}($value)';
+    final call = '${resolveCodeName(type.token)}.${storing ? 'toStore' : 'toJson'}($value)';
     return type.nullable ? '$value != null ? $call : $value' : call;
   }
 
   @override
   String enumFromJson(GLType type, String json) {
-    final call = '${resolveCodeName(type.token)}.fromJson($json as string)';
+    final call = '${resolveCodeName(type.token)}.${storing ? 'fromStore' : 'fromJson'}($json as string)';
     return type.nullable ? '$json != null ? $call : null' : call;
   }
 

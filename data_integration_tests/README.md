@@ -26,8 +26,8 @@ Values are Extended JSON (`$oid`, `$date`, `$numberDecimal`), as an adapter pass
 
 - `cases`: `fromStore(store)` must write back `store` (or `toStore` when given), have `json` as its `toJson`, and survive
   a second pass through both pairs. A missing key equals a null one.
-- `invalid`: `fromStore` must fail.
-- `unwritable`: an unknown enum value must never be written back.
+- `invalid`: `fromStore` must fail, also on an enum value the schema does not declare.
+- `unwritable`: `fromJson(json)` reads an unknown enum value as the fallback; `toStore` must fail on it.
 
 `store-mongo` inserts every `cases` document, reads it back and writes `fixtures/.from_mongo.json`. The `invalid`
 documents are not sent to the database. Dates in the fixtures are written as MongoDB returns them (no `.000`, after

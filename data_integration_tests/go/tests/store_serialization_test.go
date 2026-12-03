@@ -155,10 +155,10 @@ func TestDocumentsRoundTrip(t *testing.T) {
 	}
 }
 
-func TestUnknownEnumValuesAreReadButNeverWrittenBack(t *testing.T) {
+func TestUnknownEnumValuesFromTheApiCannotBeStored(t *testing.T) {
 	for _, c := range load(t).Unwritable {
 		t.Run(c.Name, func(t *testing.T) {
-			v := decode(t, models[c.Type].fromStore, c.Store)
+			v := decode(t, models[c.Type].fromJson, c.Json)
 			if _, err := v.ToStore(); err == nil {
 				t.Error("expected ToStore to fail")
 			}

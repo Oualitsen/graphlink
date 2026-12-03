@@ -38,10 +38,10 @@ class StoreSerializationTest(unittest.TestCase):
                 from_json = model.from_json(wire(value.to_json()))
                 self.assertEqual(expected, normalize(wire(from_json.to_store())), "to_store after from_json")
 
-    def test_unknown_enum_values_are_read_but_never_written_back(self):
+    def test_unknown_enum_values_from_the_api_cannot_be_stored(self):
         for case in TABLE["unwritable"]:
             with self.subTest(case["name"]):
-                value = MODELS[case["type"]].from_store(case["store"])
+                value = MODELS[case["type"]].from_json(case["json"])
                 with self.assertRaises(Exception):
                     value.to_store()
 

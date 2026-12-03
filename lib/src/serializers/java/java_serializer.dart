@@ -198,9 +198,29 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
     var enum_ = codeGenUtils.createEnum(
         enumName: def.codeName,
         enumValues: def.allValues.map((e) => doSerializeEnumValue(e)).toList(),
-        methods: [if (fromJson.isNotEmpty) fromJson, if (toJson.isNotEmpty) toJson]);
+        methods: [if (fromJson.isNotEmpty) fromJson, if (toJson.isNotEmpty) toJson, if (grammar.hasStoreForm(def)) ..._enumStoreMethods(def)]);
     buffer.writeln(enum_);
     return buffer.toString();
+  }
+
+  List<String> _enumStoreMethods(GLEnumDefinition def) {
+    final unknown = def.unknownValue;
+    return [
+      codeGenUtils.createMethod(returnType: 'public String', methodName: 'toStore', statements: ['return toJson();']),
+      codeGenUtils.createMethod(
+        returnType: 'public static ${def.codeName}',
+        methodName: 'fromStore',
+        arguments: ['String value'],
+        statements: [
+          '${def.codeName} result = fromJson(value);',
+          codeGenUtils.ifStatement(
+            condition: unknown == null ? 'result == null' : 'result == null || result == ${unknown.codeName}',
+            ifBlockStatements: ['throw new IllegalArgumentException("Unknown ${def.codeName} value in the stored document: " + value);'],
+          ),
+          'return result;',
+        ],
+      ),
+    ];
   }
 
   String serializeToJsonForEnum(GLEnumDefinition def) {
@@ -416,7 +436,7 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
 
   @override
   String enumFromJson(GLType type, String json) =>
-      JavaCodeGenUtils.nullSafeExpr(json, '${resolveCodeName(type.token)}.fromJson((String)$json)', type.nullable);
+      JavaCodeGenUtils.nullSafeExpr(json, '${resolveCodeName(type.token)}.${storing ? 'fromStore' : 'fromJson'}((String)$json)', type.nullable);
 
   @override
   String modelFromJson(GLType type, String json) {
@@ -509,7 +529,7 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
 
   @override
   String modelToJson(GLType type, String value) {
-    if (!carriesSourceFor(type)) return JavaCodeGenUtils.safeCall(value, storesModel(type) ? 'toStore()' : 'toJson()', type.nullable);
+    if (!carriesSourceFor(type)) return JavaCodeGenUtils.safeCall(value, storing ? 'toStore()' : 'toJson()', type.nullable);
     return JavaCodeGenUtils.nullSafeExpr(value, 'GraphLinkSource.attach($value.toJson(), $value)', type.nullable);
   }
 

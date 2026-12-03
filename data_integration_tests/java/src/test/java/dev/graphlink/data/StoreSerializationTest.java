@@ -71,10 +71,10 @@ class StoreSerializationTest {
     }
 
     @TestFactory
-    Stream<DynamicTest> unknownEnumValuesAreReadButNeverWrittenBack() throws IOException {
+    Stream<DynamicTest> unknownEnumValuesFromTheApiCannotBeStored() throws IOException {
         return cases("unwritable").map(c -> DynamicTest.dynamicTest(c.get("name").asText(), () -> {
             Model model = MODELS.get(c.get("type").asText());
-            Object value = model.fromStore.apply(map(c.get("store")));
+            Object value = model.fromJson.apply(map(c.get("json")));
             assertThrows(RuntimeException.class, () -> model.toStore.apply(value));
         }));
     }
