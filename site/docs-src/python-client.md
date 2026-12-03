@@ -150,6 +150,12 @@ handle that itself. A codec with no `fromJson` is a plain type alias and ignores
 
 ## Errors
 
+!!! danger "Breaking change: run-time type checks"
+    The generated `from_json` of every type and input, and the result of a REST operation, check numbers, booleans and
+    enums instead of letting pydantic convert them. `"5"` for an `Int`, `1.0` for an `Int` or `Long`, `"true"` for a
+    `Boolean`, or a `null` required enum raises a `TypeError` naming the field, for example
+    `Product.count: expected integer, got string`. A string an enum does not declare is still tolerated.
+
 !!! danger "Behavior change in v6.0.0"
     A GraphQL call whose response has no `data` and no `errors`, or whose HTTP status is not 2xx and carries no
     GraphQL body (a gateway page, `{"error": "unauthorized"}`), now raises `GraphLinkException`, like a server-side
