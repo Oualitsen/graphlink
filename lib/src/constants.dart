@@ -127,6 +127,15 @@ public interface GraphLinkWebSocketAdapter {
 }
 ''';
 
+/// `extend` declares `Long` whether or not the schema already does.
+const mongoResultTypes = '''
+extend scalar Long
+
+type GLUpdateResult { matched: Long! modified: Long! }
+type GLUpsertResult { matched: Long! modified: Long! upsertedId: ID }
+type GLDeleteResult { deleted: Long! }
+''';
+
 const clientObjects = '''
 scalar gqlMapStrObj
 scalar dynamicValue

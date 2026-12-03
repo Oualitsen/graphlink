@@ -196,6 +196,7 @@ class GeneratorConfig {
   final String outputDir;
   final ServerConfig? serverConfig;
   final ClientConfig? clientConfig;
+  final MongodbConfig? mongodbConfig;
 
   CodeGenerationMode getMode() =>
       mode == 'client' ? CodeGenerationMode.client : CodeGenerationMode.server;
@@ -214,6 +215,7 @@ class GeneratorConfig {
     this.mapperAsClass = false,
     this.serverConfig,
     this.clientConfig,
+    this.mongodbConfig,
   });
 
   factory GeneratorConfig.fromJson(Map<String, dynamic> json) {
@@ -235,7 +237,35 @@ class GeneratorConfig {
       outputDir: json['outputDir'] ?? 'src/main/java',
       serverConfig: json['serverConfig'] != null ? ServerConfig.fromJson(json['serverConfig'] as Map<String, dynamic>) : null,
       clientConfig: json['clientConfig'] != null ? ClientConfig.fromJson(json['clientConfig'] as Map<String, dynamic>) : null,
+      mongodbConfig: json['mongodbConfig'] != null ? MongodbConfig.fromJson(json['mongodbConfig'] as Map<String, dynamic>) : null,
     );
+  }
+}
+
+// ── Data layer config ────────────────────────────────────────────────────────
+
+class MongodbConfig {
+  final JavaMongodbConfig? java;
+
+  const MongodbConfig({this.java});
+
+  factory MongodbConfig.fromJson(Map<String, dynamic> json) {
+    if (json['java'] == null) throw ArgumentError('mongodbConfig must specify one of: java');
+    return MongodbConfig(java: JavaMongodbConfig.fromJson(json['java'] as Map<String, dynamic>));
+  }
+}
+
+class JavaMongodbConfig {
+  final String packageName;
+
+  const JavaMongodbConfig({required this.packageName});
+
+  factory JavaMongodbConfig.fromJson(Map<String, dynamic> json) {
+    final packageName = json['packageName'];
+    if (packageName is! String || packageName.isEmpty) {
+      throw ArgumentError('mongodbConfig.java.packageName must be a non-empty string, got $packageName.');
+    }
+    return JavaMongodbConfig(packageName: packageName);
   }
 }
 

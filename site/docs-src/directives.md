@@ -60,6 +60,14 @@ directive @glValidate on FIELD_DEFINITION
 directive @glInternal on OBJECT | INTERFACE | ENUM | INPUT_OBJECT | SCALAR
 directive @glInterfaceFieldAsProperties on INTERFACE
 
+# Data layer
+directive @glEntity(name: String) on OBJECT
+directive @glId on FIELD_DEFINITION
+directive @glField(name: String) on FIELD_DEFINITION
+directive @glFilter(entity: String!) on INPUT_OBJECT
+directive @glPatch(entity: String!) on INPUT_OBJECT
+directive @glAllowEmptyFilter on FIELD_DEFINITION
+
 # REST operations
 directive @glRest(path: String, method: GLRestMethod, contentType: String, accept: String, response: GLRestResponseKind, responsePath: String) on FIELD_DEFINITION
 directive @glRestPrefix(path: String, method: GLRestMethod) repeatable on OBJECT

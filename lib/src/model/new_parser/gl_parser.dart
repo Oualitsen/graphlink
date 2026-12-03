@@ -35,6 +35,7 @@ import 'package:logger/logger.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_cache_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_upload_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_directive_validation_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_rest_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_rest_server_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_rest_nullable_extension.dart';
@@ -434,6 +435,7 @@ class GLParser {
     mergeTokens();
     resolveThrownErrors();
     validateNonEmptyFieldLists();
+    validateEntities();
     updateInterfaceReferences();
     checkInterfaceInheritance();
     skipFieldOfSkipOnServerTypes();

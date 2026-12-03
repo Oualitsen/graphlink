@@ -484,6 +484,10 @@ don't confuse them:
 - **Java 8**: `make -C server_integration_tests java8-check` compiles the generated Java clients with `javac --release 8` (`scripts/java8_check.sh`;
   the `java11` transports excepted). Fails today, see `server_integration_tests/reports/JAVA8_COMPAT.md`.
 
+- **`data_integration_tests/`** — the data layer (`plans/data-layer-mongo.md`) against a real MongoDB container that its Makefile
+  starts and removes. `cases/binder_cases.json` is the conformance table every language runs; `make -C data_integration_tests java`.
+  See its README for what is checked so far.
+
 ```bash
 cd integration_tests && make all-real                              # generated clients vs hand-written Spring server
 cd server_integration_tests && make ci-java-client CLIENT=kotlin    # one client x one server
