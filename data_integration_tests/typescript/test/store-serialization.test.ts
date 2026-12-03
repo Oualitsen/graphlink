@@ -54,10 +54,10 @@ describe('documents round trip', () => {
   });
 });
 
-describe('unknown enum values are read but never written back', () => {
+describe('an unknown enum value from the API cannot be stored', () => {
   test.each(table.unwritable)('$name', (c) => {
     const model = models[c.type];
-    const value = model.fromStore(c.store);
+    const value = model.fromJson(c.json);
     expect(() => model.toStore(value)).toThrow();
   });
 });

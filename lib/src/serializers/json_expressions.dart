@@ -65,9 +65,6 @@ mixin JsonExpressions on GLSerializer {
 
   String wireKeyOf(GLField field) => _storing ? grammar.storedNameOf(field) : field.name.token;
 
-  /// The name of the method that turns a model of [type] into a map: enums have the same value in both forms.
-  bool storesModel(GLType type) => _storing && !grammar.isEnum(type.token);
-
   /// Writes a value with its Extended JSON tag through the generated store runtime.
   String writeTagged(GLStoreTag tag, String value) => 'GLStore.${tag.write}($value)';
 

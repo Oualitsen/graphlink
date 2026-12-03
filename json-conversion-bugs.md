@@ -1,7 +1,20 @@
 # `toJson` / `fromJson` bugs
 
-Found 2026-12-03 while building `toStore` / `fromStore` (branch `feature/data-layer-store-serialization`, #589). Three bugs,
-all in `fromJson`: Java, TypeScript and Python. `toStore` / `fromStore` already reject these inputs.
+Found 2026-12-03 while building `toStore` / `fromStore` (#589).
+
+## Status
+
+| Item | State |
+|---|---|
+| Java accepts `null` for required values | open |
+| Java accepts `null` list elements | won't fix |
+| TypeScript accepts a fraction for `Long` | fixed in #590 |
+| TypeScript accepts a missing enum | open |
+| Python coerces strings and accepts `null` enum elements | open |
+| Swift writes `"unknownValue__"` in `toJson` | by design (API) |
+| Unknown enum values in the store form | fixed: rejected in all seven languages |
+
+All open items are in `fromJson`. `toStore` / `fromStore` reject these inputs.
 
 ## How they were checked
 
@@ -11,7 +24,7 @@ seven languages. Server-mode output and REST types were **not** tested.
 
 ## Results
 
-"Accepted" means the input decodes without an error.
+"Accepted" means the input decodes without an error. The table shows the behaviour when found; see Status.
 
 | Input to `fromJson` | Java | TypeScript | Python | Swift | Kotlin | Dart | Go |
 |---|---|---|---|---|---|---|---|
@@ -84,4 +97,10 @@ the generated code and making it `throws` would force a `try` at every call site
 - **Gain:** serializing a decoded object never fails, and the result reads back as `unknownValue__`.
 - **Cost:** if the value is sent, directly or inside an input built from a response, the request leaves the client and a
   validating GraphQL server rejects it. A server that does not validate enums could store the literal (not tested).
-- **Store form:** Swift `fromStore` rejects unknown values, so the literal cannot be written to the database.
+- **Store form:** not affected, see below.
+
+## Unknown enum values in the store form (fixed)
+
+Decided 2026-12-03: unknown values stay tolerant in the API (GraphQL and REST) and fail for databases. Each enum of the
+store types now has its own `toStore` / `fromStore`, which accept only the declared values. Before this, six languages
+read an unknown stored value as `unknownValue__` and failed only when writing it back. Swift `toStore()` now throws.

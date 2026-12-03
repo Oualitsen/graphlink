@@ -225,7 +225,31 @@ class GoSerializer extends GLSerializer {
       fromJson,
       marshal,
       unmarshal,
+      if (grammar.hasStoreForm(def)) ..._enumStoreFunctions(def),
     ].join('\n\n');
+  }
+
+  List<String> _enumStoreFunctions(GLEnumDefinition def) {
+    final name = def.codeName;
+    final unknown = def.unknownValue;
+    return [
+      codeGenUtils.createMethod(receiver: 'v $name', methodName: 'ToStore', returnType: '(string, error)', statements: ['return v.ToJson()']),
+      codeGenUtils.createMethod(
+        methodName: '${name}FromStore',
+        arguments: ['value any'],
+        returnType: '($name, error)',
+        statements: [
+          'result, err := ${name}FromJson(value)',
+          codeGenUtils.ifStatement(condition: 'err != nil', ifBlockStatements: ['return "", err']),
+          if (unknown != null)
+            codeGenUtils.ifStatement(
+              condition: 'result == ${enumConstantName(def, unknown)}',
+              ifBlockStatements: ['return "", fmt.Errorf("unknown $name value in the stored document: %v", value)'],
+            ),
+          'return result, nil',
+        ],
+      ),
+    ];
   }
 
   String Function(GLEnumValue) doSerializeEnumValueFor(GLEnumDefinition def) => (value) {
@@ -442,8 +466,6 @@ class GoSerializer extends GLSerializer {
 
   String _wireKeyOf(GLField field) => _storing ? grammar.storedNameOf(field) : field.name.token;
 
-  bool _storesModel(String token) => _storing && !grammar.isEnum(token);
-
   String _toJsonMethod(String owner, String name, List<GLField> fields, {String? typename, bool omitUnset = false}) {
     final statements = <String>[
       if (typename != null) 'm.Set("__typename", ${stringLiteral(typename)})',
@@ -579,9 +601,9 @@ class GoSerializer extends GLSerializer {
       }
       return 'func(v any) (${_baseTypeName(type)}, error) { return ${scalarFromJson(codec, 'v', nullable: false)}, nil }';
     }
-    if (grammar.isEnum(token)) return '${resolveCodeName(token)}FromJson';
+    if (grammar.isEnum(token)) return '${resolveCodeName(token)}${_storing ? 'FromStore' : 'FromJson'}';
     if (isInterfaceLike(token)) return '${resolveCodeName(token)}FromJson';
-    if (grammar.isProjectableType(token)) return 'glObject(${resolveCodeName(token)}${_storesModel(token) ? 'FromStore' : 'FromJson'})';
+    if (grammar.isProjectableType(token)) return 'glObject(${resolveCodeName(token)}${_storing ? 'FromStore' : 'FromJson'})';
     final goType = _baseTypeName(type);
     switch (goType) {
       case 'string':
@@ -625,9 +647,9 @@ class GoSerializer extends GLSerializer {
     if (codec != null) {
       base = 'func(v ${_baseTypeName(type)}) (any, error) { return ${scalarToJson(codec, 'v', nullable: false)}, nil }';
     } else if (grammar.isEnum(token)) {
-      base = 'glEncEnum[${resolveCodeName(token)}]';
+      base = '${_storing ? 'glEncStoreEnum' : 'glEncEnum'}[${resolveCodeName(token)}]';
     } else if (isInterfaceLike(token) || grammar.isProjectableType(token)) {
-      base = '${_storesModel(token) ? 'glEncStore' : 'glEncObject'}[${resolveCodeName(token)}]';
+      base = '${_storing ? 'glEncStore' : 'glEncObject'}[${resolveCodeName(token)}]';
     }
     final tag = _tag;
     if (tag != null) base = 'glStoreWrite(GLStore${tag.write.firstUp}, ${base ?? 'glEncSelf[${_baseTypeName(type)}]'})';

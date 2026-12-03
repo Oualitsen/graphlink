@@ -156,13 +156,34 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
         ),
       ],
     );
+    final stored = grammar.hasStoreForm(def);
     body.add('fun toJson(): String = $whenToJson');
+    if (stored) body.add('fun toStore(): String = toJson()');
     body.add('');
     body.add(codeGenUtils.companionObject([
       'fun fromJson(value: String): ${def.codeName} = $whenFromJson',
+      if (stored) _enumFromStore(def),
     ]));
 
     return codeGenUtils.enumClass(name: def.codeName, values: values, body: body.isEmpty ? null : body);
+  }
+
+  String _enumFromStore(GLEnumDefinition def) {
+    final unknown = def.unknownValue;
+    return codeGenUtils.createMethod(
+      methodName: 'fromStore',
+      arguments: ['value: String'],
+      returnType: def.codeName,
+      statements: [
+        'val result = fromJson(value)',
+        if (unknown != null)
+          codeGenUtils.ifStatement(
+            condition: 'result == ${def.codeName}.${unknown.codeName}',
+            ifBlockStatements: ['throw IllegalArgumentException("Unknown ${def.codeName} value in the stored document: \$value")'],
+          ),
+        'return result',
+      ],
+    );
   }
 
   @override
@@ -538,7 +559,7 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
 
   @override
   String modelToJson(GLType type, String value) {
-    if (!carriesSourceFor(type)) return KotlinCodeGenUtils.safeCall(value, storesModel(type) ? 'toStore()' : 'toJson()', type.nullable);
+    if (!carriesSourceFor(type)) return KotlinCodeGenUtils.safeCall(value, storing ? 'toStore()' : 'toJson()', type.nullable);
     return KotlinCodeGenUtils.letCall(
         receiver: value, body: 'GraphLinkSource.attach(it.toJson(), it)', nullable: type.nullable);
   }
@@ -546,8 +567,9 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
   @override
   String enumFromJson(GLType type, String json) {
     final codeName = resolveCodeName(type.token);
-    if (type.nullable) return KotlinCodeGenUtils.letCall(receiver: '($json as String?)', body: '$codeName.fromJson(it)');
-    return '$codeName.fromJson($json as String)!!';
+    final from = storing ? 'fromStore' : 'fromJson';
+    if (type.nullable) return KotlinCodeGenUtils.letCall(receiver: '($json as String?)', body: '$codeName.$from(it)');
+    return '$codeName.$from($json as String)!!';
   }
 
   @override

@@ -19,8 +19,8 @@ private class Model<T>(
     val fromJson: (Doc) -> T,
     val toJson: (T) -> Doc,
 ) {
-    fun checkUnwritable(store: Doc) {
-        val value = fromStore(store)
+    fun checkUnwritable(json: Doc) {
+        val value = fromJson(json)
         assertThrows(Exception::class.java) { toStore(value) }
     }
 
@@ -69,9 +69,9 @@ class StoreSerializationTest {
     }
 
     @TestFactory
-    fun unknownEnumValuesAreReadButNeverWrittenBack(): List<DynamicTest> = cases("unwritable").map { c ->
+    fun unknownEnumValuesFromTheApiCannotBeStored(): List<DynamicTest> = cases("unwritable").map { c ->
         DynamicTest.dynamicTest(c.get("name").asText()) {
-            models.getValue(c.get("type").asText()).checkUnwritable(map(c.get("store")))
+            models.getValue(c.get("type").asText()).checkUnwritable(map(c.get("json")))
         }
     }
 

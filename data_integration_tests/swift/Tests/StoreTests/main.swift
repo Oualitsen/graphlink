@@ -13,12 +13,12 @@ private struct Model {
 private let models: [String: Model] = [
     "Customer": Model(
         fromStore: { try Customer.fromStore($0) },
-        toStore: { ($0 as! Customer).toStore() },
+        toStore: { try ($0 as! Customer).toStore() },
         fromJson: { try Customer.fromJson($0) },
         toJson: { ($0 as! Customer).toJson() }),
     "Counter": Model(
         fromStore: { try Counter.fromStore($0) },
-        toStore: { ($0 as! Counter).toStore() },
+        toStore: { try ($0 as! Counter).toStore() },
         fromJson: { try Counter.fromJson($0) },
         toJson: { ($0 as! Counter).toJson() }),
 ]
@@ -48,7 +48,7 @@ private func cases(_ section: String) throws -> [Case] {
     return try list.map { item in
         let c = try require(item as? Doc, "a case is not an object")
         let name = try require(c["name"] as? String, "a case has no name")
-        let store = try require(c["store"] as? Doc, "\(name): no store document")
+        let store = try require((c["store"] ?? c["json"]) as? Doc, "\(name): no document")
         return Case(
             name: name,
             model: try require((c["type"] as? String).flatMap { models[$0] }, "\(name): unknown type"),
@@ -130,9 +130,9 @@ run("invalid") { c in
     try expectFailure("fromStore accepted the document") { _ = try c.model.fromStore(c.store) }
 }
 
-// An unknown enum value stops at fromStore here: the generated enum has no fallback to carry it.
 run("unwritable") { c in
-    try expectFailure("the unknown value was written back") { _ = try c.model.toStore(c.model.fromStore(c.store)) }
+    let value = try c.model.fromJson(c.json)
+    try expectFailure("the unknown value was stored") { _ = try c.model.toStore(value) }
 }
 
 failures.forEach { print("FAILED \($0)") }

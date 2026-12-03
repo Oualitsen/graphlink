@@ -99,9 +99,32 @@ class DartSerializer extends GLSerializer with JsonExpressions {
             ),
           ],
         ),
+        if (grammar.hasStoreForm(def)) ..._enumStoreMethods(def),
       ],
     );
     return decorators.isEmpty ? "$source\n" : "$decorators\n$source\n";
+  }
+
+  List<String> _enumStoreMethods(GLEnumDefinition def) {
+    final unknown = def.unknownValue;
+    return [
+      codeGenUtils.createMethod(methodName: 'toStore', returnType: 'String', arguments: [], namedArguments: false, statements: ['return toJson();']),
+      codeGenUtils.createMethod(
+        methodName: 'fromStore',
+        arguments: ['String value'],
+        namedArguments: false,
+        returnType: 'static ${def.codeName}',
+        statements: [
+          'final result = fromJson(value);',
+          if (unknown != null)
+            codeGenUtils.ifStatement(
+              condition: 'result == ${def.codeName}.${unknown.codeName}',
+              ifBlockStatements: ["throw FormatException('Unknown ${def.codeName} value in the stored document: \$value');"],
+            ),
+          'return result;',
+        ],
+      ),
+    ];
   }
 
   @override
@@ -307,11 +330,11 @@ class DartSerializer extends GLSerializer with JsonExpressions {
           receiver: '($json as List<dynamic>${list.nullable ? '?' : ''})', param: element, body: body, nullable: list.nullable);
 
   @override
-  String modelToJson(GLType type, String value) => '$value${type.nullable ? "?." : "."}${storesModel(type) ? 'toStore' : 'toJson'}()';
+  String modelToJson(GLType type, String value) => '$value${type.nullable ? "?." : "."}${storing ? 'toStore' : 'toJson'}()';
 
   @override
   String enumFromJson(GLType type, String json) => DartCodeGenUtils.nullSafeExpr(
-      json, '${resolveCodeName(type.token)}.fromJson($json as String)', type.nullable);
+      json, '${resolveCodeName(type.token)}.${storing ? 'fromStore' : 'fromJson'}($json as String)', type.nullable);
 
   @override
   String modelFromJson(GLType type, String json) => DartCodeGenUtils.nullSafeExpr(

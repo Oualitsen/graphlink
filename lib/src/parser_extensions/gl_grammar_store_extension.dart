@@ -54,6 +54,9 @@ extension GLGrammarStoreExtension on GLParser {
             if (enums.containsKey(field.type.firstType.token)) enums[field.type.firstType.token]!,
       };
 
+  /// Whether [def] gets `toStore` / `fromStore`, which accept only the values the schema declares.
+  bool hasStoreForm(GLEnumDefinition def) => storeEnums.contains(def);
+
   /// The tag of [field]'s values (of its elements, for a list), or null when they are stored as their JSON value.
   GLStoreTag? storeTagOf(GLField field) {
     final token = field.type.firstType.token;

@@ -86,8 +86,9 @@ user.toStore();   // { "_id": {"$oid": "65f1..."}, "user_name": "bob" }
 typed value that doesn't carry exactly its tag. Unknown document fields are ignored. Where `fromJson` is more lenient,
 `fromStore` is stricter: Java list elements, Python numbers and booleans, TypeScript `Long` fractions.
 
-An unknown enum value never reaches the database: `fromStore` reads it as `unknownValue__` and `toStore` throws; Swift's
-`toStore` cannot throw, so its `fromStore` rejects it.
+Enums of the store types have their own `toStore` / `fromStore`, which accept only the values the schema declares:
+`fromStore` rejects anything else, `unknownValue__` included, and `toStore` throws on the fallback. `fromJson` / `toJson`
+keep their tolerant behaviour. In Swift every `toStore` therefore throws.
 
 `BigDecimal` travels as a string and MongoDB rewrites it (`-0.000000000000000001` comes back as `-1E-18`): compare
 decimals by value, not text.

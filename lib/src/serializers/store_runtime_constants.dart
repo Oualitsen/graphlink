@@ -237,11 +237,6 @@ class GLStore:
 
 String swiftStoreRuntime = r'''
 public enum GLStore {
-    public static func known<E: Equatable>(_ value: E, unless unknown: E) throws -> E {
-        guard value != unknown else { throw GraphLinkDecodeError("Unknown enum value in the stored document") }
-        return value
-    }
-
     public static func oid(_ value: Any??) -> [String: Any?]? { tag("$oid", value) }
 
     public static func date(_ value: Any??) -> [String: Any?]? { tag("$date", value) }
@@ -355,6 +350,14 @@ func glStoreRead[T any](read func(any) (any, error), decode func(any) (T, error)
 }
 
 func glEncSelf[T any](v T) (any, error) { return v, nil }
+
+func glEncStoreEnum[T interface{ ToStore() (string, error) }](v T) (any, error) {
+	s, err := v.ToStore()
+	if err != nil {
+		return nil, err
+	}
+	return s, nil
+}
 
 func glEncStore[T interface{ ToStore() (JsonObject, error) }](v T) (any, error) {
 	if any(v) == nil {

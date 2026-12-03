@@ -59,11 +59,11 @@ void main() {
     }
   });
 
-  group('unknown enum values are read but never written back', () {
+  group('an unknown enum value from the API cannot be stored', () {
     for (final c in (table['unwritable'] as List).cast<Doc>()) {
       test(c['name'], () {
         final model = models[c['type']]!;
-        final value = model.fromStore(c['store'] as Doc);
+        final value = model.fromJson(c['json'] as Doc);
         expect(() => model.write(value), throwsA(anything));
       });
     }
