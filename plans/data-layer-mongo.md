@@ -146,7 +146,9 @@ member name (`ageFilter`) is an error.
 
 ### Comparison types
 
-One per scalar type and per enum, shared by every entity:
+One per scalar type and per enum, shared by every entity, generated only when a filter uses it. Named `GL<Type>Filter`,
+`GL<Type>ListFilter` for a list field (`GLStringFilter`, `GLStatusFilter`, `GLIntListFilter`); a declared type with one of
+these names is an error. The IR names the operators neutrally; `$` names belong to the store dialect.
 
 | Field type | Operators |
 |---|---|
@@ -161,6 +163,8 @@ One per scalar type and per enum, shared by every entity:
 ### Rules
 
 - A null member drops its condition; a null operator drops that operator.
+- A nested filter on a list of embedded documents matches **one element** with the whole filter (Mongo `$elemMatch`).
+  "Some element for each" is `and: [..]`; "no element" is `not:`. Range operators on a list of scalars: not decided.
 - Equality and operators on the same field are AND-ed: `age: 18` + `ageFilter: {gt: 10}` → `{age: {$eq: 18, $gt: 10}}`.
 - `in: []` matches nothing (not the same as null).
 - Is-null is `exists: false`.
@@ -172,8 +176,8 @@ One per scalar type and per enum, shared by every entity:
 ```java
 new UserFilter()
     .name("bob")
-    .statusFilter(new UserStatusFilter().in(UserStatus.ACTIVE, UserStatus.TRIAL))
-    .ageFilter(new FloatFilter().gte(18.0).lt(30.0))
+    .statusFilter(new GLUserStatusFilter().in(UserStatus.ACTIVE, UserStatus.TRIAL))
+    .ageFilter(new GLFloatFilter().gte(18.0).lt(30.0))
     .or(new UserFilter().tags("vip"), new UserFilter().address(new AddressFilter().city("Paris")))
 ```
 
@@ -442,6 +446,54 @@ Result: one map per command, the same shape in every language. `find` → `{"doc
 findAndModify → `{"document": {...}}` or `{"document": null}`. The interface stays one method; a new operation kind adds
 keys, not methods.
 
+### Store dialects (the seam for other stores)
+
+Mongo is the only store in v1, but the seam for others (SQLite next, then Postgres; ES, Cassandra, a GraphQL API later)
+is introduced now, with the first code that builds commands (build steps 3 and 4), so adding a store doesn't mean a
+refactor. Two independent axes:
+
+```
+IR: neutral plan (filter tree, projection, sort, patch ops, keys)
+        ├── store dialect        (Mongo; later SQL/SQLite, ES, Cassandra, GraphQL) → command template
+        └── language serializer  (Java, Dart, ...)                                  → typed methods + binding
+```
+
+```dart
+abstract class GLStoreDialect {
+  GLCommandTemplate find(GLFindPlan plan);
+  GLCommandTemplate count(GLFindPlan plan);
+  GLCommandTemplate insert(GLInsertPlan plan);
+  GLCommandTemplate update(GLUpdatePlan plan);
+  GLCommandTemplate delete(GLDeletePlan plan);
+  GLStoreCapabilities get capabilities;   // what the IR may accept for this store
+}
+```
+
+- **The dialect never knows the language; the language serializer never knows the store.** A dialect renders each
+  command template once for all seven languages; a serializer renders methods that bind `$gl` slots and call the adapter.
+- **Capabilities keep it honest.** Stores differ: Cassandra can't filter on arbitrary columns, ES has no real patches,
+  SQL has no `$push` outside JSON columns. The IR checks every declared operation against the dialect's capabilities and
+  refuses to generate (decisions in the IR; the dialect only describes the store).
+- **Same adapter shape for every store.** The command is always a map, the result always a map; only the keys differ:
+
+```dart
+{'find': 'users', 'filter': {'age': {r'$gt': 18}}, 'projection': {'_id': 1, 'name': 1}}   // Mongo
+{'sql': 'SELECT id, name FROM users WHERE age > ?', 'params': [18]}                         // SQL
+{'query': 'query { users { id name } }', 'variables': {}}                                   // GraphQL
+```
+
+  The adapter turns the driver's cursor or `ResultSet` into maps (`{'documents': [...]}` for Mongo, `{'rows': [...]}`
+  for SQL); `fromStore` never sees a driver type.
+- **SQL rules, fixed early:**
+  - Values never go into the SQL text: always `params`, bound by the driver.
+  - The text is not one fixed template, because null filter members drop their condition. The dialect gives each
+    filter member a fixed fragment (`age > ?`); the generated code joins the present fragments and appends their
+    params. Same for patch members (`SET`).
+  - Rows are flat: embedded objects come back as a JSON column or as prefixed columns (`address_city`). The SQL dialect
+    picks one and `fromStore` follows it.
+- **Not designed now:** the ES, Cassandra and GraphQL dialects. Their capabilities would reshape the plan types; SQLite,
+  the second real dialect, adjusts the interface.
+
 ### Streaming (draft feature, not in v1)
 
 Kept here so it is not forgotten. A streamed list query sends the same command; only the execution mode differs.
@@ -517,8 +569,10 @@ Java 8 compatible: no records, no `var`, no `List.of`. One way to build filters 
 1. Register `@glEntity`, `@glId`, `@glField`, `@glFilter`, `@glPatch`, `@glAllowEmptyFilter`, the result types.
 2. Done: IR (entities, store keys and tags per field, validation) and `toStore` / `fromStore` on entities and embedded
    types in all seven languages; `mongodbConfig` alone generates them (`generators/database_generator.dart`).
-3. IR: filters (members, comparison types, rules, the store path and operator of each member).
-4. IR: operation classification and plans; neutral JSON plan tests.
+3. IR: filters (members, comparison types, rules, the store path and operator of each member), as a neutral filter
+   tree.
+4. IR: operation classification and neutral plans; `GLStoreDialect` with Mongo as the only implementation (see "Store
+   dialects"); neutral JSON plan tests.
 5. Shared plan serializer (neutral JSON).
 6. Java: filters, patches, options, operations, runtime, adapter interface, reference Mongo adapter; serializer tests.
 7. Generator wiring and config (`mongodbConfig`).

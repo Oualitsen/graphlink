@@ -36,6 +36,7 @@ import 'package:graphlink/src/parser_extensions/gl_grammar_cache_extension.dart'
 import 'package:graphlink/src/parser_extensions/gl_grammar_upload_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_directive_validation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_rest_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_rest_server_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_rest_nullable_extension.dart';
@@ -248,6 +249,11 @@ class GLParser {
   /// The types that get `toStore` / `fromStore`: filled by `validateEntities` when [storeSerialization] is on.
   Set<GLTypeDefinition> storeTypes = const {};
 
+  /// Filled by `processFilters`.
+  final Map<GLField, GLFilterMember> filterMembers = {};
+  final Map<GLField, GLFilterOperator> filterOperators = {};
+  final Set<GLInputDefinition> generatedComparisonTypes = {};
+
   /// True when the server schema has REST operations and no GraphQL one: nothing GraphQL is generated then.
   bool restOnly = false;
 
@@ -442,6 +448,7 @@ class GLParser {
     resolveThrownErrors();
     validateNonEmptyFieldLists();
     validateEntities();
+    processFilters();
     updateInterfaceReferences();
     checkInterfaceInheritance();
     skipFieldOfSkipOnServerTypes();

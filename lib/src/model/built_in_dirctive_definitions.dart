@@ -136,6 +136,7 @@ const glId = "@glId";
 const glField = "@glField";
 const glFieldNameArg = "name";
 const glFilter = "@glFilter";
+const glFilterEntityArg = "entity";
 const glPatch = "@glPatch";
 const glAllowEmptyFilter = "@glAllowEmptyFilter";
 

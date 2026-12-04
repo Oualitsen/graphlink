@@ -44,6 +44,12 @@ abstract class GLTokenWithFields extends GLExtensibleToken {
     _invalidateFieldCaches();
   }
 
+  void replaceFields(List<GLField> fields) {
+    _fieldMap.clear();
+    _invalidateFieldCaches();
+    fields.forEach(addField);
+  }
+
   void addOrMergeField(GLField field) {
     if (_fieldMap.containsKey(field.name.token)) {
       var current = _fieldMap[field.name.token]!;
