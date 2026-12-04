@@ -1,0 +1,253 @@
+import 'package:graphlink/src/exceptions/parse_exception.dart';
+import 'package:graphlink/src/model/built_in_dirctive_definitions.dart';
+import 'package:graphlink/src/model/gl_enum_definition.dart';
+import 'package:graphlink/src/model/gl_field.dart';
+import 'package:graphlink/src/model/gl_input_definition.dart';
+import 'package:graphlink/src/model/gl_type.dart';
+import 'package:graphlink/src/model/gl_type_definition.dart';
+import 'package:graphlink/src/model/new_parser/gl_parser.dart';
+import 'package:graphlink/src/model/token_info.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
+
+enum GLPatchOperator {
+  inc,
+  mul,
+  min,
+  max,
+  push,
+  pushAll,
+  addToSet,
+  pull,
+  pullAll,
+  pop,
+  unset,
+  setOnInsert;
+
+  String get memberName => name;
+}
+
+enum GLPatchMemberKind { set, update, nested }
+
+/// What a member of a `@glPatch` input stands for.
+class GLPatchMember {
+  final GLPatchMemberKind kind;
+  final GLField entityField;
+  final String storedName;
+
+  const GLPatchMember(this.kind, {required this.entityField, required this.storedName});
+}
+
+/// The end of a list that `pop` removes from.
+enum GLPopPosition { first, last }
+
+const popPositionEnumName = 'GLPopFrom';
+
+const _popPositions = {'FIRST': GLPopPosition.first, 'LAST': GLPopPosition.last};
+
+const _numericTypes = {'Int', 'Long', 'Float', 'BigDecimal'};
+const _numericStores = {'int', 'long', 'double', 'decimal'};
+
+const _numericOperators = [GLPatchOperator.inc, GLPatchOperator.mul];
+const _boundOperators = [GLPatchOperator.min, GLPatchOperator.max];
+const _listUpdateOperators = [
+  GLPatchOperator.push,
+  GLPatchOperator.pushAll,
+  GLPatchOperator.addToSet,
+  GLPatchOperator.pull,
+  GLPatchOperator.pullAll,
+  GLPatchOperator.pop,
+];
+
+extension GLGrammarPatchExtension on GLParser {
+  Iterable<GLInputDefinition> get patchInputs => inputs.values.where((i) => i.hasDirective(glPatch));
+
+  GLPatchMember? patchMemberOf(GLField field) => patchMembers[field];
+
+  GLPatchOperator? patchOperatorOf(GLField field) => patchOperators[field];
+
+  GLPopPosition? popPositionOf(GLEnumValue value) => popPositions[value];
+
+  /// Validates the `@glPatch` inputs and, for database output, adds their generated members and update types.
+  void processPatches() {
+    final declared = patchInputs.toList();
+    if (declared.isEmpty) return;
+    final targets = {for (final type in [...entityTypes, ...embeddedTypes]) type.token: type};
+    for (final input in declared) {
+      if (input.hasDirective(glFilter)) {
+        throw ParseException('${input.token}: an input cannot be both $glFilter and $glPatch', info: input.tokenInfo);
+      }
+      final target = _patchTargetOf(input, targets);
+      final fields = {for (final field in input.fields) field: _patchedFieldOf(input, field, target)};
+      _rejectUpdateCollisions(input, fields);
+      if (storeSerialization) _expandPatch(input, fields);
+    }
+  }
+
+  String _patchTargetName(GLInputDefinition input) =>
+      input.getDirectiveByName(glPatch)!.getArgValueAsString(glPatchEntityArg)!;
+
+  GLTypeDefinition _patchTargetOf(GLInputDefinition input, Map<String, GLTypeDefinition> targets) {
+    final name = _patchTargetName(input);
+    final target = targets[name];
+    if (target == null) {
+      throw ParseException("${input.token}: '$name' is not an entity or embedded type", info: input.tokenInfo);
+    }
+    return target;
+  }
+
+  GLField _patchedFieldOf(GLInputDefinition input, GLField field, GLTypeDefinition target) {
+    final path = '${input.token}.${field.name.token}';
+    Never fail(String message) => throw ParseException('$path: $message', info: field.name);
+
+    final entityField = target.getFieldByName(field.name.token) ?? fail('no such field on ${target.token}');
+    final entityPath = '${target.token}.${field.name.token}';
+    if (entityField.hasDirective(glId)) fail('the $glId field cannot be patched');
+    final token = entityField.type.firstType.token;
+    if (types.containsKey(token)) {
+      if (entityField.type.isList) fail('a list of embedded documents cannot be patched');
+      final nested = inputs[field.type.token];
+      if (field.type.isList || nested == null || !nested.hasDirective(glPatch) || _patchTargetName(nested) != token) {
+        fail('needs a $glPatch input of $token');
+      }
+      return entityField;
+    }
+    var declared = field.type;
+    var stored = entityField.type;
+    while (declared is GLListType && stored is GLListType) {
+      declared = declared.type;
+      stored = stored.type;
+      if (declared.nullable && !stored.nullable) fail('the elements of $entityPath are non-null');
+    }
+    if (stored is GLListType) fail('declare the whole list: $entityPath is a list');
+    if (declared is GLListType) fail('$entityPath is not a list');
+    if (declared.token != stored.token) fail('$entityPath is a ${stored.token}');
+    return entityField;
+  }
+
+  bool _hasUpdateMember(GLField field, GLField entityField) {
+    final type = entityField.type;
+    final nestedList = type is GLListType && type.type is GLListType;
+    return field.type.nullable && !nestedList && !types.containsKey(type.firstType.token);
+  }
+
+  String _updateMemberName(GLField field) => '${field.name.token}Update';
+
+  void _rejectUpdateCollisions(GLInputDefinition input, Map<GLField, GLField> fields) {
+    for (final entry in fields.entries) {
+      final field = entry.key;
+      if (!_hasUpdateMember(field, entry.value)) continue;
+      final other = input.getFieldByName(_updateMemberName(field));
+      if (other != null) {
+        throw ParseException(
+            "${input.token}.${other.name.token}: '${other.name.token}' is generated for '${field.name.token}'",
+            info: other.name);
+      }
+    }
+  }
+
+  void _expandPatch(GLInputDefinition input, Map<GLField, GLField> fields) {
+    final members = <GLField>[];
+    void add(GLField field, GLPatchMemberKind kind, GLField entityField) {
+      patchMembers[field] = GLPatchMember(kind, entityField: entityField, storedName: storedNameOf(entityField));
+      members.add(field);
+    }
+
+    for (final entry in fields.entries) {
+      final field = entry.key;
+      final entityField = entry.value;
+      final nested = types.containsKey(entityField.type.firstType.token);
+      add(field, nested ? GLPatchMemberKind.nested : GLPatchMemberKind.set, entityField);
+      if (!_hasUpdateMember(field, entityField)) continue;
+      final update = _updateType(entityField, field);
+      add(_patchField(field.name.ofNewName(_updateMemberName(field)), _namedType(update.token)),
+          GLPatchMemberKind.update, entityField);
+    }
+    input.replaceFields(members);
+  }
+
+  /// A non-null entity field gets a type without `unset`, which would leave the document undecodable.
+  GLInputDefinition _updateType(GLField entityField, GLField usedBy) {
+    final list = entityField.type.isList;
+    final required = !entityField.type.nullable;
+    final valueType = entityField.type.firstType.token;
+    final name = 'GL${valueType[0].toUpperCase()}${valueType.substring(1)}'
+        '${list ? 'List' : ''}${required ? 'Required' : ''}Update';
+    final shape = '$valueType $list $required';
+    final existing = inputs[name];
+    if (existing != null && generatedUpdateTypes.containsKey(existing)) {
+      if (generatedUpdateTypes[existing] == shape) return existing;
+      throw ParseException("Two patched types need the generated name '$name'", info: usedBy.name);
+    }
+    _rejectDeclared(name);
+    final operators = [
+      if (list) ..._listUpdateOperators else ..._scalarUpdateOperators(valueType),
+      if (!required) GLPatchOperator.unset,
+      GLPatchOperator.setOnInsert,
+    ];
+    final fields = [
+      for (final operator in operators)
+        _patchField(TokenInfo.ofString(operator.memberName), _updateOperandType(operator, valueType, list, usedBy))
+    ];
+    for (var i = 0; i < fields.length; i++) {
+      patchOperators[fields[i]] = operators[i];
+    }
+    final input = GLInputDefinition(
+        directives: [], name: usedBy.name.ofNewName(name), declaredName: name, fields: fields, extension: false);
+    generatedUpdateTypes[input] = shape;
+    return inputs[name] = input;
+  }
+
+  List<GLPatchOperator> _scalarUpdateOperators(String valueType) {
+    if (enums.containsKey(valueType)) return const [];
+    final db = scalarCodecs[valueType]?.db;
+    final numeric = db == null ? _numericTypes.contains(valueType) : _numericStores.contains(db.store);
+    return [
+      if (numeric) ..._numericOperators,
+      if (numeric || isOrderedType(valueType)) ..._boundOperators,
+    ];
+  }
+
+  GLType _updateOperandType(GLPatchOperator operator, String valueType, bool list, GLField usedBy) {
+    GLType listOfValues() => GLListType(_namedType(valueType, nullable: false), true);
+    switch (operator) {
+      case GLPatchOperator.pushAll:
+      case GLPatchOperator.pullAll:
+        return listOfValues();
+      case GLPatchOperator.pop:
+        _addPopEnum(usedBy.name);
+        return _namedType(popPositionEnumName);
+      case GLPatchOperator.unset:
+        return _namedType('Boolean');
+      case GLPatchOperator.setOnInsert:
+        return list ? listOfValues() : _namedType(valueType);
+      default:
+        return _namedType(valueType);
+    }
+  }
+
+  void _addPopEnum(TokenInfo origin) {
+    if (popPositions.isNotEmpty) return;
+    _rejectDeclared(popPositionEnumName);
+    final values = {
+      for (final entry in _popPositions.entries)
+        GLEnumValue(value: TokenInfo.ofString(entry.key), documentation: null, directives: []): entry.value
+    };
+    popPositions.addAll(values);
+    final definition = GLEnumDefinition(
+        token: origin.ofNewName(popPositionEnumName), values: values.keys, directives: [], extension: false);
+    generatedStoreOnlyEnums.add(definition);
+    enums[popPositionEnumName] = definition;
+  }
+
+  void _rejectDeclared(String name) {
+    final declared = getTokenByKey(name);
+    if (declared != null) {
+      throw ParseException("'$name' is the name of a generated type", info: declared.tokenInfo);
+    }
+  }
+
+  GLType _namedType(String token, {bool nullable = true}) => GLType(TokenInfo.ofString(token), nullable);
+
+  GLField _patchField(TokenInfo name, GLType type) => GLField(name: name, type: type, arguments: [], directives: []);
+}

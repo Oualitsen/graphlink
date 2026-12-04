@@ -138,6 +138,7 @@ const glFieldNameArg = "name";
 const glFilter = "@glFilter";
 const glFilterEntityArg = "entity";
 const glPatch = "@glPatch";
+const glPatchEntityArg = "entity";
 const glAllowEmptyFilter = "@glAllowEmptyFilter";
 
 /// REST operations — see rest-client-specs.md.

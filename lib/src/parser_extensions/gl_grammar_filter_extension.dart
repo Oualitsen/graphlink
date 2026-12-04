@@ -218,9 +218,10 @@ extension GLGrammarFilterExtension on GLParser {
     if (_textTypes.contains(valueType)) return _textOperators;
     if (valueType == 'Boolean') return _booleanOperators;
     if (enums.containsKey(valueType)) return _equalityOperators;
-    final ordered = scalarCodecs[valueType]?.db?.ordered ?? _orderedTypes.contains(valueType);
-    return ordered ? _orderedOperators : _equalityOperators;
+    return isOrderedType(valueType) ? _orderedOperators : _equalityOperators;
   }
+
+  bool isOrderedType(String valueType) => scalarCodecs[valueType]?.db?.ordered ?? _orderedTypes.contains(valueType);
 
   GLType _operandType(GLFilterOperator operator, String valueType) {
     switch (operator) {

@@ -85,7 +85,7 @@ extension GLGrammarSortExtension on GLParser {
       throw ParseException("'$name' is the name of a generated type", info: declared.tokenInfo);
     }
     final definition = GLEnumDefinition(token: origin.ofNewName(name), values: values, directives: [], extension: false);
-    generatedSortEnums.add(definition);
+    generatedStoreOnlyEnums.add(definition);
     enums[name] = definition;
   }
 }

@@ -37,6 +37,7 @@ import 'package:graphlink/src/parser_extensions/gl_grammar_upload_extension.dart
 import 'package:graphlink/src/parser_extensions/gl_grammar_directive_validation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_patch_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_sort_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_rest_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_rest_server_extension.dart';
@@ -255,10 +256,18 @@ class GLParser {
   final Map<GLField, GLFilterOperator> filterOperators = {};
   final Set<GLInputDefinition> generatedComparisonTypes = {};
 
+  /// Filled by `processPatches`; an update type maps to the shape it was generated for.
+  final Map<GLField, GLPatchMember> patchMembers = {};
+  final Map<GLField, GLPatchOperator> patchOperators = {};
+  final Map<GLInputDefinition, String> generatedUpdateTypes = {};
+  final Map<GLEnumValue, GLPopPosition> popPositions = {};
+
   /// Filled by `generateSortEnums`.
   final Map<GLEnumValue, String> sortPaths = {};
   final Map<GLEnumValue, GLSortOrder> sortOrders = {};
-  final Set<GLEnumDefinition> generatedSortEnums = {};
+
+  /// Generated enums that are never decoded, so they get no unknown value.
+  final Set<GLEnumDefinition> generatedStoreOnlyEnums = {};
 
   /// True when the server schema has REST operations and no GraphQL one: nothing GraphQL is generated then.
   bool restOnly = false;
@@ -454,6 +463,7 @@ class GLParser {
     resolveThrownErrors();
     validateNonEmptyFieldLists();
     validateEntities();
+    processPatches();
     processFilters();
     generateSortEnums();
     updateInterfaceReferences();
@@ -544,7 +554,7 @@ class GLParser {
     sanitizeTypeNames();
     assignCodeNames();
     if (tolerantEnums) {
-      for (final e in enums.values.where((e) => !e.hasDirective(glInternal) && !generatedSortEnums.contains(e))) {
+      for (final e in enums.values.where((e) => !e.hasDirective(glInternal) && !generatedStoreOnlyEnums.contains(e))) {
         e.addUnknownValue();
       }
     }

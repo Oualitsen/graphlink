@@ -238,26 +238,44 @@ Same pattern as filters: each declared field gets a `$set` shortcut and an `xUpd
 
 ```graphql
 input UserPatch @glPatch(entity: "User") { name: String  age: Int }
-# generated: name, nameUpdate: StringUpdate { unset }, age, ageUpdate: IntUpdate { inc mul min max unset }
+# generated: name, nameUpdate: GLStringUpdate, age, ageUpdate: GLIntUpdate
 ```
 
 ```java
-new UserPatch().name("Bob").ageUpdate(new IntUpdate().inc(1))
+new UserPatch().name("Bob").ageUpdate(new GLIntUpdate().inc(1))
 ```
 
 → `{ "$set": { "name": "Bob" }, "$inc": { "age": 1 } }`
 
-- Update types: `IntUpdate` / `FloatUpdate` `{ inc mul min max unset }`, `StringUpdate { unset }`, one per enum, and one
-  per list type (`StringListUpdate { push pushAll addToSet pull pullAll pop unset }`).
+Declared fields exist on the entity with the same type; a list field declares the whole list (elements may not be looser
+than the entity's), an embedded field a `@glPatch` input of that type. The `@glId` field and lists of embedded documents
+cannot be patched. An input cannot be both `@glFilter` and `@glPatch`.
+
+Update types, one per value type, generated only when used, named `GL<Type>Update`, `GL<Type>ListUpdate`:
+
+| Field type | Operators |
+|---|---|
+| number (`Int`, `Long`, `Float`, `BigDecimal`, a scalar with a numeric `db.store`) | `inc mul min max unset` |
+| other ordered scalar (`DateTime`, `Date`, `db.ordered`) | `min max unset` |
+| anything else | `unset` |
+| list | `push pushAll addToSet pull pullAll pop unset` |
+
+- All of them also have `setOnInsert`; using it in a mutation that is not an upsert throws at bind time.
+- A non-null entity field gets `GL<Type>RequiredUpdate` / `GL<Type>ListRequiredUpdate`, the same without `unset`, which
+  would leave a document that `fromStore` rejects.
+- `pop` takes `GLPopFrom { FIRST LAST }`. The IR names operators and positions neutrally; `$` names and `-1` / `1`
+  belong to the store dialect.
 - Null leaves the field untouched (all languages, no absent/null tracking). Clearing is `xUpdate.unset()`.
 - Shortcut and `xUpdate` on the same field throw at bind time (filters AND-merge; a patch would contradict itself).
 - An empty patch throws.
-- A non-null patch field is a required shortcut with no `xUpdate` member.
+- A non-null patch field is a required shortcut with no `xUpdate` member. Embedded fields and nested lists have none
+  either.
 - An embedded patch writes dotted paths (`address.city`) and leaves the other embedded fields alone.
-- One IR mechanism serves `@glFilter` and `@glPatch`; only the operator table and the two rules above differ.
-- `setOnInsert` is a member of every `xUpdate`; using it in a mutation that is not an upsert throws at bind time.
+- A declared field or type that takes a generated name is an error.
+- One IR mechanism serves `@glFilter` and `@glPatch`; only the operator table and the rules above differ.
 - One vs many: a `GL*Result` return updates or deletes every match (`updateMany` / `deleteMany`); a single document is
   the findAndModify form (entity return).
+- **Not decided:** replacing or unsetting a whole embedded object, and patching lists of embedded documents.
 
 ### findAndModify (resolved, review later)
 
