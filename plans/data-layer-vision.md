@@ -25,8 +25,9 @@ client; a driver is optional. The backend becomes the frontend of the database.
    Amplify `@model`, Graphback and the MongoDB Atlas GraphQL API, which all made the API equal to the storage.
 3. **No reflection in generated code.** Documents and rows are normalized to maps by a small runtime and decoded with the
    generated `fromJson`. Faster, and friendly to GraalVM native images.
-4. **No ORM semantics.** No lazy loading, no proxies, no dirty checking, no managed relationships. A relation is an id field;
-   following it is another query (the Spring Data JDBC / R2DBC philosophy).
+4. **No ORM semantics.** No proxies, no dirty checking, no managed relationships, no fetch on access. A relation is a
+   resolved field (`@glResolved`, `data-layer-resolved-fields.md`): fetched only when selected, by a batch resolver keyed
+   by stored fields. The projection is the laziness.
 5. **Relations are batched queries, not joins.** A nested selection compiles to one extra query per nesting level
    (`WHERE user_id = ANY($1)` / `{ userId: { $in: ids } }`) and generated stitching, the same pattern as server batch
    mappings. Same strategy for SQL and Mongo. Joins, `json_agg` and `$lookup` are later optimizations chosen by the IR.
@@ -46,7 +47,7 @@ client; a driver is optional. The backend becomes the frontend of the database.
 |---|---|---|
 | 1 | Mongo v1 (`data-layer-mongo.md`): entities, filters, sort and options, projections, inserts, updates, upserts, deletes, findAndModify, sessions, async flavors. No framework, official drivers only. Java first, then Kotlin, TypeScript, Python, Go, then Swift and Dart | Java dogfooded in a real service before the other languages |
 | 2 | Streaming (draft in `data-layer-mongo.md`), native queries with typed results | Real use asks for it |
-| 3 | Relations as batched queries; `$lookup` as an IR-chosen optimization | |
+| 3 | Resolved fields (`data-layer-resolved-fields.md`), designed now so the layout holds; inferred resolvers; `$lookup` as an IR-chosen optimization | |
 | 4 | Postgres: same declarations, SQL commands; joins/`json_agg` for relational filters and sorts | |
 | later | Reactive flavors (R2DBC, reactive Mongo), Elastic as a projection entity, Cassandra maybe never | |
 
