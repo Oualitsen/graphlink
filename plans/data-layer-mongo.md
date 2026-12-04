@@ -275,7 +275,7 @@ type Mutation {
 
 ```java
 Job j = db.popOldestJob(new JobFilter().status(JobStatus.PENDING),
-                        new PopOldestJobOptions().sort(JobSortField.CREATED_AT, GLSortDirection.ASC));
+                        new PopOldestJobOptions().sort(GLJobSortField.CREATED_AT, GLSortDirection.ASC));
 ```
 
 - No new directive: like queries, the return type decides (`GL*Result` → many, entity → `findOneAnd*`).
@@ -316,26 +316,31 @@ order). Same reasoning as JPA `getSingleResult` and Spring Data `findFirstBy`:
 
 Two generated enums, never declared:
 
-- `UserSortField { ID NAME AGE CREATED_AT ADDRESS_CITY }`, one per entity and shared by all its queries. It lists the
-  scalar and enum fields, plus scalars inside embedded objects (dotted path). List fields are excluded.
+- `GLUserSortField { ID NAME AGE CREATED_AT ADDRESS_CITY }`, one `GL<Entity>SortField` per entity, shared by all its
+  queries. It lists the id, the enum fields and the sortable scalars (the ordered ones, plus `ID` and `Boolean`; a custom
+  scalar needs `db.ordered`), including those inside embedded objects (dotted path). List fields are excluded, and a
+  recursive embedded object is listed once. Two fields that give the same value name (`addressCity`, `address.city`) are
+  an error (built; revisit if it bites).
 - `GLSortDirection { ASC DESC }`, one shared enum.
 
 ```java
 new FindUsersOptions()
-    .sort(UserSortField.CREATED_AT, GLSortDirection.DESC)
-    .sort(UserSortField.NAME, GLSortDirection.ASC)
+    .sort(GLUserSortField.CREATED_AT, GLSortDirection.DESC)
+    .sort(GLUserSortField.NAME, GLSortDirection.ASC)
     .limit(20);
 ```
 
 → `"sort": [["createdAt", -1], ["name", 1]]` in the command; the adapter turns it into the driver's ordered sort document.
 
 - **Order:** call order is the sort order. The options' `toStore` emits an ordered list of pairs with stored names and
-  directions `1` / `-1`; both are decided in the IR on the generated enums.
+  directions. The IR keeps the stored path of each value and a neutral ascending / descending order; `1` / `-1` belong to
+  the Mongo dialect.
 - **Dynamic direction:** the direction is a value, so it can come straight from an API argument.
 - **No sort given:** natural order. There is no implicit `_id` tie-breaker; the docs warn that skip/limit paging without a
   sort is not stable.
 - **Nulls and collation:** store-native, out of v1.
-- **Name clash:** a user-declared `UserSortField` or `GLSortDirection` is a generation error.
+- **Name clash:** a declared `GL<Entity>SortField` or `GLSortDirection` is a generation error.
+- **Not decided:** whether the options classes (`FindUsersOptions`) take the `GL` prefix too.
 
 ### Projection
 
