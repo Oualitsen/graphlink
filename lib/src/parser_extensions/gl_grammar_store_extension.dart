@@ -46,7 +46,8 @@ const _jsonTypeByStore = {
 const _stringTypes = {'String', 'string', 'str'};
 
 extension GLGrammarStoreExtension on GLParser {
-  bool isStoreType(GLTypeDefinition type) => storeTypes.contains(type);
+  /// Entities, embedded types, and the projected types that stand for part of them.
+  bool isStoreType(GLTypeDefinition type) => storeTypes.contains(type) || projectedStoreTypes.contains(type);
 
   /// The enums reachable from the store types.
   Set<GLEnumDefinition> get storeEnums => {

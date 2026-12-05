@@ -43,6 +43,13 @@ const _documentKinds = {
   GLOperationKind.deleteOne,
 };
 
+const _generatedKinds = {
+  GLOperationKind.findMany,
+  GLOperationKind.findOne,
+  GLOperationKind.count,
+  GLOperationKind.exists,
+};
+
 const _resultKinds = {GLOperationKind.updateMany, GLOperationKind.upsert, GLOperationKind.deleteMany};
 
 const _projectedDirectives = {glId, glField, glResolved};
@@ -68,6 +75,18 @@ extension GLGrammarDataProjectionExtension on GLParser {
     if (!storeSerialization || !isStoreType(type)) return;
     source.getDirectives().where((d) => _projectedDirectives.contains(d.token)).forEach(projected.addDirectiveIfAbsent);
   }
+
+  /// The operations a client method is generated for: the reads with one root field. The others are not generated yet.
+  List<GLDataProjection> get generatedDataOperations => [
+        for (final batch in dataProjections.values)
+          if (batch.length == 1 && _generatedKinds.contains(batch.single.operation.kind)) batch.single
+      ];
+
+  List<String> get skippedDataOperations => [
+        for (final entry in dataProjections.entries)
+          if (entry.value.length > 1 || !_generatedKinds.contains(entry.value.single.operation.kind))
+            entry.key.tokenInfo.token
+      ];
 
   /// The command of [projection], with its slots, in the words of the store.
   Map<String, Object> commandOf(GLDataProjection projection) => store.dialect.command(projection);

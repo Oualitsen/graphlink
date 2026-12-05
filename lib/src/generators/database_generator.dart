@@ -23,6 +23,11 @@ import 'package:graphlink/src/serializers/python/python_serializer.dart';
 import 'package:graphlink/src/serializers/store_runtime_constants.dart';
 import 'package:graphlink/src/serializers/swift/swift_serializer.dart';
 import 'package:graphlink/src/serializers/typescript/typescript_serializer.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_data_projection_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_patch_extension.dart';
+import 'package:graphlink/src/serializers/java/java_data_runtime_constants.dart';
+import 'package:graphlink/src/serializers/java/java_data_serializer.dart';
 import 'package:graphlink/src/utils.dart';
 
 /// Writes the database classes of a `mongodbConfig`: the entities, their embedded types and enums, with `toStore` /
@@ -80,7 +85,7 @@ class _DatabaseOutput {
     for (final def in parser.storeEnums) {
       add(enums, serializer.getFileNameFor(def), serializer.serializeEnumDefinition(def), packageName: packageName);
     }
-    for (final def in parser.storeTypes) {
+    for (final def in [...parser.storeTypes, if (serializer is JavaSerializer) ...parser.projectedStoreTypes]) {
       add(types, serializer.getFileNameFor(def), serializer.serializeTypeDefinition(def), packageName: packageName);
     }
   }
@@ -98,6 +103,37 @@ void _java(GLParser parser, GeneratorConfig config, JavaClientConfig java, _Data
   output.addModels(parser, serializer, enums: 'enums', types: 'types', packageName: java.packageName);
   output.add('client', 'GLStore.java', 'import java.util.HashMap;\nimport java.util.Map;\n$javaStoreRuntime',
       packageName: java.packageName);
+  _javaClient(parser, serializer, java.packageName, output);
+}
+
+void _javaClient(GLParser parser, JavaSerializer serializer, String packageName, _DatabaseOutput output) {
+  final skipped = parser.skippedDataOperations;
+  if (skipped.isNotEmpty) {
+    stderr.writeln('⚠ ${skipped.length} database operation(s) not generated yet: ${skipped.join(', ')}');
+  }
+  if (parser.generatedDataOperations.isEmpty) return;
+  final data = JavaDataSerializer(serializer);
+  void add(String subdir, String name, String content) =>
+      output.add(subdir, '$name.java', content, packageName: packageName);
+
+  for (final input in [...parser.filterInputs, ...parser.generatedComparisonTypes]) {
+    add('inputs', input.codeName, data.serializeFilter(input));
+  }
+  for (final definition in parser.generatedStoreOnlyEnums.where((e) => e.token != popPositionEnumName)) {
+    add('enums', definition.codeName, data.serializeSortEnum(definition));
+  }
+  for (final options in parser.optionsTypes.values) {
+    add('inputs', options.name, data.serializeOptions(options));
+  }
+  final subPackages = [
+    'types',
+    if (parser.filterInputs.isNotEmpty || parser.optionsTypes.isNotEmpty) 'inputs',
+  ];
+  add('client', 'GraphLinkDataQueries', data.serializeQueries(subPackages));
+  for (final entry in javaDataRuntime.entries) {
+    add('client', entry.key, entry.value);
+  }
+  add('adapters', 'GLMongoAdapter', 'import $packageName.client.GLDbAdapter;\n$javaMongoAdapter');
 }
 
 void _kotlin(GLParser parser, GeneratorConfig config, KotlinClientConfig kotlin, _DatabaseOutput output) {

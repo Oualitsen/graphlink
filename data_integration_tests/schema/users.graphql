@@ -39,6 +39,7 @@ extend type Query @glData {
   findUsers(filter: UserFilter): [User!]!
   findUser(filter: UserFilter!): User
   countUsers(filter: UserFilter): Long!
+  hasUser(filter: UserFilter!): Boolean!
 }
 
 extend type Mutation @glData {

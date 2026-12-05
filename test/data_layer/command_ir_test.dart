@@ -4,8 +4,12 @@ import 'dart:io';
 import 'package:graphlink/src/config.dart';
 import 'package:graphlink/src/exceptions/parse_exception.dart';
 import 'package:graphlink/src/grammar_factory.dart';
+import 'package:graphlink/src/model/gl_mongo_dialect.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_data_projection_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_patch_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_sort_extension.dart';
 import 'package:test/test.dart';
 
 const model = r'''
@@ -98,6 +102,30 @@ void main() {
     test('an operation that passes no filter has no filter slot', () {
       expect(command(parser, 'names').containsKey('filter'), isFalse);
     });
+  });
+
+  group('the Mongo words for what is built at runtime', () {
+    const dialect = GLMongoDialect();
+
+    test('filters', () {
+      expect(GLFilterOperator.values.map(dialect.filterOperator), [
+        r'$eq', r'$ne', r'$gt', r'$gte', r'$lt', r'$lte', r'$in', r'$nin', r'$exists', r'$regex', r'$options', r'$all', r'$size'
+      ]);
+      expect([GLFilterMemberKind.and, GLFilterMemberKind.or, GLFilterMemberKind.not].map(dialect.logicalOperator),
+          [r'$and', r'$or', r'$nor']);
+      expect(dialect.elementMatch, r'$elemMatch');
+    });
+
+    test('patches', () {
+      expect(dialect.setOperator, r'$set');
+      expect(GLPatchOperator.values.map((o) => dialect.updateTerm(o).name), [
+        r'$inc', r'$mul', r'$min', r'$max', r'$push', r'$push', r'$addToSet', r'$pull', r'$pullAll', r'$pop', r'$unset', r'$setOnInsert'
+      ]);
+      expect(GLPatchOperator.values.where((o) => dialect.updateTerm(o).each), [GLPatchOperator.pushAll]);
+      expect(GLPopPosition.values.map(dialect.popValue), [-1, 1]);
+    });
+
+    test('sort', () => expect(GLSortOrder.values.map(dialect.sortDirection), [1, -1]));
   });
 
   test('a patch must be passed', () {
