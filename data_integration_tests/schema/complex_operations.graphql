@@ -1,0 +1,15 @@
+fragment Place on Address { city geo { lat } }
+
+query customerCards($filter: CustomerFilter) {
+  findCustomers(filter: $filter) { id name class status profile { last contact { email phones { number } } } }
+}
+
+query customerPlaces($filter: CustomerFilter!) {
+  findCustomer(filter: $filter) { previous { ...Place } addresses { ...Place zip } shapes { x } tree { label children { label } } }
+}
+
+query orderLines($filter: OrderFilter) { findOrders(filter: $filter) { createdAt lines { sku price } } }
+
+mutation rename($patch: CustomerPatch!, $filter: CustomerFilter!) {
+  updateCustomer(filter: $filter, patch: $patch) { name since balance }
+}
