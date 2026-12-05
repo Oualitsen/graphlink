@@ -32,6 +32,8 @@ extension GLGrammarEntityExtension on GLParser {
   String collectionNameOf(GLTypeDefinition entity) =>
       entity.getDirectiveByName(glEntity)?.getArgValueAsString(glEntityNameArg) ?? entity.token;
 
+  GLField idFieldOf(GLTypeDefinition entity) => entity.fields.firstWhere((f) => f.hasDirective(glId));
+
   String storedNameOf(GLField field) {
     if (field.hasDirective(glId)) return mongoIdName;
     return field.getDirectiveByName(glField)?.getArgValueAsString(glFieldNameArg) ?? field.name.token;

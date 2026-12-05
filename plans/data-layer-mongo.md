@@ -495,7 +495,7 @@ own methods (`find` with cursor iteration, `insertMany`, `updateMany`, `deleteMa
 `runCommand`, so cursors, retryable writes and sessions stay the driver's job.
 
 Result: one map per command, the same shape in every language. `find` → `{"documents": [...]}`, `count` →
-`{"n": 42}`, update → `{"matched": 3, "modified": 2}`, upsert adds `"upsertedId"`, delete → `{"deleted": 1}`,
+`{"n": 42}`, insert → `{"insertedId": ...}` / `{"insertedIds": [...]}`, update → `{"matched": 3, "modified": 2}`, upsert adds `"upsertedId"`, delete → `{"deleted": 1}`,
 findAndModify → `{"document": {...}}` or `{"document": null}`. The interface stays one method; a new operation kind adds
 keys, not methods.
 
@@ -591,8 +591,22 @@ and batches are skipped with a warning. `make -C data_integration_tests java` ru
 (`GeneratedClientTest`). The dialect also names filter, patch and sort operators. `GLQuery` and the adapter are written
 for MongoDB.
 
-To do: the `GL` prefix of generated types (the name normalizer turns `GLSortDirection` into `GlSortDirection` and
-`GLIDFilter` into `GlidFilter`; to fix later), writes (patches, documents), a clear error rather than a warning for what is left out, async flavors, and a way to
+### Java writes (built 2026-12-05)
+
+`client.mutations` covers insert one and many, update many, upsert, delete many and find-and-update / find-and-delete.
+Generated: patch classes and update types (`GLUpdate` runtime), `toStore` on the inputs an insert takes (their shape is
+in `parser.documentShapes`), `GLUpdateResult` / `GLUpsertResult` / `GLDeleteResult`. Only batches are still skipped.
+
+- Adapter results of inserts: `{"insertedId": v}` and `{"insertedIds": [v]}`, in the stored form.
+- A null member of an insert input is left out of the document (an entity's own `toStore` writes null).
+- `createUsers` with an empty list returns an empty list without calling the adapter.
+- Thrown before the adapter is called: an empty filter on a guarded write, an empty patch, a field changed twice,
+  `setOnInsert` outside an upsert.
+- An `or` with an alternative that has no condition matches everything, so it adds nothing: it cannot get a write past
+  the empty filter guard. An empty filter inside `and` is dropped too.
+- One input cannot be stored two ways (as two types with different stored names): an error.
+
+To do: batches, a clear error rather than a warning for what is left out, async flavors, and a way to
 leave the adapter out when the driver isn't on the classpath.
 
 ### Java shape

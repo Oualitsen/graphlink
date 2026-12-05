@@ -1,3 +1,4 @@
+import 'package:graphlink/src/serializers/java/java_data_serializer.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/serializers/code_generation_mode.dart';
 import 'package:graphlink/src/model/scalar_codec.dart';
@@ -376,7 +377,8 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
       buffer.writeln(decorators.trim());
     }
     if (inputsAsRecords) {
-      buffer.writeln(serializeRecord(def.codeName, def.fields, {}, def, extraStatements: generateMappingMethods(def)));
+      buffer.writeln(serializeRecord(def.codeName, def.fields, {}, def,
+          extraStatements: [...JavaDataSerializer(this).documentMethods(def), ...generateMappingMethods(def)]));
       return buffer.toString();
     }
     var class_ = codeGenUtils.createClass(className: def.codeName, statements: [
@@ -394,6 +396,7 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
       }).map((e) => accessors.serializeSetter(e, def, checkForNulls: inputsCheckForNulls)),
       generateToJson(def.getSerializableFields(grammar.mode), def),
       generateFromJson(def.getSerializableFields(mode), def.codeName, def),
+      ...JavaDataSerializer(this).documentMethods(def),
       ...generateMappingMethods(def),
     ]);
     buffer.write(class_);

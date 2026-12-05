@@ -1,3 +1,4 @@
+import 'package:graphlink/src/model/gl_queries.dart';
 import 'dart:io';
 
 import 'package:graphlink/src/config.dart';
@@ -119,17 +120,34 @@ void _javaClient(GLParser parser, JavaSerializer serializer, String packageName,
   for (final input in [...parser.filterInputs, ...parser.generatedComparisonTypes]) {
     add('inputs', input.codeName, data.serializeFilter(input));
   }
-  for (final definition in parser.generatedStoreOnlyEnums.where((e) => e.token != popPositionEnumName)) {
-    add('enums', definition.codeName, data.serializeSortEnum(definition));
+  for (final input in [...parser.patchInputs, ...parser.generatedUpdateTypes.keys]) {
+    add('inputs', input.codeName, data.serializePatch(input));
+  }
+  for (final input in parser.documentShapes.keys) {
+    add('inputs', input.codeName, serializer.serializeInputDefinition(input));
+  }
+  for (final definition in parser.generatedStoreOnlyEnums) {
+    add('enums', definition.codeName, data.serializeStoreEnum(definition));
   }
   for (final options in parser.optionsTypes.values) {
     add('inputs', options.name, data.serializeOptions(options));
   }
+  for (final type in parser.writeResultTypes) {
+    add('types', type.codeName, serializer.serializeTypeDefinition(type));
+  }
   final subPackages = [
     'types',
-    if (parser.filterInputs.isNotEmpty || parser.optionsTypes.isNotEmpty) 'inputs',
+    if (parser.filterInputs.isNotEmpty || parser.documentShapes.isNotEmpty || parser.optionsTypes.isNotEmpty) 'inputs',
   ];
-  add('client', 'GraphLinkDataQueries', data.serializeQueries(subPackages));
+  final classes = <String, String>{};
+  for (final root in const {GLQueryType.query: 'queries', GLQueryType.mutation: 'mutations'}.entries) {
+    final operations = parser.generatedDataOperations.where((p) => p.query.type == root.key).toList();
+    if (operations.isEmpty) continue;
+    final className = 'GraphLinkData${root.value[0].toUpperCase()}${root.value.substring(1)}';
+    classes[root.value] = className;
+    add('client', className, data.serializeOperations(className, operations, subPackages));
+  }
+  add('client', 'GraphLinkDataClient', data.serializeClient(classes));
   for (final entry in javaDataRuntime.entries) {
     add('client', entry.key, entry.value);
   }

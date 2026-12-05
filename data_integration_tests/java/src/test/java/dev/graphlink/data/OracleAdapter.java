@@ -11,6 +11,7 @@ import org.bson.Document;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 
 /** Hand-written, trusted executor of the command contract: it proves the expected commands against a real MongoDB. */
 final class OracleAdapter {
@@ -31,6 +32,17 @@ final class OracleAdapter {
                 return new Document("documents", find(collection, filter, command).into(new ArrayList<>()));
             case "count":
                 return new Document("n", collection.countDocuments(filter));
+            case "insertOne": {
+                Document document = command.get("document", Document.class);
+                collection.insertOne(document);
+                return new Document("insertedId", document.get("_id"));
+            }
+            case "insertMany": {
+                List<Document> documents = command.getList("documents", Document.class);
+                collection.insertMany(documents);
+                return new Document("insertedIds",
+                        documents.stream().map(d -> d.get("_id")).collect(Collectors.toList()));
+            }
             case "updateMany": {
                 UpdateResult updated = collection.updateMany(filter, update, new UpdateOptions().upsert(upsert));
                 Document result = new Document("matched", updated.getMatchedCount())
