@@ -40,6 +40,7 @@ import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart
 import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_data_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_data_projection_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_data_removal_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_patch_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
@@ -495,6 +496,7 @@ class GLParser {
     handleGLExternal();
     validateMapsToDirectives();
     classifyOperations();
+    removeDataDeclarations();
     if (mode == CodeGenerationMode.client) {
       stripSkipOnClientMembers();
       handleRepositories(false);

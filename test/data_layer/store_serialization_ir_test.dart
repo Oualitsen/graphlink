@@ -139,6 +139,7 @@ void main() {
 
   test('a stored name with spaces and dashes is fine', () {
     final parser = GLParser()
+      ..storeSerialization = true
       ..parse('type User @glEntity { id: ID! @glId a: String @glField(name: "user name-1") } type Query { a: String }');
     expect(parser.storedNameOf(parser.types['User']!.fields[1]), 'user name-1');
   });

@@ -255,9 +255,9 @@ input F @glFilter(entity: "User") { age: Int }
     });
   });
 
-  test('without database output, filters are validated but not expanded', () {
+  test('without database output, filters are validated and left out', () {
     final parser = parse('$entities$filters', database: false);
-    expect(parser.inputs['AddressFilter']!.fields.map((f) => f.name.token), ['city']);
+    expect(parser.inputs.keys, isNot(contains('AddressFilter')));
     expect(parser.inputs.keys.where((k) => k.startsWith('GL')), isEmpty);
     expect(() => parse('$entities input F @glFilter(entity: "User") { nope: ID }', database: false),
         rejects('no such field'));

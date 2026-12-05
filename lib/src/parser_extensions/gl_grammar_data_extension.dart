@@ -53,7 +53,8 @@ extension GLGrammarDataExtension on GLParser {
     }
   }
 
-  /// Entities, everything reachable from their fields, and the write results. The other types belong to the app.
+  /// Entities, everything reachable from their fields, the interfaces only those implement, and the write results.
+  /// The other types belong to the app.
   Set<String> get dataTypeNames {
     final reached = entityTypes.toSet();
     final pending = reached.toList();
@@ -63,7 +64,12 @@ extension GLGrammarDataExtension on GLParser {
         if (type != null && reached.add(type)) pending.add(type);
       }
     }
-    return {for (final type in reached) type.token, ...glWriteResultTypes};
+    final names = {for (final type in reached) type.token, ...glWriteResultTypes};
+    for (final name in interfaces.keys) {
+      final implementers = types.values.where((t) => t.interfaceNames.any((i) => i.token == name));
+      if (implementers.isNotEmpty && implementers.every((t) => names.contains(t.token))) names.add(name);
+    }
+    return names;
   }
 
   /// Data types are never part of the app: only `@glData` operations touch them, and those return nothing of the app's.
@@ -150,6 +156,12 @@ extension GLGrammarDataExtension on GLParser {
           throw ParseException('${type.token}.${field.name.token}: $token is a data type, which an app type cannot hold',
               info: field.name);
         }
+      }
+    }
+    for (final type in [...appTypes, ...interfaces.values]) {
+      final target = type.getDirectiveByName(glSkipOnServer)?.getArgValueAsString(glMapTo);
+      if (target != null && data.contains(target)) {
+        throw ParseException('${type.token}: $target is a data type, which an app type cannot map to', info: type.tokenInfo);
       }
     }
     for (final union in unions.values) {

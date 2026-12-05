@@ -5,7 +5,9 @@ import 'package:test/test.dart';
 
 const query = 'type Query { a: String }';
 
-GLParser parse(String schema) => GLParser()..parse('$schema\n$query');
+GLParser database() => GLParser()..storeSerialization = true;
+
+GLParser parse(String schema) => database()..parse('$schema\n$query');
 
 Matcher rejects(String message) =>
     throwsA(isA<ParseException>().having((e) => e.errorMessage, 'message', contains(message)));
