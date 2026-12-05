@@ -15,10 +15,7 @@ type Query { findUsers(filter: UserFilter): [User!]! @glData }
 type Mutation { deleteUsers(filter: UserFilter!): Boolean @glData @glAllowEmptyFilter }
 ''';
 
-const resultSchema = '''
-type Query { a: String }
-type Mutation @glData { update: GLUpdateResult! upsert: GLUpsertResult! delete: GLDeleteResult! }
-''';
+const resultSchema = 'type Query { a: String }';
 
 GeneratorConfig config({bool mongodb = true}) => GeneratorConfig.fromJson({
       'mode': 'client',
@@ -31,8 +28,14 @@ GeneratorConfig config({bool mongodb = true}) => GeneratorConfig.fromJson({
         },
     });
 
+final databaseOnly = GeneratorConfig.fromJson({
+  'mongodbConfig': {
+    'java': {'packageName': 'com.example.db'}
+  },
+});
+
 GLParser parseWithExtra(String source) {
-  final c = config();
+  final c = databaseOnly;
   final parser = createGrammar(c);
   final extra = buildExtraGql(parser, c)!;
   parser.parse(source, validate: false);

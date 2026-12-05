@@ -648,9 +648,17 @@ Enums and scalars are shared. A shape needed on both sides, an address say, is d
 `@glSkipOnClient` / `@glSkipOnServer` are errors on entities, embedded types, their fields, stored enums and their values,
 `@glFilter` / `@glPatch` inputs and `@glData` operations: they would silently drop data. This holds in every run.
 
+### The API run (built 2026-12-05)
+
+After validating the whole schema, a client or server run removes the data types, filters and patches, the inputs mapped
+to data types that no API declaration takes, the enums only those use, the `@glData` fields (and a root type left
+empty), and the operations and fragments on them. An input the app does take keeps its fields and loses its `@glMapsTo`
+to an entity: mappers between app types and entities come later. A `@glSkipOnServer(mapTo:)` to a data type is an error.
+
 ### Not built yet
 
-- The API run removing the data side.
+- No UI generation for the data layer: no Flutter forms (`InputFormWidget`) or type widgets for data types, filters or
+  patches.
 - Both runs from one config: `mongodbConfig` needs its own output directory and package next to `clientConfig` /
   `serverConfig`. Until then a `mongodbConfig` alone runs the pipeline in client mode.
 - Shared enums exist once per output; converting between them is left to `@glMapsTo` mappers, later.

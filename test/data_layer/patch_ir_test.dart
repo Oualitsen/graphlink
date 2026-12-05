@@ -259,9 +259,9 @@ input P @glPatch(entity: "User") { scores: [Int!] }
     });
   });
 
-  test('without database output, patches are validated but not expanded', () {
+  test('without database output, patches are validated and left out', () {
     final parser = parse('$entities$patches', database: false);
-    expect(parser.inputs['AddressPatch']!.fields.map((f) => f.name.token), ['city', 'zip']);
+    expect(parser.inputs.keys, isNot(contains('AddressPatch')));
     expect(parser.inputs.keys.where((k) => k.startsWith('GL')), isEmpty);
     expect(parser.enums.containsKey('GLPopFrom'), isFalse);
     expect(() => parse('$entities input P @glPatch(entity: "User") { nope: ID }', database: false),
