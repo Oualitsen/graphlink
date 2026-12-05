@@ -1,6 +1,6 @@
 # Data layer: resolved fields
 
-Status: design settled 2026-12-04. IR built 2026-12-05 (directive, rules, one resolver per field); no code is
+Status: design settled 2026-12-04. IR built 2026-12-05 (directive, rules, one resolver per field, keys added to projections); no code is
 generated yet, and database output fails on a schema that uses `@glResolved`. Open points at the end. Replaces the lazy-getter draft
 (`data-layer-lazy.md`, see "Considered and set aside").
 
@@ -172,6 +172,10 @@ return [
 
 ## Open points
 
+- Storing resolved data (to decide later): `toStore` skips resolved fields, so saving an object drops their values. A
+  resolver for the store direction, written like the read resolvers, could save them.
+- In a cycle of resolved fields, the client's cycle rule makes them nullable on the entity (see "Entity types and API
+  types" in `data-layer-mongo.md`).
 - `fromStore(user.toStore())` does not hold for an entity with a non-null resolved field: `toStore` leaves it out and
   `fromStore` expects it. Only the generated client, which adds resolved values first, decodes such entities.
 - Whether the generated names (`UserResolvers`, `UserOrdersKey`) take the `GL` prefix.

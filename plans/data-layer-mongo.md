@@ -383,6 +383,19 @@ query activeUserNames($filter: UserFilter) { findUsers(filter: $filter) { id nam
 
 No projection directive.
 
+IR built (`gl_grammar_data_projection_extension.dart`), for database output; no code is generated for it yet:
+
+- The client's projection pipeline builds the types (`User_IdName`; a selection of everything is the entity).
+- Per operation: its result type and the stored paths to fetch (dotted for part of an embedded document, none for whole
+  documents). Per projected type of a stored type: the same `@glId` / `@glField` / `@glResolved` information as the
+  type it comes from, so it can get a `fromStore`.
+- The keys of a selected resolved field are added to the selection.
+- A data operation has one root field and passes variables, not values. A `GL*Result` is selected whole.
+- Not supported yet, and an error: aliases and `@include` / `@skip`. An alias would separate the field name from the
+  stored name; a condition would make the store projection depend on runtime values.
+- To do: the `fromStore` of projected types in the generators, and leaving the client's response wrappers and runtime
+  types out of database output.
+
 ## Values
 
 The IR decides a codec per field from (type, `@glId`). `toStore` writes typed values as Extended JSON tags, `fromStore`
@@ -588,6 +601,26 @@ List<User> users = db.queries.findUsers(new UserFilter().status(UserStatus.ACTIV
 
 Java 8 compatible: no records, no `var`, no `List.of`. One way to build filters (`new XFilter()`), no lambda overloads.
 
+## Entity types and API types
+
+Notes from 2026-12-05, to settle before the database generator grows. Both kinds of type live in one parser, and a
+`mongodbConfig` alone runs the pipeline in client mode, so client rules also act on entities. Checked today:
+
+| Case | What happens | Suggested |
+|---|---|---|
+| `@glSkipOnClient` on an entity or embedded field | the field is removed from the entity, so it is silently not stored | error |
+| resolved fields that form a cycle (`User.orders`, `Order.user`) | the client's cycle rule makes them nullable on the entity, even when declared `!`; the resolver still says a missing key is an error | decide: keep (the truncated whole-entity result needs it) or require them nullable |
+| an API type with an entity field (`type Wrapper { user: User }`) | accepted, although entities are never served (rule listed below, not built) | build the rule |
+| an embedded type also used by the API | one class with both JSON and store forms | open: allow, or require separate types |
+| client operations on API fields in the same schema | they build projected types in the same namespace; nothing database-related | harmless today |
+
+Projected types of entities never merge into a declared API type of the same shape: similarity requires the same source
+type.
+
+**Decided 2026-12-05:** the data layer gets a mode of its own, so that client and server passes never change entity
+types. Not built yet. The target for now is an alpha of the MongoDB data layer on its own; generating it as an extra
+layer next to a client or a server may come later.
+
 ## Validation (one IR test each)
 
 - `@glEntity` only on `type`; exactly one non-null `@glId`; no fields with arguments; no entity-typed fields unless
@@ -607,7 +640,7 @@ Java 8 compatible: no records, no `var`, no `List.of`. One way to build filters 
    types in all seven languages; `mongodbConfig` alone generates them (`generators/database_generator.dart`).
 3. IR: filters (members, comparison types, rules, the store path and operator of each member), as a neutral filter
    tree.
-4. IR: operation classification (done) and neutral plans; `GLStoreDialect` with Mongo as the only implementation (see "Store
+4. IR: operation classification and projections (done), neutral plans; `GLStoreDialect` with Mongo as the only implementation (see "Store
    dialects"); neutral JSON plan tests.
 5. Shared plan serializer (neutral JSON).
 6. Java: filters, patches, options, operations, runtime, adapter interface, reference Mongo adapter; serializer tests.

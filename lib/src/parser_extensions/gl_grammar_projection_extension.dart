@@ -16,6 +16,7 @@ import 'package:graphlink/src/model/token_info.dart';
 import 'package:graphlink/src/model/built_in_dirctive_definitions.dart';
 import 'package:graphlink/src/utils.dart';
 import 'package:graphlink/src/parser_extensions/gl_expand_grammar_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_data_projection_extension.dart';
 
 /// Deterministic djb2 hash — same input always produces the same output.
 int _djb2(String s) {
@@ -825,14 +826,16 @@ extension GLGrammarProjectionExtension on GLParser {
 
     var result = <GLField>[];
     var projections = _collectProjection(projectionMap, onTypeName);
+    addResolverKeys(realType, projections);
 
     for (var field in src) {
       var projection = projections[field.name.token];
       if (projection != null) {
         final forceNull = typeRequiresProjection(field.type) &&
             isFieldCyclic(onTypeName, field.type.inlineType.token) || projection.hasInculeOrSkipDiretives;
-        result.add(_applyProjectionToField(
-            field, projection, projection.getDirectives(), forceNull));
+        final projected = _applyProjectionToField(field, projection, projection.getDirectives(), forceNull);
+        copyStoreDirectives(realType, field, projected);
+        result.add(projected);
       }
     }
     final name = _isExhaustiveProjection(result, realType)
