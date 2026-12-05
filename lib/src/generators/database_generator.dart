@@ -82,12 +82,16 @@ class _DatabaseOutput {
   }
 
   void addModels(GLParser parser, GLSerializer serializer,
-      {required String enums, required String types, String? packageName}) {
+      {required String enums, required String types, required String interfaces, String? packageName}) {
     for (final def in parser.storeEnums) {
       add(enums, serializer.getFileNameFor(def), serializer.serializeEnumDefinition(def), packageName: packageName);
     }
-    for (final def in [...parser.storeTypes, if (serializer is JavaSerializer) ...parser.projectedStoreTypes]) {
+    final models = [...parser.storeTypes, if (serializer is JavaSerializer) ...parser.projectedStoreTypes];
+    for (final def in models) {
       add(types, serializer.getFileNameFor(def), serializer.serializeTypeDefinition(def), packageName: packageName);
+    }
+    for (final def in parser.interfacesOf(models)) {
+      add(interfaces, serializer.getFileNameFor(def), serializer.serializeTypeDefinition(def), packageName: packageName);
     }
   }
 }
@@ -101,13 +105,9 @@ void _java(GLParser parser, GeneratorConfig config, JavaClientConfig java, _Data
       jspecify: java.jspecify,
       typeMapOverrides: config.typeMappings ?? {},
       importPrefix: java.packageName);
-  output.addModels(parser, serializer, enums: 'enums', types: 'types', packageName: java.packageName);
+  output.addModels(parser, serializer, enums: 'enums', types: 'types', interfaces: 'interfaces', packageName: java.packageName);
   output.add('client', 'GLStore.java', 'import java.util.HashMap;\nimport java.util.Map;\n$javaStoreRuntime',
       packageName: java.packageName);
-  for (final def in parser.storeInterfaces) {
-    output.add('interfaces', serializer.getFileNameFor(def), serializer.serializeTypeDefinition(def),
-        packageName: java.packageName);
-  }
   _javaClient(parser, serializer, java.packageName, output);
 }
 
@@ -164,21 +164,21 @@ void _kotlin(GLParser parser, GeneratorConfig config, KotlinClientConfig kotlin,
       typesAsDataClass: kotlin.typeAsDataClass,
       typeMapOverrides: config.typeMappings ?? {},
       importPrefix: kotlin.packageName);
-  output.addModels(parser, serializer, enums: 'enums', types: 'types', packageName: kotlin.packageName);
+  output.addModels(parser, serializer, enums: 'enums', types: 'types', interfaces: 'interfaces', packageName: kotlin.packageName);
   output.add('client', 'GLStore.kt', kotlinStoreRuntime, packageName: kotlin.packageName);
 }
 
 void _dart(GLParser parser, GeneratorConfig config, DartClientConfig dart, _DatabaseOutput output) {
   final serializer = DartSerializer(parser,
       typeMapOverrides: config.typeMappings ?? {}, importPrefix: createPrifix(config.outputDir, dart.packageName ?? ''));
-  output.addModels(parser, serializer, enums: 'enums', types: 'types');
+  output.addModels(parser, serializer, enums: 'enums', types: 'types', interfaces: 'interfaces');
   output.add('client', 'graph_link_store.dart', dartStoreRuntime);
 }
 
 void _typeScript(GLParser parser, GeneratorConfig config, _DatabaseOutput output) {
   final serializer = TypeScriptSerializer(parser, typeMapOverrides: config.typeMappings ?? {}, importPrefix: '');
   final client = TypeScriptClientSerializer(parser, serializer);
-  output.addModels(parser, serializer, enums: 'enums', types: 'types');
+  output.addModels(parser, serializer, enums: 'enums', types: 'types', interfaces: 'interfaces');
   output.add('client', 'graph-link-json${client.fileExtension}', serializer.serializeGlClass(client.runtime.generateJsonChecksFile()));
   output.add('client', 'graph-link-store.ts', typeScriptStoreRuntime);
 }
@@ -195,12 +195,16 @@ void _python(GLParser parser, GeneratorConfig config, _DatabaseOutput output) {
     exports.add(pythonExportLine('types', serializer, def.codeName, def));
     models.add(def.codeName);
   }
-  output.addModels(parser, serializer, enums: 'enums', types: 'types');
+  final interfaces = parser.interfacesOf(parser.storeTypes);
+  for (final def in interfaces) {
+    exports.add(pythonExportLine('interfaces', serializer, def.codeName, def));
+  }
+  output.addModels(parser, serializer, enums: 'enums', types: 'types', interfaces: 'interfaces');
   void runtime(String fileName, GLClassModel model) => output.add('client', fileName, serializer.serializeGlClass(model));
   runtime('graph_link_model.py', client.runtime.generateModelBaseFile());
   runtime('graph_link_json.py', client.runtime.generateJsonChecksFile());
   output.add('client', 'graph_link_store.py', pythonStoreRuntime);
-  for (final subdir in ['enums', 'types', 'client']) {
+  for (final subdir in ['enums', 'types', if (interfaces.isNotEmpty) 'interfaces', 'client']) {
     output.files.add(saveSource(data: '', path: '${output.directory}/$subdir/__init__.py', hashCommentSource: true));
   }
   output.files.add(saveSource(data: pythonBarrel(exports, models), path: '${output.directory}/__init__.py', hashCommentSource: true));
@@ -209,7 +213,7 @@ void _python(GLParser parser, GeneratorConfig config, _DatabaseOutput output) {
 void _swift(GLParser parser, GeneratorConfig config, SwiftClientConfig swift, _DatabaseOutput output) {
   final serializer = SwiftSerializer(parser, typeMapOverrides: config.typeMappings ?? {}, importPrefix: swift.moduleName);
   final client = SwiftClientSerializer(parser, serializer);
-  output.addModels(parser, serializer, enums: 'Enums', types: 'Types');
+  output.addModels(parser, serializer, enums: 'Enums', types: 'Types', interfaces: 'Interfaces');
   void runtime(String fileName, GLClassModel model) => output.add('Client', fileName, serializer.serializeGlClass(model));
   runtime('GraphLinkJson.swift', client.generateJsonFile());
   runtime('GraphLinkDecode.swift', client.generateDecodeFile());
@@ -224,7 +228,7 @@ void _go(GLParser parser, GeneratorConfig config, GoClientConfig go, _DatabaseOu
   for (final def in parser.storeEnums) {
     add(def, serializer.serializeEnumDefinition(def));
   }
-  for (final def in parser.storeTypes) {
+  for (final def in [...parser.storeTypes, ...parser.interfacesOf(parser.storeTypes)]) {
     add(def, serializer.serializeTypeDefinition(def));
   }
   _addGo(output, 'graph_link_util.go', serializer.serializeGlClass(client.generateUtilFile()));
