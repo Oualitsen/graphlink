@@ -10,7 +10,7 @@ generate: generate-users generate-complex generate-resolved
 
 generate-users:
 	rm -rf $(USERS_OUTPUT)
-	cd $(CURDIR) && fvm dart run $(ROOT)/../lib/src/main.dart -c users_config.json
+	cd $(CURDIR) && $(DART) run $(ROOT)/../lib/src/main.dart -c users_config.json
 
 install:
 
@@ -19,8 +19,8 @@ test:
 
 generate-complex:
 	rm -rf $(COMPLEX_OUTPUT)
-	cd $(CURDIR) && fvm dart run $(ROOT)/../lib/src/main.dart -c complex_config.json
+	cd $(CURDIR) && $(DART) run $(ROOT)/../lib/src/main.dart -c complex_config.json
 
 generate-resolved:
 	rm -rf $(RESOLVED_OUTPUT)
-	cd $(CURDIR) && fvm dart run $(ROOT)/../lib/src/main.dart -c resolved_config.json
+	cd $(CURDIR) && $(DART) run $(ROOT)/../lib/src/main.dart -c resolved_config.json

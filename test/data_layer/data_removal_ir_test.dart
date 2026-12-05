@@ -136,4 +136,24 @@ void main() {
           rejects('V: User is a data type'));
     });
   });
+
+  group('a schema whose queries are all data queries', () {
+    const dataOnly = r'''
+type User @glEntity { id: ID! @glId }
+type Account { id: ID! }
+type Query @glData { findUsers: [User!]! }
+type Mutation { touch(id: ID!): Account! }
+''';
+
+    test('is rejected for a server', () {
+      expect(() => parse(dataOnly, mode: 'server'),
+          throwsA(isA<ParseException>().having((e) => e.errorMessage, 'message', contains('without a query'))));
+    });
+
+    test('is accepted for a client', () => expect(parse(dataOnly).types.keys, isNot(contains('Query'))));
+
+    test('is accepted for a server with a query of its own', () {
+      expect(parse('$dataOnly extend type Query { me: Account }', mode: 'server').types.keys, contains('Query'));
+    });
+  });
 }

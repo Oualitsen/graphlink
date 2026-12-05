@@ -1,3 +1,5 @@
+import 'package:graphlink/src/serializers/code_generation_mode.dart';
+import 'package:graphlink/src/exceptions/parse_exception.dart';
 import 'package:graphlink/src/model/built_in_dirctive_definitions.dart';
 import 'package:graphlink/src/model/gl_directive.dart';
 import 'package:graphlink/src/model/gl_directives_mixin.dart';
@@ -15,6 +17,7 @@ extension GLGrammarDataRemovalExtension on GLParser {
     if (storeSerialization) return;
     final data = dataTypeNames;
     if (!_hasDataDeclarations(data)) return;
+    _rejectServerWithoutQueries();
     _removeDataOperations();
     final removedInputs = _dataOnlyInputs(data);
     final dataEnums = _enumsUsedBy([
@@ -35,6 +38,16 @@ extension GLGrammarDataRemovalExtension on GLParser {
       _dropMappingsTo(source, data);
     }
     _removeEmptyRoots();
+  }
+
+  void _rejectServerWithoutQueries() {
+    if (mode != CodeGenerationMode.server) return;
+    final root = types[schema.getByQueryType(GLQueryType.query)];
+    if (root == null || root.fields.isEmpty || !root.fields.every((f) => f.hasDirective(glData))) return;
+    throw ParseException(
+        'Every field of ${root.token} is $glData, which leaves the server without a query: declare at least one '
+        'field without $glData',
+        info: root.tokenInfo);
   }
 
   bool _hasDataDeclarations(Set<String> data) =>

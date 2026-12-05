@@ -89,6 +89,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** Collects the conditions of a filter. */
 public final class GLQuery {
@@ -158,6 +159,54 @@ public final class GLQuery {
 
     public void not(Map<String, Object> filter) {
         nor.add(filter);
+    }
+
+    /** True when the conditions alone show that every document matches: none at all, or such as {"$nin": []}. */
+    public static boolean matchesAll(Map<?, ?> filter) {
+        return filter.entrySet().stream().allMatch(entry -> alwaysTrue((String) entry.getKey(), entry.getValue()));
+    }
+
+    private static boolean matchesNone(Map<?, ?> filter) {
+        return filter.entrySet().stream().anyMatch(entry -> alwaysFalse((String) entry.getKey(), entry.getValue()));
+    }
+
+    private static boolean alwaysTrue(String key, Object value) {
+        switch (key) {
+            case "$and":
+                return filters(value).allMatch(GLQuery::matchesAll);
+            case "$or":
+                return filters(value).anyMatch(GLQuery::matchesAll);
+            case "$nor":
+                return filters(value).allMatch(GLQuery::matchesNone);
+            default:
+                if (!(value instanceof Map) || ((Map<?, ?>) value).isEmpty()) {
+                    return false;
+                }
+                return ((Map<?, ?>) value).entrySet().stream()
+                        .allMatch(operator -> operator.getKey().equals("$nin") && isEmptyList(operator.getValue()));
+        }
+    }
+
+    private static boolean alwaysFalse(String key, Object value) {
+        switch (key) {
+            case "$and":
+                return filters(value).anyMatch(GLQuery::matchesNone);
+            case "$or":
+                return filters(value).allMatch(GLQuery::matchesNone);
+            case "$nor":
+                return filters(value).anyMatch(GLQuery::matchesAll);
+            default:
+                return value instanceof Map
+                        && (isEmptyList(((Map<?, ?>) value).get("$in")) || isEmptyList(((Map<?, ?>) value).get("$all")));
+        }
+    }
+
+    private static Stream<Map<?, ?>> filters(Object value) {
+        return ((List<?>) value).stream().map(filter -> (Map<?, ?>) filter);
+    }
+
+    private static boolean isEmptyList(Object value) {
+        return value instanceof List && ((List<?>) value).isEmpty();
     }
 
     private void put(String key, Object value) {

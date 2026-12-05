@@ -10,6 +10,9 @@ make java           # the command contract against MongoDB, plus the Java store 
 make ci             # java and store-mongo
 ```
 
+CI runs them in `.github/workflows/data-layer.yml` (Swift on macOS, without MongoDB). `DART` (default `fvm dart`)
+sets the Dart command.
+
 `MONGO_PORT` (default 27917) and `MONGO_IMAGE` (default `mongo:7`) can be overridden. TypeScript uses
 `NODE_BIN` (default `/opt/homebrew/bin`, Node 18 or later). The Swift suite is a plain executable, so Xcode is not needed.
 

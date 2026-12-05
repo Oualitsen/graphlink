@@ -2,7 +2,7 @@ OUTPUT = lib/generated
 include ../store.mk
 
 install:
-	fvm dart pub get
+	$(DART) pub get
 
 test:
-	fvm dart test test/
+	$(DART) test test/

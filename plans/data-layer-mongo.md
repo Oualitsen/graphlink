@@ -242,8 +242,9 @@ extend type Mutation @glData {
   upsertedId: ID }`, `GLDeleteResult { deleted: Long! }`, added through `buildExtraGql`.
 - Roles come from the input types, so filter and patch can't be swapped by argument order or name.
 - **Patch semantics:** see "Patches" below.
-- **Empty filter guard:** an update or delete whose bound filter is empty throws at runtime, unless the mutation carries
-  `@glAllowEmptyFilter`.
+- **Empty filter guard:** an update or delete whose bound filter is empty, or shows by itself that it matches every
+  document (such as `nin` with an empty list, or the negation of `in` with one), throws at runtime, unless the mutation
+  carries `@glAllowEmptyFilter`. Other filters that happen to match everything are not detected. Reads are unaffected.
 
 ### Patches
 

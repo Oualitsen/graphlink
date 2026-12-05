@@ -15,6 +15,7 @@ import dev.graphlink.data.users.inputs.GLPopUserOptions;
 import dev.graphlink.data.users.inputs.GlDateTimeRequiredUpdate;
 import dev.graphlink.data.users.inputs.GlFloatFilter;
 import dev.graphlink.data.users.inputs.GlFloatUpdate;
+import dev.graphlink.data.users.inputs.GlStringFilter;
 import dev.graphlink.data.users.inputs.GlStringListRequiredUpdate;
 import dev.graphlink.data.users.inputs.GlStringUpdate;
 import dev.graphlink.data.users.inputs.UserFilter;
@@ -181,6 +182,32 @@ class GeneratedWritesTest {
         assertThrows(IllegalArgumentException.class,
                 () -> client.mutations.deleteUsers(new UserFilter().or(named("bob"), named(null))));
         assertEquals(3L, client.queries.countUsers(null));
+    }
+
+    @Test
+    void refusesToWriteWithAFilterThatMatchesEveryDocument() {
+        UserFilter excludingNone = new UserFilter().nameFilter(new GlStringFilter().nin());
+        UserFilter nothing = new UserFilter().nameFilter(new GlStringFilter().in());
+        for (UserFilter filter : Arrays.asList(
+                excludingNone,
+                new UserFilter().and(excludingNone),
+                new UserFilter().or(named("bob"), excludingNone),
+                new UserFilter().not(nothing),
+                new UserFilter().not(new UserFilter().or()))) {
+            assertThrows(IllegalArgumentException.class, () -> client.mutations.deleteUsers(filter));
+        }
+        assertEquals(3L, client.queries.countUsers(null));
+        assertEquals(3L, client.queries.countUsers(excludingNone));
+    }
+
+    @Test
+    void writesWhenAnotherConditionNarrowsTheFilter() {
+        UserFilter nobody = new UserFilter().not(named("bob")).nameFilter(new GlStringFilter().in());
+        assertEquals(0L, client.mutations.deleteUsers(nobody).getDeleted());
+        assertEquals(0L, client.mutations.deleteUsers(new UserFilter().not(new UserFilter())).getDeleted());
+        UserFilter bob = new UserFilter().name("bob").nameFilter(new GlStringFilter().nin());
+        assertEquals(1L, client.mutations.deleteUsers(bob).getDeleted());
+        assertEquals(2L, client.queries.countUsers(null));
     }
 
     @Test
