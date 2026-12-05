@@ -197,7 +197,8 @@ Tests: `data_integration_tests/schema/resolved.graphql`, `ResolvedFieldsTest`.
   types" in `data-layer-mongo.md`).
 - `fromStore(user.toStore())` does not hold for an entity with a non-null resolved field: `toStore` leaves it out and
   `fromStore` expects it. Only the generated client, which adds resolved values first, decodes such entities.
-- Whether the generated names (`UserResolvers`, `UserOrdersKey`) take the `GL` prefix.
+- Decided 2026-12-05: the generated names stay without a `GL` prefix (`UserResolvers`, `UserOrdersKey`), and a selection
+  gets a suffixed method (`orders_TotalUserUserId`).
 - Directive-inferred resolvers (which directive, which cases): later.
 - Build order: projected types (with their `fromStore`) come before queries in `data-layer-mongo.md`; the resolver
   interfaces, `GLSelection` and the generated code come after them.

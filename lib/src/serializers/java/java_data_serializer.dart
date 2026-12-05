@@ -511,7 +511,8 @@ class JavaDataSerializer {
       if (passed && !filter!.type.nullable) 'java.util.Objects.requireNonNull(filter, "filter");',
       '$_map where = ${passed ? 'filter == null ? null : filter.toStore()' : 'null'};',
       if (operation.rejectsEmptyFilter)
-        _throwIf('where == null || where.isEmpty()', 'IllegalArgumentException', '$name: the filter is empty'),
+        _throwIf('where == null || GLQuery.matchesAll(where)', 'IllegalArgumentException',
+            '$name: the filter is empty or matches every document'),
       'variables.put("filter", where);',
     ];
   }
