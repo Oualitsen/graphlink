@@ -102,16 +102,12 @@ void main() {
     });
 
     group('is rejected', () {
-      const placement = '@glData goes on the Query or Mutation type, or on one of their fields';
+      const placement = '@glData goes on a root type, or on one of its fields';
       test('on another type',
           () => expect(() => parse('$model extend type Account @glData { b: String }'), rejects(placement)));
-      test('on the subscriptions', () {
-        expect(() => parse('$model type Query { a: String } extend type Subscription @glData { a: String }'),
-            rejects(placement));
-      });
       test('on another field', () {
         expect(() => parse('$model type Query { a: String } type Other { b: String @glData }'),
-            rejects('Other.b: @glData only applies to Query and Mutation fields'));
+            rejects('Other.b: @glData only applies to the fields of the root types'));
       });
     });
   });
@@ -122,10 +118,6 @@ void main() {
 
     test('an unmarked operation cannot return an embedded type', () {
       rejected('type Query { a: Address }', 'Query.a returns the data type Address, which the app cannot serve');
-    });
-    test('a subscription cannot return an entity', () {
-      rejected('type Query { a: String } type Subscription { u: User }',
-          'Subscription.u returns the data type User, which the app cannot serve');
     });
     test('a data operation cannot return an app type', () {
       rejected('type Query { a(f: UserFilter): Account @glData }',
@@ -159,6 +151,35 @@ void main() {
     test('without database output too', () {
       expect(() => GLParser().parse('$model type Query { users: [User!]! }'),
           rejects('Query.users returns User, so it must be marked @glData'));
+    });
+  });
+
+  group('subscriptions are not supported by MongoDB yet', () {
+    void unsupported(String subscription) => expect(
+        () => parse('$model type Query { a: String } $subscription'),
+        rejects('Subscription.u: subscriptions are not supported by the MongoDB data layer yet'));
+
+    test('marked on the field', () => unsupported('type Subscription { u: User @glData }'));
+    test('marked on the type', () => unsupported('type Subscription @glData { u: String }'));
+    test('returning an entity', () => unsupported('type Subscription { u: User }'));
+    test('taking a filter', () => unsupported('type Subscription { u(f: UserFilter): String }'));
+    test('API subscriptions are untouched', () {
+      expect(() => parse('$model type Query { a: String } type Subscription { u: Account }'), returnsNormally);
+    });
+  });
+
+  group('an operation is not mixed', () {
+    const schema = 'type Query { version: String health: String users: [User!]! @glData count(f: UserFilter): Int! @glData }';
+
+    void mixed(String operation, {bool database = true}) => expect(
+        () => database ? parse('$model $schema $operation') : (GLParser()..parse('$model $schema $operation')),
+        rejects('both: mixes the database field users with the API field version'));
+
+    test('in the data run', () => mixed('query both { users { id } version }'));
+    test('in the other runs', () => mixed('query both { version users { id } }', database: false));
+    test('batches of one side are fine', () {
+      expect(() => parse('$model $schema query data { users { id } count } query api { version health }'),
+          returnsNormally);
     });
   });
 

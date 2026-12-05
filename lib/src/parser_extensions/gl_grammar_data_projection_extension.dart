@@ -12,9 +12,10 @@ import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.d
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 
-/// A client-style operation on a data field: its selection is what the store returns.
+/// One root field of a client-style operation on data fields: its selection is what the store returns.
 class GLDataProjection {
   final GLQueryDefinition query;
+  final GLQueryElement element;
   final GLDataOperation operation;
 
   /// The entity, or a projected type of it, for the operations that return documents; null for the others.
@@ -26,7 +27,7 @@ class GLDataProjection {
   /// The variable that fills each argument of the data field that the operation passes.
   final Map<GLArgumentDefinition, String> variables;
 
-  const GLDataProjection(this.query, this.operation,
+  const GLDataProjection(this.query, this.element, this.operation,
       {this.resultType, this.storedPaths, this.variables = const {}});
 }
 
@@ -42,7 +43,7 @@ const _resultKinds = {GLOperationKind.updateMany, GLOperationKind.upsert, GLOper
 const _projectedDirectives = {glId, glField, glResolved};
 
 extension GLGrammarDataProjectionExtension on GLParser {
-  GLDataProjection? dataProjectionOf(GLQueryDefinition query) => dataProjections[query];
+  List<GLDataProjection> dataProjectionsOf(GLQueryDefinition query) => dataProjections[query] ?? const [];
 
   /// A selected resolved field needs its keys, selected or not.
   void addResolverKeys(GLTypeDefinition type, Map<String, GLProjection> selected) {
@@ -74,29 +75,34 @@ extension GLGrammarDataProjectionExtension on GLParser {
         final field = root.getFieldByName(element.token);
         final operation = field == null ? null : dataOperationOf(field);
         if (operation == null) continue;
-        if (query.elements.length > 1) {
-          throw ParseException('${query.tokenInfo.token}: a data operation has one root field', info: query.tokenInfo);
-        }
-        dataProjections[query] = _projectionOf(query, element, operation);
+        Never fail(String message) => throw ParseException('${query.tokenInfo.token}: $message', info: query.tokenInfo);
+        _rejectUnsupportedRoot(element, fail);
+        (dataProjections[query] ??= []).add(_projectionOf(query, element, operation, fail));
       }
     }
   }
 
-  GLDataProjection _projectionOf(GLQueryDefinition query, GLQueryElement element, GLDataOperation operation) {
-    Never fail(String message) => throw ParseException('${query.tokenInfo.token}: $message', info: query.tokenInfo);
+  void _rejectUnsupportedRoot(GLQueryElement element, Never Function(String) fail) {
+    if (element.alias != null) fail('aliases are not supported in data operations (${element.alias!.token})');
+    if (element.hasDirective(includeDirective) || element.hasDirective(skipDirective)) {
+      fail('@include and @skip are not supported in data operations');
+    }
+  }
 
+  GLDataProjection _projectionOf(
+      GLQueryDefinition query, GLQueryElement element, GLDataOperation operation, Never Function(String) fail) {
     final variables = _variablesOf(element, operation, fail);
     if (element.block != null) _rejectUnsupportedSelections(element.block!.projections, fail);
     if (_resultKinds.contains(operation.kind)) {
       final returned = operation.field.type.token;
       if (element.projectedType?.token != returned) fail('$returned is returned whole: select all of its fields');
-      return GLDataProjection(query, operation, variables: variables);
+      return GLDataProjection(query, element, operation, variables: variables);
     }
-    if (!_documentKinds.contains(operation.kind)) return GLDataProjection(query, operation, variables: variables);
+    if (!_documentKinds.contains(operation.kind)) return GLDataProjection(query, element, operation, variables: variables);
     final result = element.projectedType!;
     _addProjectedStoreTypes(result, {});
     final whole = result.token == operation.entity.token;
-    return GLDataProjection(query, operation,
+    return GLDataProjection(query, element, operation,
         resultType: result, storedPaths: whole ? null : _storedPathsOf(result, ''), variables: variables);
   }
 

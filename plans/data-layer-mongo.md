@@ -391,7 +391,7 @@ IR built (`gl_grammar_data_projection_extension.dart`), for database output; no 
   documents). Per projected type of a stored type: the same `@glId` / `@glField` / `@glResolved` information as the
   type it comes from, so it can get a `fromStore`.
 - The keys of a selected resolved field are added to the selection.
-- A data operation has one root field and passes variables, not values. A `GL*Result` is selected whole.
+- A data operation passes variables, not values (one projection per root field, see "Entity types and API types"). A `GL*Result` is selected whole.
 - Not supported yet, and an error: aliases and `@include` / `@skip`. An alias would separate the field name from the
   stored name; a condition would make the store projection depend on runtime values.
 - To do: the `fromStore` of projected types in the generators, and leaving the client's response wrappers and runtime
@@ -623,6 +623,12 @@ generation run, so that client and server passes never change entity types and t
   where it reaches the fields declared in that block only. Anywhere else is an error.
 - Required, data-only projects included.
 - Database and API operations share `Query` and `Mutation`, so their names are unique across both.
+- A client-style operation is never mixed: its root fields are all `@glData`, or none is. Checked in every run.
+- A batch (several root fields) of data operations is allowed, one projection per field, in the order selected; no root
+  aliases, so a field appears once. Not generated yet. Batched mutations are meant to run in that order and are not
+  atomic: transactions are for later.
+- Subscriptions depend on the store (`GLStore.supportsSubscriptions`). MongoDB: not supported yet, so a subscription
+  that is `@glData`, returns a data type or takes a data input is an error.
 - Not sent to GraphQL servers.
 
 ### Data types and app types (IR built 2026-12-05)

@@ -2,6 +2,7 @@ import 'package:graphlink/src/exceptions/parse_exception.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_keyword_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_normalization_extension.dart';
 import 'package:graphlink/src/naming_convention.dart';
+import 'package:graphlink/src/model/gl_store.dart';
 import 'package:graphlink/src/model/gl_argument.dart';
 import 'package:graphlink/src/model/gl_directive.dart';
 import 'package:graphlink/src/model/gl_fragment.dart';
@@ -258,8 +259,10 @@ class GLParser {
   /// Filled by `classifyOperations`.
   final Map<GLField, GLDataOperation> dataOperations = {};
 
-  /// Filled by `buildDataProjections`.
-  final Map<GLQueryDefinition, GLDataProjection> dataProjections = {};
+  GLStore store = mongoStore;
+
+  /// Filled by `buildDataProjections`: one entry per root field of a data operation, in the order selected.
+  final Map<GLQueryDefinition, List<GLDataProjection>> dataProjections = {};
   final Set<GLTypeDefinition> projectedStoreTypes = {};
 
   /// Filled by `generateResolvers`.
@@ -479,6 +482,7 @@ class GLParser {
     validateNonEmptyFieldLists();
     validateDataFieldPlacement();
     separateDataFromApp();
+    rejectMixedOperations();
     validateEntities();
     rejectSkipOnDataDeclarations();
     generateResolvers();

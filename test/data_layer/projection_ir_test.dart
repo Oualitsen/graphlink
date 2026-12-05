@@ -54,8 +54,13 @@ GLParser parse(String operations, {String schema = model}) {
   return parser;
 }
 
-GLDataProjection? projection(GLParser parser, String name) =>
-    parser.dataProjectionOf(parser.queries.values.firstWhere((q) => q.tokenInfo.token == name));
+List<GLDataProjection> projections(GLParser parser, String name) =>
+    parser.dataProjectionsOf(parser.queries.values.firstWhere((q) => q.tokenInfo.token == name));
+
+GLDataProjection? projection(GLParser parser, String name) {
+  final found = projections(parser, name);
+  return found.isEmpty ? null : found.single;
+}
 
 Matcher rejects(String message) =>
     throwsA(isA<ParseException>().having((e) => e.errorMessage, 'message', contains(message)));
@@ -143,6 +148,27 @@ mutation rename($f: UserFilter!, $p: UserPatch!) { renameUser(filter: $f, patch:
     });
   });
 
+  group('a batch', () {
+    test('has one projection per root field, in order', () {
+      final parser = parse(r'query dashboard($f: UserFilter) { findUsers(filter: $f) { name } countUsers(filter: $f) }');
+      final batch = projections(parser, 'dashboard');
+      expect(batch.map((p) => p.element.token), ['findUsers', 'countUsers']);
+      expect(batch.first.storedPaths, ['user_name']);
+      expect(batch.last.resultType, isNull);
+      expect(batch.map((p) => p.variables.values.single), [r'$f', r'$f']);
+    });
+
+    test('of mutations', () {
+      final parser = parse(r'mutation both($f: UserFilter!, $p: UserPatch!) '
+          r'{ renameUser(filter: $f, patch: $p) { id } banUsers(filter: $f, patch: $p) { matched modified } }');
+      expect(projections(parser, 'both').map((p) => p.element.token), ['renameUser', 'banUsers']);
+    });
+
+    test('cannot alias a root field', () {
+      expect(() => parse('query a { all: findUsers { id } }'), rejects('aliases are not supported'));
+    });
+  });
+
   test('the variables of the arguments', () {
     final update = projection(parser, 'rename')!;
     expect(update.variables.map((k, v) => MapEntry(k.type.token, v)), {'UserFilter': r'$f', 'UserPatch': r'$p'});
@@ -172,7 +198,6 @@ type Query { users: [User!]! @glData }
       check(r'query q($b: Boolean!) { findUsers { name @include(if: $b) } }', 'q: @include and @skip are not supported');
     });
 
-    test('two root fields', () => check('query q { findUsers { id } countUsers }', 'q: a data operation has one root field'));
 
     test('a literal argument', () {
       check('query q { findUsers(filter: {name: "a"}) { id } }', "q: pass a variable for 'filter'");
