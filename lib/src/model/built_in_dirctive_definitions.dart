@@ -142,6 +142,7 @@ const glPatchEntityArg = "entity";
 const glAllowEmptyFilter = "@glAllowEmptyFilter";
 const glResolved = "@glResolved";
 const glResolvedByArg = "by";
+const glData = "@glData";
 
 /// REST operations — see rest-client-specs.md.
 const glRest = "@glRest";

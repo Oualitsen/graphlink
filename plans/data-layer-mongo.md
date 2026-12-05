@@ -50,7 +50,7 @@ type Address { city: String! zip: String }
 
 - Entity types and every operation touching them are never served, never in the emitted schema, never in API clients.
 - Exactly one `@glId` per entity, on a non-null field.
-- A field whose type is an entity is an error ("store the id").
+- A stored field whose type is an entity is an error ("store the id"); see `@glResolved`.
 - Fields with arguments are an error on entities and on embedded types.
 - Every field type must have a codec (see Values).
 - `@glField(name: "user_name")` on an entity or embedded field sets its stored name (existing databases). `toStore` /
@@ -102,9 +102,8 @@ A new top-level section next to `clientConfig` and `serverConfig`, one language 
   "mongodbConfig": { "java": { "packageName": "com.example.db" } } }
 ```
 
-The generator collects the `@glEntity` types and the `Query` / `Mutation` fields that touch them (return an entity or
-`GL*Result`, or take a `@glFilter` / `@glPatch` / entity-mapped input). Those fields form the DB client; every other root
-field stays API. Since entities are never served, the split needs no marker. Output layout is revisited after real use.
+The generator collects the `@glEntity` types and the `Query` / `Mutation` fields marked `@glData`. Those fields form the
+DB client; every other root field stays API. Output layout is revisited after real use.
 
 ## Filters
 
@@ -190,12 +189,14 @@ new UserFilter()
 
 ## Operations
 
+Database operations are marked `@glData` (see "Entity types and API types").
+
 IR built (`gl_grammar_operation_extension.dart`): the kind, entity, arguments, options and empty-filter guard of every
 data field, for database output only. Rules settled while building:
 
 - A data operation takes only `@glFilter`, `@glPatch` and entity-mapped inputs, at most one of each; scalar arguments are
   an error. Filters and patches of a data operation target an entity, not an embedded type.
-- A field with no input and no entity or `GL*Result` return (`userCount: Int!`) is an API field: nothing names its entity.
+- A `@glData` field must name its entity: it returns one or takes a data input (`userCount: Int!` is an error).
 - A single entity return is nullable, in queries too.
 - An insert returns the `@glId` type (a list of it for a list). Its input fields must exist on the entity with the same
   type, resolved fields excluded; every non-null field needs a non-null input field, embedded inputs included. Only an
@@ -217,13 +218,13 @@ Arguments: none (everything) or exactly one `@glFilter` input of the same entity
 
 ### Mutations
 
-Every field of `type Mutation` touching an entity is a write. An insert is the default; the others are explicit.
+Every `@glData` field of `Mutation` is a write. An insert is the default; the others are explicit.
 
 ```graphql
 input UserInput @glMapsTo(type: "User") { name: String age: Float status: UserStatus! tags: [String!]! createdAt: DateTime! }
 input UserPatch @glPatch(entity: "User") { name: String status: UserStatus age: Float }
 
-type Mutation {
+extend type Mutation @glData {
   createUser(user: UserInput!): ID!                                   # insertOne
   createUsers(users: [UserInput!]!): [ID!]!                           # insertMany
   banUsers(filter: UserFilter!, patch: UserPatch!): GLUpdateResult!   # updateMany
@@ -297,7 +298,7 @@ Update types, one per value type, generated only when used, named `GL<Type>Updat
 A mutation that returns the entity itself modifies one document and returns it:
 
 ```graphql
-type Mutation {
+extend type Mutation @glData {
   incrementLogin(filter: UserFilter!, patch: UserPatch!): User   # findOneAndUpdate
   popOldestJob(filter: JobFilter!): Job                          # findOneAndDelete
 }
@@ -603,23 +604,55 @@ Java 8 compatible: no records, no `var`, no `List.of`. One way to build filters 
 
 ## Entity types and API types
 
-Notes from 2026-12-05, to settle before the database generator grows. Both kinds of type live in one parser, and a
-`mongodbConfig` alone runs the pipeline in client mode, so client rules also act on entities. Checked today:
+Decided 2026-12-05: the data layer complements a client or a server. One schema serves both, and each output is its own
+generation run, so that client and server passes never change entity types and the data run never sees the API.
 
-| Case | What happens | Suggested |
+| In the schema | API run | Data run |
 |---|---|---|
-| `@glSkipOnClient` on an entity or embedded field | the field is removed from the entity, so it is silently not stored | error |
-| resolved fields that form a cycle (`User.orders`, `Order.user`) | the client's cycle rule makes them nullable on the entity, even when declared `!`; the resolver still says a missing key is an error | decide: keep (the truncated whole-entity result needs it) or require them nullable |
-| an API type with an entity field (`type Wrapper { user: User }`) | accepted, although entities are never served (rule listed below, not built) | build the rule |
-| an embedded type also used by the API | one class with both JSON and store forms | open: allow, or require separate types |
-| client operations on API fields in the same schema | they build projected types in the same namespace; nothing database-related | harmless today |
+| `@glEntity` types | removed | generated |
+| `@glFilter` / `@glPatch` inputs | removed | generated |
+| `@glData` operations, and the queries and fragments on them | removed | generated |
+| embedded types | removed | generated |
+| enums and scalars used by both | generated | generated again, with the store form |
+| API types and operations | generated | ignored |
+| `@glResolved` | not seen | applies |
+
+### `@glData` (IR built 2026-12-05)
+
+- Marks a database operation: on a `Query` / `Mutation` field, or on a `type` / `extend type` block of one of them,
+  where it reaches the fields declared in that block only. Anywhere else is an error.
+- Required, data-only projects included.
+- Database and API operations share `Query` and `Mutation`, so their names are unique across both.
+- Not sent to GraphQL servers.
+
+### Data types and app types (IR built 2026-12-05)
+
+Data types are the entities, everything reachable from their fields (embedded types and the types of resolved fields)
+and the write results. Every other object type belongs to the app. Checked in every run, each an error:
+
+- an unmarked operation that returns a data type, or takes a `@glFilter` / `@glPatch` input (a `@glMapsTo` input alone
+  is not a sign: API operations take them too);
+- a `@glData` operation that returns an app type;
+- an app type, interface or union that holds a data type, or an app input that holds a filter or a patch.
+
+Enums and scalars are shared. A shape needed on both sides, an address say, is declared twice.
+
+### Skip directives (IR built 2026-12-05)
+
+`@glSkipOnClient` / `@glSkipOnServer` are errors on entities, embedded types, their fields, stored enums and their values,
+`@glFilter` / `@glPatch` inputs and `@glData` operations: they would silently drop data. This holds in every run.
+
+### Not built yet
+
+- The API run removing the data side.
+- Both runs from one config: `mongodbConfig` needs its own output directory and package next to `clientConfig` /
+  `serverConfig`. Until then a `mongodbConfig` alone runs the pipeline in client mode.
+- Shared enums exist once per output; converting between them is left to `@glMapsTo` mappers, later.
+- Resolved fields that form a cycle (`User.orders`, `Order.user`): the client's cycle rule makes them nullable on the
+  entity, even when declared `!`. To decide.
 
 Projected types of entities never merge into a declared API type of the same shape: similarity requires the same source
 type.
-
-**Decided 2026-12-05:** the data layer gets a mode of its own, so that client and server passes never change entity
-types. Not built yet. The target for now is an alpha of the MongoDB data layer on its own; generating it as an extra
-layer next to a client or a server may come later.
 
 ## Validation (one IR test each)
 
@@ -631,7 +664,7 @@ layer next to a client or a server may come later.
 - Mutation: one of the four shapes above; filter and patch of the same entity; result type matches the shape.
 - Insert misses a non-null field.
 - A field type with no codec.
-- An entity or embedded type reachable from the served API.
+- A data type reachable from the app (see "Data types and app types").
 
 ## Build order (TDD)
 

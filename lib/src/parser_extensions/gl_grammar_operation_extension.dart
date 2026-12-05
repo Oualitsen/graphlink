@@ -8,6 +8,7 @@ import 'package:graphlink/src/model/gl_queries.dart';
 import 'package:graphlink/src/model/gl_type.dart';
 import 'package:graphlink/src/model/gl_type_definition.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_data_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 
@@ -63,11 +64,6 @@ class GLDataOperation {
   }
 }
 
-const _updateResult = 'GLUpdateResult';
-const _upsertResult = 'GLUpsertResult';
-const _deleteResult = 'GLDeleteResult';
-const _resultTypes = {_updateResult, _upsertResult, _deleteResult};
-
 const _guardedKinds = {
   GLOperationKind.updateMany,
   GLOperationKind.upsert,
@@ -103,30 +99,19 @@ class _Signature {
 extension GLGrammarOperationExtension on GLParser {
   GLDataOperation? dataOperationOf(GLField field) => dataOperations[field];
 
-  /// Works out what each `Query` and `Mutation` field that touches an entity does, for database output. The other fields
-  /// belong to the API.
+  /// Works out what each `@glData` field does, for database output. The other fields belong to the API.
   void classifyOperations() {
     if (!storeSerialization) return;
     for (final type in [GLQueryType.query, GLQueryType.mutation]) {
       final root = types[schema.getByQueryType(type)];
       if (root == null) continue;
-      for (final field in root.fields.where(_isDataField)) {
+      for (final field in root.fields.where((f) => f.hasDirective(glData))) {
         final signature = _signatureOf(root.token, field);
         final operation = type == GLQueryType.query ? _query(signature) : _mutation(signature);
         _checkEmptyFilterDirective(signature, operation);
         dataOperations[field] = operation;
       }
     }
-  }
-
-  bool _isDataField(GLField field) {
-    final returned = field.type.firstType.token;
-    if (_isEntityName(returned) || _resultTypes.contains(returned)) return true;
-    return field.arguments.any((a) {
-      final input = inputs[a.type.firstType.token];
-      if (input == null) return false;
-      return input.hasDirective(glFilter) || input.hasDirective(glPatch) || _entityTargetsOf(input).isNotEmpty;
-    });
   }
 
   bool _isEntityName(String name) {
@@ -177,7 +162,7 @@ extension GLGrammarOperationExtension on GLParser {
     if (s.patch != null || s.document != null) s.fail('a query takes a $glFilter input or nothing');
     final type = s.field.type;
     final returned = type.firstType.token;
-    if (_resultTypes.contains(returned)) s.fail('$returned is the result of a mutation');
+    if (glWriteResultTypes.contains(returned)) s.fail('$returned is the result of a mutation');
     final filter = s.filter;
     if (_isEntityName(returned)) {
       final entity = types[returned]!;
@@ -189,10 +174,11 @@ extension GLGrammarOperationExtension on GLParser {
       if (!type.nullable) s.fail('$returned must be nullable: null means nothing matched');
       return GLDataOperation(s.field, GLOperationKind.findOne, entity, filter: filter?.definition);
     }
+    if (filter == null) s.fail('a data query returns an entity or takes a $glFilter input');
     final kind = const {'Int': GLOperationKind.count, 'Long': GLOperationKind.count, 'Boolean': GLOperationKind.exists}[
         returned];
-    if (kind == null || type.isList || filter == null) {
-      s.fail('a query with a filter returns [${filter!.entity.token}!]!, ${filter.entity.token}, Int, Long or Boolean');
+    if (kind == null || type.isList) {
+      s.fail('a query with a filter returns [${filter.entity.token}!]!, ${filter.entity.token}, Int, Long or Boolean');
     }
     return GLDataOperation(s.field, kind, filter.entity, filter: filter.definition);
   }
@@ -213,17 +199,17 @@ extension GLGrammarOperationExtension on GLParser {
       if (!s.field.type.nullable) s.fail('$returned must be nullable: null means nothing matched');
       kind = patch == null ? GLOperationKind.deleteOne : GLOperationKind.updateOne;
     } else if (patch == null) {
-      if (returned != _deleteResult) {
-        s.fail('a mutation with only a filter deletes: return $_deleteResult (every match) or ${entity.token} (one). '
+      if (returned != glDeleteResult) {
+        s.fail('a mutation with only a filter deletes: return $glDeleteResult (every match) or ${entity.token} (one). '
             'To insert, take an input with $glMapsTo(type: "${entity.token}")');
       }
       kind = GLOperationKind.deleteMany;
-    } else if (returned == _updateResult) {
+    } else if (returned == glUpdateResult) {
       kind = GLOperationKind.updateMany;
-    } else if (returned == _upsertResult) {
+    } else if (returned == glUpsertResult) {
       kind = GLOperationKind.upsert;
     } else {
-      s.fail('an update returns $_updateResult, $_upsertResult or ${entity.token}');
+      s.fail('an update returns $glUpdateResult, $glUpsertResult or ${entity.token}');
     }
     return GLDataOperation(s.field, kind, entity,
         filter: filter.definition,

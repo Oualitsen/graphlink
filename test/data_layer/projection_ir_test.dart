@@ -28,13 +28,14 @@ type UserCard { id: ID! name: String }
 input UserFilter @glFilter(entity: "User") { name: String }
 input UserPatch @glPatch(entity: "User") { name: String }
 
-type Query {
+type Query { card: UserCard }
+
+extend type Query @glData {
   findUser(filter: UserFilter!): User
   findUsers(filter: UserFilter): [User!]!
   countUsers(filter: UserFilter): Long!
-  card: UserCard
 }
-type Mutation {
+extend type Mutation @glData {
   renameUser(filter: UserFilter!, patch: UserPatch!): User
   banUsers(filter: UserFilter!, patch: UserPatch!): GLUpdateResult!
 }
@@ -152,7 +153,7 @@ mutation rename($f: UserFilter!, $p: UserPatch!) { renameUser(filter: $f, patch:
     final parser = parse('', schema: '''
 type User @glEntity { id: ID! @glId orders: [Order!] @glResolved }
 type Order @glEntity { id: ID! @glId userId: ID! user: User @glResolved(by: ["userId"]) }
-type Query { users: [User!]! }
+type Query { users: [User!]! @glData }
 ''');
     expect(projection(parser, 'users')!.resultType!.token, 'User');
   });

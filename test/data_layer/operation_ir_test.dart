@@ -33,16 +33,18 @@ input CounterInput @glMapsTo(type: "Counter") { key: Int! }
 ''';
 
 const operations = '''
-type Query {
+type Query { version: String }
+type Mutation { logout: Boolean }
+
+extend type Query @glData {
   users(filter: UserFilter): [User!]!
   allUsers: [User!]!
   user(filter: UserFilter!): User
   userCount(filter: UserFilter): Int!
   bigCount(filter: UserFilter): Long!
   userExists(filter: UserFilter!): Boolean!
-  version: String
 }
-type Mutation {
+extend type Mutation @glData {
   createUser(user: UserInput!): ID!
   createUsers(users: [UserInput!]!): [ID!]!
   createCounter(counter: CounterInput!): Int!
@@ -52,7 +54,6 @@ type Mutation {
   purge(filter: UserFilter!): GLDeleteResult! @glAllowEmptyFilter
   touchUser(filter: UserFilter!, patch: UserPatch!): User
   popUser(filter: UserFilter!): User
-  logout: Boolean
 }
 ''';
 
@@ -158,7 +159,7 @@ void main() {
   });
 
   group('rejects a query', () {
-    void query(String field, String message) => expect(() => parse('$model type Query { $field }'), rejects(message));
+    void query(String field, String message) => expect(() => parse('$model extend type Query @glData { $field }'), rejects(message));
 
     test('with a scalar argument', () => query('user(id: ID!): User', 'Query.user(id): a data operation takes only'));
     test('with a patch', () => query('u(p: UserPatch!): [User!]!', 'Query.u: a query takes a @glFilter input'));
@@ -177,7 +178,7 @@ void main() {
 
   group('rejects a mutation', () {
     void mutation(String field, String message, [String extra = '']) =>
-        expect(() => parse('$model $extra type Query { a: String } type Mutation { $field }'), rejects(message));
+        expect(() => parse('$model $extra type Query { a: String } extend type Mutation @glData { $field }'), rejects(message));
 
     test('without inputs', () => mutation('m: User', 'Mutation.m: a data mutation needs an input'));
     test('with only a patch', () => mutation('m(p: UserPatch!): GLUpdateResult!', 'needs a @glFilter input'));
@@ -203,7 +204,7 @@ void main() {
   group('rejects a document', () {
     void insert(String fields, String message, [String extra = '']) => expect(
         () => parse('$model $extra input I @glMapsTo(type: "User") { $fields } '
-            'type Query { a: String } type Mutation { m(i: I!): ID! }'),
+            'type Query { a: String } extend type Mutation @glData { m(i: I!): ID! }'),
         rejects(message));
 
     const valid = 'name: String! tags: [String!]!';
@@ -223,13 +224,13 @@ void main() {
     test('without an id that cannot be generated', () {
       expect(
           () => parse('$model input I @glMapsTo(type: "Counter") { key: Int } '
-              'type Query { a: String } type Mutation { m(i: I!): Int! }'),
+              'type Query { a: String } extend type Mutation @glData { m(i: I!): Int! }'),
           rejects('I must set Counter.key'));
     });
   });
 
   test('without database output nothing is classified', () {
-    final parser = parse('$model type Query { user(id: ID!): User }', database: false);
+    final parser = parse('$model type Query { user(id: ID!): User @glData }', database: false);
     expect(parser.dataOperations, isEmpty);
   });
 }

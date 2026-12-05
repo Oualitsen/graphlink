@@ -33,6 +33,7 @@ const _skippedDirectives = {
   glCaptureErrors,
   glThrows,
   glIntercept,
+  glData,
 };
 
 bool _shouldSkipDriectiveDefinition(GLDirectiveDefinition def) {
