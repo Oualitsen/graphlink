@@ -11,7 +11,13 @@ scalar Ref
 
 enum Status { ACTIVE TRIAL BANNED }
 
-type Customer @glEntity(name: "customers") {
+interface Dated { createdAt: DateTime! }
+
+interface Named implements Dated { createdAt: DateTime! status: Status! tags: [String!]! }
+
+interface Located { lat: Float! lng: Float! }
+
+type Customer implements Named & Dated @glEntity(name: "customers") {
   id: ID! @glId
   name: String! @glField(name: "full_name")
   nickname: String @glField(name: "nick name")
@@ -47,7 +53,7 @@ type Customer @glEntity(name: "customers") {
 
 type Address { city: String! @glField(name: "town") zip: String place: Place since: DateTime }
 
-type Place { lat: Float! lng: Float! label: String }
+type Place implements Located { lat: Float! lng: Float! label: String }
 
 type Node { value: Int! children: [Node!]! }
 

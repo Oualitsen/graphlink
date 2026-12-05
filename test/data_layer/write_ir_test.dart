@@ -96,8 +96,11 @@ type User implements Audited & Dated @glEntity { id: ID! @glId at: String by: St
 extend type Query @glData { findUsers: [User!]! }
 query ats { findUsers { at } }
 ''');
-    expect(parser.storeInterfaces.map((i) => i.token), containsAll(['Audited', 'Dated']));
-    expect(parser.storeInterfaces.map((i) => i.token), isNot(contains('Unused')));
+    final stored = parser.interfacesOf(parser.storeTypes).map((i) => i.token);
+    expect(stored, unorderedEquals(['Audited', 'Dated']));
+    final projected = parser.interfacesOf(parser.projectedStoreTypes).map((i) => i.token);
+    expect(projected, isNotEmpty);
+    expect(projected, isNot(contains('Unused')));
   });
 
   test('setOnInsert is only accepted by an upsert', () {

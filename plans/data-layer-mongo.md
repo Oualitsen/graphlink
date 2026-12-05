@@ -608,8 +608,8 @@ in `parser.documentShapes`), `GLUpdateResult` / `GLUpsertResult` / `GLDeleteResu
 
 `data_integration_tests/schema/complex.graphql` is the stress schema (`ComplexSchemaTest`): custom codecs, keyword names
 and names the generated code uses itself, deep and recursive embedded types, lists of lists, `String` and `Int` ids, an
-entity implementing an interface. Found with it: interfaces of stored types were not generated (fixed for Java; the other
-languages' database output still misses them), and fields named `query`, `prefix`, `update` or `document` were shadowed
+entity implementing an interface. Found with it: interfaces of stored types were not generated (fixed in all seven languages;
+`store.graphql` has interfaces, and TypeScript's `fromStore` also needed `__typename`), and fields named `query`, `prefix`, `update` or `document` were shadowed
 by locals, sending the wrong value.
 
 To do: batches, a clear error rather than a warning for what is left out, async flavors, and a way to

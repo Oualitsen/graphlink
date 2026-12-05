@@ -375,7 +375,8 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
     if (grammar.storeTagsOf(def).isNotEmpty) def.addImport("import { GLStore } from '../client/graph-link-store.js';");
     return inStoreForm(() => [
           _generateTypeToJson(def.codeName, fields),
-          _generateTypeFromJson(def.codeName, fields, def, requiredChecksFor: def.token),
+          _generateTypeFromJson(def.codeName, fields, def,
+              wireTypeName: wireTypeNameOf(def), requiredChecksFor: def.token),
         ]);
   }
 

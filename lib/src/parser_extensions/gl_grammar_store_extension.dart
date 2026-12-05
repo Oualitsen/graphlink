@@ -50,10 +50,10 @@ extension GLGrammarStoreExtension on GLParser {
   /// Entities, embedded types, and the projected types that stand for part of them.
   bool isStoreType(GLTypeDefinition type) => storeTypes.contains(type) || projectedStoreTypes.contains(type);
 
-  /// The interfaces the store types and their projections implement, and the ones those extend.
-  Set<GLInterfaceDefinition> get storeInterfaces {
+  /// The interfaces [generated] implement, and the ones those extend.
+  Set<GLInterfaceDefinition> interfacesOf(Iterable<GLTypeDefinition> generated) {
     final found = <GLInterfaceDefinition>{};
-    final pending = [for (final type in [...storeTypes, ...projectedStoreTypes]) ...type.interfaces];
+    final pending = [for (final type in generated) ...type.interfaces];
     while (pending.isNotEmpty) {
       final next = pending.removeLast();
       if (found.add(next)) pending.addAll(next.interfaces);
