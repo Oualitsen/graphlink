@@ -1,3 +1,6 @@
+import 'package:graphlink/src/serializers/java/java_data_resolver_serializer.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/model/gl_queries.dart';
 import 'dart:io';
 
@@ -34,12 +37,13 @@ import 'package:graphlink/src/utils.dart';
 /// Writes the database classes of a `mongodbConfig`: the entities, their embedded types and enums, with `toStore` /
 /// `fromStore`, and the runtime those need.
 Future<Set<String>> generateDatabaseClasses(GLParser parser, GeneratorConfig config, DateTime started) async {
-  if (parser.resolvers.isNotEmpty) {
+  final language = config.mongodbConfig!.language;
+  if (parser.resolvers.isNotEmpty && language is! JavaClientConfig) {
     final field = parser.resolvers.values.first;
-    throw ParseException('${field.entity.token}.${field.field.name.token}: $glResolved fields are not generated yet',
+    throw ParseException(
+        '${field.entity.token}.${field.field.name.token}: $glResolved fields are only generated for Java so far',
         info: field.field.name);
   }
-  final language = config.mongodbConfig!.language;
   final output = _DatabaseOutput(config.outputDir, hashComments: language is PythonClientConfig);
   if (language is JavaClientConfig) {
     _java(parser, config, language, output);
@@ -137,22 +141,43 @@ void _javaClient(GLParser parser, JavaSerializer serializer, String packageName,
   for (final options in parser.optionsTypes.values) {
     add('inputs', options.name, data.serializeOptions(options));
   }
-  for (final type in parser.writeResultTypes) {
+  for (final type in [...parser.writeResultTypes, ...parser.resolvedOnlyTypes]) {
     add('types', type.codeName, serializer.serializeTypeDefinition(type));
+  }
+  for (final definition in parser.resolvedOnlyEnums) {
+    add('enums', definition.codeName, serializer.serializeEnumDefinition(definition));
+  }
+  final interfaces = parser.resolverInterfaces;
+  final modelPackages = ['types', if (parser.entityTypes.isNotEmpty) 'enums'];
+  final resolvers = JavaDataResolverSerializer(data);
+  for (final entry in interfaces.entries) {
+    final name = parser.resolverInterfaceName(entry.key);
+    add('resolvers', name, resolvers.serializeInterface(entry.key, entry.value, modelPackages));
+    for (final call in entry.value) {
+      if (call.resolver.keyClassName != null) {
+        add('resolvers', call.resolver.keyClassName!, resolvers.serializeKeyClass(call.resolver, modelPackages));
+      }
+    }
+  }
+  if (interfaces.isNotEmpty) {
+    for (final entry in javaResolverRuntime.entries) {
+      add('client', entry.key, entry.value);
+    }
   }
   final subPackages = [
     'types',
+    if (interfaces.isNotEmpty) ...['enums', 'resolvers'],
     if (parser.filterInputs.isNotEmpty || parser.documentShapes.isNotEmpty || parser.optionsTypes.isNotEmpty) 'inputs',
   ];
-  final classes = <String, String>{};
+  final classes = <String, MapEntry<String, List<GLDataProjection>>>{};
   for (final root in const {GLQueryType.query: 'queries', GLQueryType.mutation: 'mutations'}.entries) {
     final operations = parser.generatedDataOperations.where((p) => p.query.type == root.key).toList();
     if (operations.isEmpty) continue;
     final className = 'GraphLinkData${root.value[0].toUpperCase()}${root.value.substring(1)}';
-    classes[root.value] = className;
+    classes[root.value] = MapEntry(className, operations);
     add('client', className, data.serializeOperations(className, operations, subPackages));
   }
-  add('client', 'GraphLinkDataClient', data.serializeClient(classes));
+  add('client', 'GraphLinkDataClient', data.serializeClient(classes, [if (interfaces.isNotEmpty) 'resolvers']));
   for (final entry in javaDataRuntime.entries) {
     add('client', entry.key, entry.value);
   }

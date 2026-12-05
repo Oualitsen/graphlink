@@ -1,0 +1,44 @@
+scalar DateTime
+
+enum Mood { GOOD BAD }
+enum Region { NORTH SOUTH }
+
+type User @glEntity(name: "users") {
+  id: ID! @glId
+  name: String! @glField(name: "user_name")
+  region: Region!
+  nickname: String
+  password: String @glResolved
+  orders: [Order!] @glResolved
+  stats: Stats! @glResolved(by: ["region", "id"], batch: false)
+  mood: Mood @glResolved(by: ["nickname"])
+  rank: Int! @glResolved(by: ["region"])
+}
+
+type Order @glEntity(name: "orders") {
+  id: ID! @glId
+  userId: ID!
+  total: Int! @glField(name: "amount")
+  createdAt: DateTime!
+  user: User @glResolved(by: ["userId"])
+}
+
+type Stats { visits: Int! detail: Detail }
+type Detail { last: DateTime mood: Mood }
+
+input UserFilter @glFilter(entity: "User") { id: ID name: String }
+input OrderFilter @glFilter(entity: "Order") { userId: ID }
+input UserPatch @glPatch(entity: "User") { name: String }
+input UserInput @glMapsTo(type: "User") { name: String! region: Region! nickname: String }
+
+extend type Query @glData {
+  findUsers(filter: UserFilter): [User!]!
+  findUser(filter: UserFilter!): User
+  findOrders(filter: OrderFilter): [Order!]!
+}
+
+extend type Mutation @glData {
+  createUser(user: UserInput!): ID!
+  renameUser(filter: UserFilter!, patch: UserPatch!): User
+  popUser(filter: UserFilter!): User
+}

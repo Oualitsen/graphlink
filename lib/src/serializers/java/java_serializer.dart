@@ -1,3 +1,4 @@
+import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/serializers/java/java_data_serializer.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/serializers/code_generation_mode.dart';
@@ -501,8 +502,10 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
         ..._requiredFieldChecks(fields, context),
         "return new ${token}(",
         ...fields.map((field) {
-          var statement = forField(
-              field, () => checkedFromJsonExpr(field.type, 'json.get("${wireKeyOf(field)}")', '$token.${field.name.token}', context: context));
+          var statement = storing && grammar.isResolved(field)
+              ? '(${serializeType(field.type)})json.get("${field.name.token}")'
+              : forField(field,
+                  () => checkedFromJsonExpr(field.type, 'json.get("${wireKeyOf(field)}")', '$token.${field.name.token}', context: context));
           if (field != fields.last) {
             return "${statement},";
           }
@@ -747,7 +750,10 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
   List<String> _storeMethods(GLTypeDefinition def) {
     def.addImport('$importPrefix.client.GLStore');
     final fields = def.getSerializableFields(grammar.mode);
-    return inStoreForm(() => [generateFromJson(fields, def.codeName, def), generateToJson(fields, def)]);
+    return inStoreForm(() => [
+          generateFromJson(fields, def.codeName, def),
+          generateToJson(fields.where((f) => !grammar.isResolved(f)).toList(), def),
+        ]);
   }
 
   String serializeErrorDefinition(GLErrorDefinition def) {

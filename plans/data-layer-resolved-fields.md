@@ -1,7 +1,7 @@
 # Data layer: resolved fields
 
-Status: design settled 2026-12-04. IR built 2026-12-05 (directive, rules, one resolver per field, keys added to projections); no code is
-generated yet, and database output fails on a schema that uses `@glResolved`. Open points at the end. Replaces the lazy-getter draft
+Status: design settled 2026-12-04. IR and Java output with hand-written resolvers built 2026-12-05 (see "Built in
+Java"); the other languages still fail on a schema that uses `@glResolved`. Open points at the end. Replaces the lazy-getter draft
 (`data-layer-lazy.md`, see "Considered and set aside").
 
 ## Goal
@@ -171,6 +171,23 @@ return [
 | resolver throws | the operation fails |
 | `_all_fields` | includes resolved fields, like any other field (only `@glSkipOnClient` fields are left out, as today). The selection then covers the whole entity, so the result type is the entity class itself (shape naming). Cycles (`User.orders` → `Order.user` …) stop at `@glExpand(depth:)`. Cost: a whole-entity fetch calls every resolver of the entity |
 | inserts and patches | resolved fields are read-only and not accepted |
+
+## Built in Java
+
+- One interface per entity (`UserResolvers`), only for the entities whose resolved fields some operation returns.
+  `GraphLinkDataClient` takes them all in its constructor and requires each.
+- One method per shape of a field: `orders` returns the whole target, `orders_TotalUserUserId` a selection of it (the
+  suffix is the projected type's). Adding an operation never changes an existing signature.
+- `GLDbContext { client, selection }`, `GLSelection`, `GLResolving`, `GLResolveException`; key classes (`UserStatsKey`).
+- Only the root documents are resolved: stored fields cannot hold entities, so nothing deeper has a resolver to call.
+- `fromStore` takes a resolved field as the ready object (a cast); `toStore` leaves it out.
+- Types and enums only resolved fields reach are generated without a store form.
+- An auto-generated operation returns whole entities, so it calls every resolver of the entity. A resolver that uses
+  such an operation through `context.client` can recurse when the entities resolve each other: declare an operation
+  that selects what it needs.
+- A resolver that fails after `findOneAndUpdate` / `findOneAndDelete` fails the operation, but the write has happened.
+
+Tests: `data_integration_tests/schema/resolved.graphql`, `ResolvedFieldsTest`.
 
 ## Open points
 

@@ -223,6 +223,122 @@ public final class GLUpdate {
 ''',
 };
 
+/// Written only when the client calls resolvers.
+const javaResolverRuntime = <String, String>{
+  'GLDbContext': r'''
+/** What a resolver gets besides the keys: the client that runs the operation, and what is selected under the field. */
+public final class GLDbContext {
+    public final GraphLinkDataClient client;
+    public final GLSelection selection;
+
+    public GLDbContext(GraphLinkDataClient client, GLSelection selection) {
+        this.client = client;
+        this.selection = selection;
+    }
+}
+''',
+  'GLSelection': r'''
+import java.util.Collection;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
+
+/** The selected paths, each with its stored path: null for what is not stored with the target. */
+public final class GLSelection {
+    private final Map<String, String> paths = new LinkedHashMap<>();
+
+    public GLSelection(Map<String, Object> paths) {
+        paths.forEach((path, stored) -> this.paths.put(path, (String) stored));
+    }
+
+    public Collection<String> paths() {
+        return Collections.unmodifiableSet(paths.keySet());
+    }
+
+    public List<String> storePaths() {
+        return paths.values().stream().filter(Objects::nonNull).collect(Collectors.toList());
+    }
+
+    public String storeName(String path) {
+        return paths.get(path);
+    }
+
+    public boolean contains(String path) {
+        return paths.containsKey(path);
+    }
+}
+''',
+  'GLResolveException': r'''
+/** A resolver returned nothing for a field that cannot be null. */
+public class GLResolveException extends RuntimeException {
+    public GLResolveException(String message) {
+        super(message);
+    }
+}
+''',
+  'GLResolving': r'''
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+
+/** Fills a resolved field on stored documents, asking for each key once. */
+public final class GLResolving {
+    private GLResolving() {
+    }
+
+    public static List<Map<String, Object>> copies(List<Map<String, Object>> documents) {
+        List<Map<String, Object>> copies = new ArrayList<>(documents.size());
+        for (Map<String, Object> document : documents) {
+            copies.add(new LinkedHashMap<>(document));
+        }
+        return copies;
+    }
+
+    public static <K, V> void resolve(List<Map<String, Object>> documents, String field,
+            Function<Map<String, Object>, K> key, Function<List<K>, Map<K, V>> resolver, Function<K, V> missing) {
+        List<K> keys = new ArrayList<>(documents.size());
+        Set<K> distinct = new LinkedHashSet<>();
+        for (Map<String, Object> document : documents) {
+            K value = key.apply(document);
+            keys.add(value);
+            if (value != null) {
+                distinct.add(value);
+            }
+        }
+        Map<K, V> found = distinct.isEmpty() ? Collections.<K, V>emptyMap() : resolver.apply(new ArrayList<>(distinct));
+        for (int i = 0; i < documents.size(); i++) {
+            K value = keys.get(i);
+            V resolved = value == null ? null : found.get(value);
+            documents.get(i).put(field, resolved == null ? missing.apply(value) : resolved);
+        }
+    }
+
+    /** One call per key. */
+    public static <K, V> Map<K, V> each(List<K> keys, Function<K, V> resolver) {
+        Map<K, V> found = new LinkedHashMap<>();
+        for (K key : keys) {
+            found.put(key, resolver.apply(key));
+        }
+        return found;
+    }
+
+    public static <K, V> Function<K, V> required(String field) {
+        return key -> {
+            throw new GLResolveException(field + (key == null ? " has a null key" : " has no value for " + key));
+        };
+    }
+}
+''',
+};
+
 const javaMongoAdapter = r'''
 import com.mongodb.client.FindIterable;
 import com.mongodb.client.MongoCollection;
