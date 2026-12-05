@@ -70,6 +70,9 @@ class JavaDataSerializer {
               'this.${f.codeName} = java.util.Objects.requireNonNull(${f.codeName}, "${input.token}.${f.name.token}");'
           ]);
 
+  /// Qualified, so a field named like a local of the generated method (`query`, `prefix`, `update`) is not shadowed.
+  String _memberRef(GLField field) => 'this.${field.codeName}';
+
   String _declaration(GLField field) => 'private ${serializer.serializeType(field.type)} ${field.codeName};';
 
   List<String> _setters(GLInputDefinition owner, GLField field) {
@@ -91,7 +94,7 @@ class JavaDataSerializer {
     final utils = serializer.codeGenUtils;
     final member = grammar.filterMemberOf(field)!;
     final dialect = grammar.store.dialect;
-    final name = field.codeName;
+    final name = _memberRef(field);
     final key = 'prefix + "${member.storedName}"';
     switch (member.kind) {
       case GLFilterMemberKind.equality:
@@ -103,7 +106,7 @@ class JavaDataSerializer {
         final entityField = member.entityField!;
         final value = _stored(input, entityField, field.type, name);
         if (operators.isEmpty) return 'query.field($key, $value, null);';
-        final other = operators.single.codeName;
+        final other = _memberRef(operators.single);
         return 'query.field($key, $value, $other == null ? null : $other.toStore(${_tagger(input, entityField)}));';
       case GLFilterMemberKind.nested:
         final nested = member.elementMatch
@@ -193,7 +196,7 @@ class JavaDataSerializer {
   }
 
   String _documentMember(GLInputDefinition input, GLDocumentMember member) {
-    final name = member.field.codeName;
+    final name = _memberRef(member.field);
     final put = 'document.put("${member.storedName}", ${_stored(input, member.target, member.field.type, name)});';
     if (!member.field.type.nullable) return put;
     return serializer.codeGenUtils.ifStatement(condition: '$name != null', ifBlockStatements: [put]);
@@ -252,7 +255,7 @@ class JavaDataSerializer {
 
   String _patchMember(GLInputDefinition input, GLField field) {
     final member = grammar.patchMemberOf(field)!;
-    final name = field.codeName;
+    final name = _memberRef(field);
     final key = 'prefix + "${member.storedName}"';
     final String statement;
     switch (member.kind) {

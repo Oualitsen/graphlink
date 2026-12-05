@@ -606,6 +606,12 @@ in `parser.documentShapes`), `GLUpdateResult` / `GLUpsertResult` / `GLDeleteResu
   the empty filter guard. An empty filter inside `and` is dropped too.
 - One input cannot be stored two ways (as two types with different stored names): an error.
 
+`data_integration_tests/schema/complex.graphql` is the stress schema (`ComplexSchemaTest`): custom codecs, keyword names
+and names the generated code uses itself, deep and recursive embedded types, lists of lists, `String` and `Int` ids, an
+entity implementing an interface. Found with it: interfaces of stored types were not generated (fixed for Java; the other
+languages' database output still misses them), and fields named `query`, `prefix`, `update` or `document` were shadowed
+by locals, sending the wrong value.
+
 To do: batches, a clear error rather than a warning for what is left out, async flavors, and a way to
 leave the adapter out when the driver isn't on the classpath.
 

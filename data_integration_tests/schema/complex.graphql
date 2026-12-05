@@ -1,0 +1,304 @@
+scalar DateTime
+scalar Date
+scalar BigDecimal
+scalar Cents
+scalar Birthday
+scalar Ref
+scalar Long
+
+enum Status { ACTIVE SUSPENDED CLOSED }
+enum Priority { LOW MEDIUM HIGH }
+enum PhoneKind { MOBILE HOME }
+enum OrderState { DRAFT PAID SHIPPED }
+
+type Geo { lat: Float! lng: Float! }
+type Address { city: String! @glField(name: "town") zip: String geo: Geo labels: [String!] }
+type Phone { number: String! @glField(name: "no") kind: PhoneKind }
+type Contact { email: String phones: [Phone!]! }
+type Profile { first: String! last: String! @glField(name: "last_name") born: Birthday contact: Contact }
+type Point { x: Int! y: Int! }
+type Node { label: String! children: [Node!] }
+
+type Customer @glEntity(name: "customers") {
+  id: ID! @glId
+  name: String! @glField(name: "full_name")
+
+  # keywords of the target languages
+  default: Boolean
+  class: String
+  new: Int
+
+  # names the generated code uses itself
+  query: String
+  prefix: String
+  update: String
+  tag: String
+  value: String
+  key: String
+  filter: String
+  options: String
+  result: String
+  operators: String
+  document: String
+  variables: String
+  adapter: String
+  limit: Int
+  skip: Int
+  sort: String
+
+  score: Int
+  big: Long
+  ratio: Float!
+  balance: BigDecimal!
+  cents: Cents
+  day: Date
+  since: DateTime!
+  ownerRef: Ref
+  refs: [Ref!]!
+  friendIds: [ID!]
+  amounts: [BigDecimal!]!
+  days: [Date!]
+
+  status: Status!
+  maybeStatus: Status
+  priorities: [Priority!]!
+  nicknames: [String]!
+  matrix: [[Int!]!]
+  shapes: [[Point!]!]
+
+  profile: Profile!
+  previous: Address
+  addresses: [Address!]!
+  tree: Node
+}
+
+type Product @glEntity {
+  sku: String! @glId
+  title: String!
+  price: BigDecimal!
+  stock: Int!
+  warehouse: Address
+}
+
+type Line { sku: String! qty: Int! price: BigDecimal! }
+
+interface Audited { createdAt: DateTime! }
+
+type Order implements Audited @glEntity(name: "orders") {
+  id: ID! @glId
+  customerId: ID!
+  createdAt: DateTime!
+  state: OrderState!
+  lines: [Line!]!
+}
+
+type Counter @glEntity(name: "counters") {
+  id: Int! @glId
+  hits: Long!
+}
+
+type Document @glEntity(name: "documents") {
+  id: ID! @glId
+  list: [String!]!
+  map: String
+}
+
+input GeoFilter @glFilter(entity: "Geo") { lat: Float lng: Float }
+input AddressFilter @glFilter(entity: "Address") { city: String zip: String geo: GeoFilter labels: String }
+input PhoneFilter @glFilter(entity: "Phone") { number: String kind: PhoneKind }
+input ContactFilter @glFilter(entity: "Contact") { email: String phones: PhoneFilter }
+input ProfileFilter @glFilter(entity: "Profile") { first: String last: String born: Birthday contact: ContactFilter }
+input NodeFilter @glFilter(entity: "Node") { label: String children: NodeFilter }
+
+input CustomerFilter @glFilter(entity: "Customer") {
+  id: ID
+  name: String
+  default: Boolean
+  class: String
+  new: Int
+  query: String
+  prefix: String
+  update: String
+  tag: String
+  value: String
+  key: String
+  filter: String
+  options: String
+  result: String
+  operators: String
+  document: String
+  variables: String
+  adapter: String
+  limit: Int
+  skip: Int
+  sort: String
+  score: Int
+  big: Long
+  ratio: Float
+  balance: BigDecimal
+  cents: Cents
+  day: Date
+  since: DateTime
+  ownerRef: Ref
+  refs: Ref
+  friendIds: ID
+  amounts: BigDecimal
+  days: Date
+  status: Status
+  maybeStatus: Status
+  priorities: Priority
+  nicknames: String
+  profile: ProfileFilter
+  previous: AddressFilter
+  addresses: AddressFilter
+  tree: NodeFilter
+}
+
+input ProductFilter @glFilter(entity: "Product") { sku: String title: String price: BigDecimal stock: Int warehouse: AddressFilter }
+input LineFilter @glFilter(entity: "Line") { sku: String qty: Int price: BigDecimal }
+input OrderFilter @glFilter(entity: "Order") { id: ID customerId: ID createdAt: DateTime state: OrderState lines: LineFilter }
+input CounterFilter @glFilter(entity: "Counter") { id: Int hits: Long }
+input DocumentFilter @glFilter(entity: "Document") { id: ID list: String map: String }
+
+input GeoPatch @glPatch(entity: "Geo") { lat: Float lng: Float }
+input AddressPatch @glPatch(entity: "Address") { city: String zip: String geo: GeoPatch labels: [String!] }
+input ContactPatch @glPatch(entity: "Contact") { email: String }
+input ProfilePatch @glPatch(entity: "Profile") { first: String born: Birthday contact: ContactPatch }
+
+input CustomerPatch @glPatch(entity: "Customer") {
+  name: String
+  default: Boolean
+  class: String
+  new: Int
+  query: String
+  prefix: String
+  update: String
+  tag: String
+  value: String
+  key: String
+  filter: String
+  options: String
+  result: String
+  operators: String
+  document: String
+  variables: String
+  adapter: String
+  limit: Int
+  skip: Int
+  sort: String
+  score: Int
+  big: Long
+  ratio: Float
+  balance: BigDecimal
+  cents: Cents
+  day: Date
+  since: DateTime
+  ownerRef: Ref
+  refs: [Ref!]
+  friendIds: [ID!]
+  amounts: [BigDecimal!]
+  days: [Date!]
+  status: Status
+  maybeStatus: Status
+  priorities: [Priority!]
+  nicknames: [String]
+  matrix: [[Int!]!]
+  profile: ProfilePatch
+  previous: AddressPatch
+}
+
+input ProductPatch @glPatch(entity: "Product") { title: String price: BigDecimal stock: Int }
+input OrderPatch @glPatch(entity: "Order") { state: OrderState }
+input CounterPatch @glPatch(entity: "Counter") { hits: Long }
+input DocumentPatch @glPatch(entity: "Document") { list: [String!] map: String }
+
+input GeoInput @glMapsTo(type: "Geo") { lat: Float! lng: Float! }
+input AddressInput @glMapsTo(type: "Address") { city: String! zip: String geo: GeoInput labels: [String!] }
+input PhoneInput @glMapsTo(type: "Phone") { number: String! kind: PhoneKind }
+input ContactInput @glMapsTo(type: "Contact") { email: String phones: [PhoneInput!]! }
+input ProfileInput @glMapsTo(type: "Profile") { first: String! last: String! born: Birthday contact: ContactInput }
+input PointInput @glMapsTo(type: "Point") { x: Int! y: Int! }
+input NodeInput @glMapsTo(type: "Node") { label: String! children: [NodeInput!] }
+
+input CustomerInput @glMapsTo(type: "Customer") {
+  fullName: String! @glMapField(to: "name")
+  default: Boolean
+  class: String
+  new: Int
+  query: String
+  prefix: String
+  update: String
+  tag: String
+  value: String
+  key: String
+  filter: String
+  options: String
+  result: String
+  operators: String
+  document: String
+  variables: String
+  adapter: String
+  limit: Int
+  skip: Int
+  sort: String
+  score: Int
+  big: Long
+  ratio: Float!
+  balance: BigDecimal!
+  cents: Cents
+  day: Date
+  since: DateTime!
+  ownerRef: Ref
+  refs: [Ref!]!
+  friendIds: [ID!]
+  amounts: [BigDecimal!]!
+  days: [Date!]
+  status: Status!
+  maybeStatus: Status
+  priorities: [Priority!]!
+  nicknames: [String]!
+  matrix: [[Int!]!]
+  shapes: [[PointInput!]!]
+  profile: ProfileInput!
+  previous: AddressInput
+  addresses: [AddressInput!]!
+  tree: NodeInput
+}
+
+input ProductInput @glMapsTo(type: "Product") { sku: String! title: String! price: BigDecimal! stock: Int! warehouse: AddressInput }
+input LineInput @glMapsTo(type: "Line") { sku: String! qty: Int! price: BigDecimal! }
+input OrderInput @glMapsTo(type: "Order") { customerId: ID! createdAt: DateTime! state: OrderState! lines: [LineInput!]! }
+input CounterInput @glMapsTo(type: "Counter") { id: Int! hits: Long! }
+input DocumentInput @glMapsTo(type: "Document") { list: [String!]! map: String }
+
+extend type Query @glData {
+  findCustomers(filter: CustomerFilter): [Customer!]!
+  findCustomer(filter: CustomerFilter!): Customer
+  countCustomers(filter: CustomerFilter): Int!
+  hasCustomer(filter: CustomerFilter!): Boolean!
+  findProducts(filter: ProductFilter): [Product!]!
+  findProduct(filter: ProductFilter!): Product
+  findOrders(filter: OrderFilter): [Order!]!
+  findCounter(filter: CounterFilter!): Counter
+  findDocuments(filter: DocumentFilter): [Document!]!
+}
+
+extend type Mutation @glData {
+  createCustomer(customer: CustomerInput!): ID!
+  createCustomers(customers: [CustomerInput!]!): [ID!]!
+  updateCustomers(filter: CustomerFilter!, patch: CustomerPatch!): GLUpdateResult!
+  updateAllCustomers(filter: CustomerFilter, patch: CustomerPatch!): GLUpdateResult! @glAllowEmptyFilter
+  updateCustomer(filter: CustomerFilter!, patch: CustomerPatch!): Customer
+  deleteCustomer(filter: CustomerFilter!): Customer
+  createProduct(product: ProductInput!): String!
+  createProducts(products: [ProductInput!]!): [String!]!
+  saveProduct(filter: ProductFilter!, patch: ProductPatch!): GLUpsertResult!
+  createOrder(order: OrderInput!): ID!
+  updateOrder(filter: OrderFilter!, patch: OrderPatch!): Order
+  createCounter(counter: CounterInput!): Int!
+  hit(filter: CounterFilter!, patch: CounterPatch!): Counter
+  saveCounter(filter: CounterFilter!, patch: CounterPatch!): GLUpsertResult!
+  createDocument(document: DocumentInput!): ID!
+  updateDocument(filter: DocumentFilter!, patch: DocumentPatch!): Document
+  deleteDocuments(filter: DocumentFilter!): GLDeleteResult!
+}

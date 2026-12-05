@@ -87,6 +87,19 @@ extend type Mutation @glData { createUser(user: UserInput!): ID! }
     expect(parser.parametersOf(operation('banUsers')).map((a) => a.type.token), ['UserFilter', 'UserPatch']);
   });
 
+  test('the interfaces of stored types and of their projections are listed', () {
+    final parser = parse('''
+interface Dated { at: String }
+interface Audited implements Dated { at: String by: String }
+interface Unused { x: String }
+type User implements Audited & Dated @glEntity { id: ID! @glId at: String by: String }
+extend type Query @glData { findUsers: [User!]! }
+query ats { findUsers { at } }
+''');
+    expect(parser.storeInterfaces.map((i) => i.token), containsAll(['Audited', 'Dated']));
+    expect(parser.storeInterfaces.map((i) => i.token), isNot(contains('Unused')));
+  });
+
   test('setOnInsert is only accepted by an upsert', () {
     expect(operation('banUsers').operation.rejectsSetOnInsert, isTrue);
     expect(operation('saveUser').operation.rejectsSetOnInsert, isFalse);

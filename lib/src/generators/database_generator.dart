@@ -104,6 +104,10 @@ void _java(GLParser parser, GeneratorConfig config, JavaClientConfig java, _Data
   output.addModels(parser, serializer, enums: 'enums', types: 'types', packageName: java.packageName);
   output.add('client', 'GLStore.java', 'import java.util.HashMap;\nimport java.util.Map;\n$javaStoreRuntime',
       packageName: java.packageName);
+  for (final def in parser.storeInterfaces) {
+    output.add('interfaces', serializer.getFileNameFor(def), serializer.serializeTypeDefinition(def),
+        packageName: java.packageName);
+  }
   _javaClient(parser, serializer, java.packageName, output);
 }
 
