@@ -306,7 +306,7 @@ extend type Mutation @glData {
 
 ```java
 Job j = db.popOldestJob(new JobFilter().status(JobStatus.PENDING),
-                        new PopOldestJobOptions().sort(GLJobSortField.CREATED_AT, GLSortDirection.ASC));
+                        new GLPopOldestJobOptions().sort(GLJobSortField.CREATED_AT, GLSortDirection.ASC));
 ```
 
 - No new directive: like queries, the return type decides (`GL*Result` → many, entity → `findOneAnd*`).
@@ -323,13 +323,17 @@ Every list query gets a synthetic, never-declared options class, appended as the
 
 ```java
 List<User> findUsers(UserFilter filter);                              // Java: overload
-List<User> findUsers(UserFilter filter, FindUsersOptions options);
+List<User> findUsers(UserFilter filter, GLFindUsersOptions options);
 ```
 
 Other languages default the parameter to null; Go gets `FindUsers` and `FindUsersWithOptions`.
 
-`FindUsersOptions { limit, skip, sort }`. Options never change the result type or what a write does.
-Single-result queries get an options class with `sort` only (`FindLatestOrderOptions { sort }`), so "latest order" is
+IR built (`GLOptionsType`, `parser.optionsTypeOf(operation)`): one class per database field that takes options, named
+`GL<Field>Options` and shared by every selection of the field. A declared type with that name, or a query and a mutation
+that need the same one, is an error.
+
+`GLFindUsersOptions { limit, skip, sort }`. Options never change the result type or what a write does.
+Single-result queries get an options class with `sort` only (`GLFindLatestOrderOptions { sort }`), so "latest order" is
 deterministic. Counts and writes get no options class.
 
 ### More than one match (resolved, review later)
@@ -355,7 +359,7 @@ Two generated enums, never declared:
 - `GLSortDirection { ASC DESC }`, one shared enum.
 
 ```java
-new FindUsersOptions()
+new GLFindUsersOptions()
     .sort(GLUserSortField.CREATED_AT, GLSortDirection.DESC)
     .sort(GLUserSortField.NAME, GLSortDirection.ASC)
     .limit(20);
@@ -371,7 +375,7 @@ new FindUsersOptions()
   sort is not stable.
 - **Nulls and collation:** store-native, out of v1.
 - **Name clash:** a declared `GL<Entity>SortField` or `GLSortDirection` is a generation error.
-- **Not decided:** whether the options classes (`FindUsersOptions`) take the `GL` prefix too.
+- Options classes take the `GL` prefix too (decided 2026-12-05): they are generated and never declared.
 
 ### Projection
 
@@ -598,7 +602,7 @@ public class GraphLinkDataQueries {
 
     public List<User> findUsers(UserFilter filter) { return findUsers(filter, null); }
 
-    public List<User> findUsers(UserFilter filter, FindUsersOptions options) {
+    public List<User> findUsers(UserFilter filter, GLFindUsersOptions options) {
         Map<String, Object> vars = new HashMap<>();
         vars.put("filter", filter == null ? null : filter.toStore());
         vars.put("options", options == null ? null : options.toStore());
@@ -613,7 +617,7 @@ public class GraphLinkDataQueries {
 
 ```java
 GraphLinkDataClient client = new GraphLinkDataClient(new GLMongoSyncAdapter(mongoClient.getDatabase("app")));
-List<User> users = client.queries.findUsers(new UserFilter().status(UserStatus.ACTIVE), new FindUsersOptions().limit(20));
+List<User> users = client.queries.findUsers(new UserFilter().status(UserStatus.ACTIVE), new GLFindUsersOptions().limit(20));
 ```
 
 Java 8 compatible: no records, no `var`, no `List.of`. One way to build filters (`new XFilter()`), no lambda overloads.

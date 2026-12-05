@@ -259,6 +259,7 @@ class GLParser {
 
   /// Filled by `classifyOperations`.
   final Map<GLField, GLDataOperation> dataOperations = {};
+  final Map<GLField, GLOptionsType> optionsTypes = {};
 
   GLStore store = mongoStore;
 
