@@ -1,6 +1,7 @@
 import 'package:graphlink/src/exceptions/parse_exception.dart';
 import 'package:graphlink/src/model/built_in_dirctive_definitions.dart';
 import 'package:graphlink/src/model/gl_argument.dart';
+import 'package:graphlink/src/model/gl_enum_definition.dart';
 import 'package:graphlink/src/model/gl_field.dart';
 import 'package:graphlink/src/model/gl_input_definition.dart';
 import 'package:graphlink/src/model/gl_input_mapping.dart';
@@ -11,6 +12,7 @@ import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_data_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_sort_extension.dart';
 
 enum GLOperationKind {
   findMany,
@@ -64,6 +66,16 @@ class GLDataOperation {
   }
 }
 
+/// The generated, never declared, options class of a data field: a sort (pairs of a value of [sortFields] and a
+/// direction, in call order), and a limit and a skip when [paging].
+class GLOptionsType {
+  final String name;
+  final GLEnumDefinition sortFields;
+  final bool paging;
+
+  const GLOptionsType(this.name, this.sortFields, {required this.paging});
+}
+
 const _guardedKinds = {
   GLOperationKind.updateMany,
   GLOperationKind.upsert,
@@ -99,6 +111,9 @@ class _Signature {
 extension GLGrammarOperationExtension on GLParser {
   GLDataOperation? dataOperationOf(GLField field) => dataOperations[field];
 
+  /// Null when the operation takes no options. Shared by every selection of the field.
+  GLOptionsType? optionsTypeOf(GLDataOperation operation) => optionsTypes[operation.field];
+
   /// Works out what each `@glData` field does, for database output. The other fields belong to the API.
   void classifyOperations() {
     if (!storeSerialization) return;
@@ -110,8 +125,20 @@ extension GLGrammarOperationExtension on GLParser {
         final operation = type == GLQueryType.query ? _query(signature) : _mutation(signature);
         _checkEmptyFilterDirective(signature, operation);
         dataOperations[field] = operation;
+        _addOptionsType(signature, operation);
       }
     }
+  }
+
+  void _addOptionsType(_Signature s, GLDataOperation operation) {
+    if (operation.options == GLOperationOptions.none) return;
+    final field = s.field.name.token;
+    final name = 'GL${field[0].toUpperCase()}${field.substring(1)}Options';
+    final declared = getTokenByKey(name);
+    if (declared != null) throw ParseException("'$name' is the name of a generated type", info: declared.tokenInfo);
+    if (optionsTypes.values.any((o) => o.name == name)) s.fail("another operation already needs the name '$name'");
+    optionsTypes[s.field] = GLOptionsType(name, enums[sortFieldEnumName(operation.entity)]!,
+        paging: operation.options == GLOperationOptions.paging);
   }
 
   bool _isEntityName(String name) {
