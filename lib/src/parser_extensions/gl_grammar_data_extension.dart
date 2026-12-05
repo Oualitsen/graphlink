@@ -20,14 +20,14 @@ extension GLGrammarDataExtension on GLParser {
   /// Copies the `@glData` of a `Query` / `Mutation` block, `type` or `extend type`, onto the fields declared in that
   /// block. Runs before `mergeTokens()`, which would otherwise put the directive on the whole root type.
   void spreadDataDirective() {
-    final roots = _dataRootNames;
+    final roots = _rootNames;
     for (final blocks in extensibleTokens.values) {
       for (final block in blocks.data) {
         if (block is! GLDirectivesMixin) continue;
         final directive = (block as GLDirectivesMixin).getDirectiveByName(glData);
         if (directive == null) continue;
         if (block is! GLTypeDefinition || !roots.contains(block.token)) {
-          throw ParseException('${block.token}: $glData goes on the Query or Mutation type, or on one of their fields',
+          throw ParseException('${block.token}: $glData goes on a root type, or on one of its fields',
               info: directive.tokenInfo);
         }
         for (final field in block.fields) {
@@ -39,7 +39,7 @@ extension GLGrammarDataExtension on GLParser {
   }
 
   void validateDataFieldPlacement() {
-    final roots = _dataRootNames;
+    final roots = _rootNames;
     for (final type in [...types.values, ...interfaces.values]) {
       if (roots.contains(type.token)) continue;
       for (final field in type.fields) {
@@ -79,6 +79,14 @@ extension GLGrammarDataExtension on GLParser {
       for (final field in root?.fields ?? const <GLField>[]) {
         final path = '${root!.token}.${field.name.token}';
         final returned = field.type.firstType.token;
+        final dataInput = _dataInputOf(field);
+        if (queryType == GLQueryType.subscription && !store.supportsSubscriptions) {
+          if (field.hasDirective(glData) || data.contains(returned) || dataInput != null) {
+            throw ParseException('$path: subscriptions are not supported by the ${store.name} data layer yet',
+                info: field.name);
+          }
+          continue;
+        }
         if (field.hasDirective(glData)) {
           if (_isObjectName(returned) && !data.contains(returned)) {
             throw ParseException('$path is $glData, so it cannot return the app type $returned', info: field.name);
@@ -86,25 +94,51 @@ extension GLGrammarDataExtension on GLParser {
           continue;
         }
         if (data.contains(returned)) {
-          final operation = _isEntityOrResult(returned) && queryType != GLQueryType.subscription;
           throw ParseException(
-              operation
+              _isEntityOrResult(returned)
                   ? '$path returns $returned, so it must be marked $glData'
                   : '$path returns the data type $returned, which the app cannot serve',
               info: field.name);
         }
-        for (final argument in field.arguments) {
-          final input = inputs[argument.type.firstType.token];
-          if (input != null && _isDataInput(input)) {
-            throw ParseException('$path takes ${input.token}, so it must be marked $glData', info: field.name);
-          }
+        if (dataInput != null) {
+          throw ParseException('$path takes ${dataInput.token}, so it must be marked $glData', info: field.name);
         }
       }
     }
   }
 
+  GLInputDefinition? _dataInputOf(GLField field) {
+    for (final argument in field.arguments) {
+      final input = inputs[argument.type.firstType.token];
+      if (input != null && _isDataInput(input)) return input;
+    }
+    return null;
+  }
+
+  /// An operation, batched or not, belongs to the database or to the API.
+  void rejectMixedOperations() {
+    for (final query in queries.values) {
+      final root = types[schema.getByQueryType(query.type)];
+      String? dataField;
+      String? apiField;
+      for (final element in query.elements) {
+        final field = root?.getFieldByName(element.token);
+        if (field == null || element.token == GLParser.typename) continue;
+        if (field.hasDirective(glData)) {
+          dataField ??= element.token;
+        } else {
+          apiField ??= element.token;
+        }
+      }
+      if (dataField != null && apiField != null) {
+        throw ParseException('${query.tokenInfo.token}: mixes the database field $dataField with the API field $apiField',
+            info: query.tokenInfo);
+      }
+    }
+  }
+
   void _rejectDataInAppDeclarations(Set<String> data) {
-    final roots = {for (final type in GLQueryType.values) schema.getByQueryType(type)};
+    final roots = _rootNames;
     final appTypes = types.values.where((t) => !roots.contains(t.token) && !data.contains(t.token));
     final dataInterfaces = {
       for (final type in types.values.where((t) => data.contains(t.token))) ...type.interfaceNames.map((n) => n.token)
@@ -167,19 +201,18 @@ extension GLGrammarDataExtension on GLParser {
     for (final input in inputs.values.where((i) => i.hasDirective(glFilter) || i.hasDirective(glPatch))) {
       _rejectSkip(input, input.token, input.tokenInfo);
     }
-    for (final rootName in _dataRootNames) {
+    for (final rootName in _rootNames) {
       for (final field in types[rootName]?.fields.where((f) => f.hasDirective(glData)) ?? const <GLField>[]) {
         _rejectSkip(field, '$rootName.${field.name.token}', field.name);
       }
     }
   }
 
-  Set<String> get _dataRootNames =>
-      {schema.getByQueryType(GLQueryType.query), schema.getByQueryType(GLQueryType.mutation)};
+  Set<String> get _rootNames => {for (final type in GLQueryType.values) schema.getByQueryType(type)};
 
   void _rejectDataDirective(GLDirectivesMixin element, String path, TokenInfo info) {
     if (element.hasDirective(glData)) {
-      throw ParseException('$path: $glData only applies to Query and Mutation fields', info: info);
+      throw ParseException('$path: $glData only applies to the fields of the root types', info: info);
     }
   }
 
