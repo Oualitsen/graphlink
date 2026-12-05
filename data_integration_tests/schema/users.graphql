@@ -48,4 +48,5 @@ extend type Mutation @glData {
   saveUser(filter: UserFilter!, patch: UserPatch!): GLUpsertResult!
   deleteUsers(filter: UserFilter!): GLDeleteResult!
   renameUser(filter: UserFilter!, patch: UserPatch!): User
+  popUser(filter: UserFilter!): User
 }
