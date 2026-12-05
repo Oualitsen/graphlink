@@ -612,8 +612,10 @@ entity implementing an interface. Found with it: interfaces of stored types were
 `store.graphql` has interfaces, and TypeScript's `fromStore` also needed `__typename`), and fields named `query`, `prefix`, `update` or `document` were shadowed
 by locals, sending the wrong value.
 
-To do: batches, a clear error rather than a warning for what is left out, async flavors, and a way to
-leave the adapter out when the driver isn't on the classpath.
+`"generateAdapters": false` in `mongodbConfig` leaves `GLMongoAdapter` out, so the output compiles without the driver
+(default: generated).
+
+To do: batches, a clear error rather than a warning for what is left out, and async flavors.
 
 ### Java shape
 
