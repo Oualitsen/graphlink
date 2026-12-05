@@ -43,13 +43,6 @@ const _documentKinds = {
   GLOperationKind.deleteOne,
 };
 
-const _generatedKinds = {
-  GLOperationKind.findMany,
-  GLOperationKind.findOne,
-  GLOperationKind.count,
-  GLOperationKind.exists,
-};
-
 const _resultKinds = {GLOperationKind.updateMany, GLOperationKind.upsert, GLOperationKind.deleteMany};
 
 const _projectedDirectives = {glId, glField, glResolved};
@@ -76,17 +69,29 @@ extension GLGrammarDataProjectionExtension on GLParser {
     source.getDirectives().where((d) => _projectedDirectives.contains(d.token)).forEach(projected.addDirectiveIfAbsent);
   }
 
-  /// The operations a client method is generated for: the reads with one root field. The others are not generated yet.
+  /// The operations a client method is generated for: those with one root field. Batches are not generated yet.
   List<GLDataProjection> get generatedDataOperations => [
         for (final batch in dataProjections.values)
-          if (batch.length == 1 && _generatedKinds.contains(batch.single.operation.kind)) batch.single
+          if (batch.length == 1) batch.single
       ];
 
   List<String> get skippedDataOperations => [
         for (final entry in dataProjections.entries)
-          if (entry.value.length > 1 || !_generatedKinds.contains(entry.value.single.operation.kind))
-            entry.key.tokenInfo.token
+          if (entry.value.length > 1) entry.key.tokenInfo.token
       ];
+
+  /// The arguments of the data field that [projection] passes, in the order the operation declares its variables.
+  List<GLArgumentDefinition> parametersOf(GLDataProjection projection) => [
+        for (final declared in projection.query.arguments)
+          for (final passed in projection.variables.entries)
+            if (passed.value == declared.token) passed.key
+      ];
+
+  /// The generated results of the writes to many documents that [generatedDataOperations] return.
+  Set<GLTypeDefinition> get writeResultTypes => {
+        for (final projection in generatedDataOperations)
+          if (_resultKinds.contains(projection.operation.kind)) types[projection.operation.field.type.token]!
+      };
 
   /// The command of [projection], with its slots, in the words of the store.
   Map<String, Object> commandOf(GLDataProjection projection) => store.dialect.command(projection);

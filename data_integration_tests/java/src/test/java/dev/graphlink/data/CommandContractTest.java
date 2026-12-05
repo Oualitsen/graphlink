@@ -63,6 +63,10 @@ class CommandContractTest {
             assertNotNull(actual.get("upsertedId"));
             actual.put("upsertedId", ANY);
         }
+        if (ANY.equals(expected.get("insertedId"))) {
+            assertNotNull(actual.get("insertedId"));
+            actual.put("insertedId", ANY);
+        }
         assertEquals(comparable(expected), comparable(actual));
         if (testCase.containsKey("after")) {
             List<Document> stored = database.getCollection("users").find()

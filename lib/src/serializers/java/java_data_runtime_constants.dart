@@ -71,6 +71,11 @@ public final class GLDbBinder {
     }
 
     @SuppressWarnings("unchecked")
+    public static Map<String, Object> document(Map<String, Object> result) {
+        return (Map<String, Object>) result.get("document");
+    }
+
+    @SuppressWarnings("unchecked")
     public static List<Map<String, Object>> documents(Map<String, Object> result) {
         return (List<Map<String, Object>>) result.get("documents");
     }
@@ -130,11 +135,18 @@ public final class GLQuery {
     }
 
     public void and(List<Map<String, Object>> filters) {
-        and.addAll(filters);
+        for (Map<String, Object> filter : filters) {
+            if (!filter.isEmpty()) {
+                and.add(filter);
+            }
+        }
     }
 
-    /** No alternative matches nothing. */
+    /** No alternative matches nothing; an alternative without conditions matches everything, so nothing is added. */
     public void or(List<Map<String, Object>> filters) {
+        if (filters.stream().anyMatch(Map::isEmpty)) {
+            return;
+        }
         Map<String, Object> any = new LinkedHashMap<>();
         if (filters.isEmpty()) {
             any.put("_id", Collections.singletonMap("$in", Collections.emptyList()));
@@ -177,12 +189,35 @@ public final class GLQuery {
     }
 }
 ''',
-  'GraphLinkDataClient': r'''
-public class GraphLinkDataClient {
-    public final GraphLinkDataQueries queries;
+  'GLUpdate': r'''
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
-    public GraphLinkDataClient(GLDbAdapter adapter) {
-        this.queries = new GraphLinkDataQueries(adapter);
+/** Collects the changes of a patch. One patch changes a field once. */
+public final class GLUpdate {
+    private final Map<String, Map<String, Object>> operators = new LinkedHashMap<>();
+    private final Set<String> paths = new HashSet<>();
+
+    public void add(String operator, String path, Object value) {
+        if (!paths.add(path)) {
+            throw new IllegalArgumentException("The patch changes '" + path + "' twice");
+        }
+        operators.computeIfAbsent(operator, key -> new LinkedHashMap<>()).put(path, value);
+    }
+
+    public void addEach(String operator, String path, List<Object> values) {
+        add(operator, path, Collections.singletonMap("$each", values));
+    }
+
+    public Map<String, Object> toMap() {
+        if (operators.isEmpty()) {
+            throw new IllegalArgumentException("The patch changes nothing");
+        }
+        return new LinkedHashMap<String, Object>(operators);
     }
 }
 ''',
@@ -192,7 +227,16 @@ const javaMongoAdapter = r'''
 import com.mongodb.client.FindIterable;
 import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoDatabase;
+import com.mongodb.client.model.FindOneAndDeleteOptions;
+import com.mongodb.client.model.FindOneAndUpdateOptions;
+import com.mongodb.client.model.ReturnDocument;
+import com.mongodb.client.model.UpdateOptions;
+import com.mongodb.client.result.UpdateResult;
+import org.bson.BsonDocument;
+import org.bson.BsonValue;
 import org.bson.Document;
+import org.bson.codecs.DecoderContext;
+import org.bson.codecs.DocumentCodec;
 import org.bson.types.Decimal128;
 import org.bson.types.ObjectId;
 
@@ -220,23 +264,36 @@ public class GLMongoAdapter implements GLDbAdapter {
         if (command.containsKey("count")) {
             return result("n", collection(command, "count").countDocuments(filter(command)));
         }
+        if (command.containsKey("insertOne")) {
+            Document document = document((Map<?, ?>) command.get("document"));
+            collection(command, "insertOne").insertOne(document);
+            return result("insertedId", fromBson(document.get("_id")));
+        }
+        if (command.containsKey("insertMany")) {
+            return insertMany(command);
+        }
+        if (command.containsKey("updateMany")) {
+            return updateMany(command);
+        }
+        if (command.containsKey("deleteMany")) {
+            return result("deleted", collection(command, "deleteMany").deleteMany(filter(command)).getDeletedCount());
+        }
+        if (command.containsKey("findOneAndUpdate")) {
+            FindOneAndUpdateOptions options = new FindOneAndUpdateOptions().returnDocument(ReturnDocument.AFTER)
+                    .sort(sort(command)).projection(projection(command));
+            return one(collection(command, "findOneAndUpdate").findOneAndUpdate(filter(command), update(command), options));
+        }
+        if (command.containsKey("findOneAndDelete")) {
+            FindOneAndDeleteOptions options = new FindOneAndDeleteOptions()
+                    .sort(sort(command)).projection(projection(command));
+            return one(collection(command, "findOneAndDelete").findOneAndDelete(filter(command), options));
+        }
         throw new IllegalArgumentException("Unknown command: " + command.keySet());
     }
 
     private Map<String, Object> find(Map<String, Object> command) {
         FindIterable<Document> found = collection(command, "find").find(filter(command));
-        List<?> sort = (List<?>) command.get("sort");
-        if (sort != null) {
-            Document ordered = new Document();
-            for (Object entry : sort) {
-                List<?> pair = (List<?>) entry;
-                ordered.append((String) pair.get(0), pair.get(1));
-            }
-            found.sort(ordered);
-        }
-        if (command.containsKey("projection")) {
-            found.projection(document((Map<?, ?>) command.get("projection")));
-        }
+        found.sort(sort(command)).projection(projection(command));
         if (command.containsKey("limit")) {
             found.limit(((Number) command.get("limit")).intValue());
         }
@@ -248,6 +305,62 @@ public class GLMongoAdapter implements GLDbAdapter {
             documents.add(row(document));
         }
         return result("documents", documents);
+    }
+
+    private Map<String, Object> insertMany(Map<String, Object> command) {
+        List<Document> documents = new ArrayList<>();
+        for (Object document : (List<?>) command.get("documents")) {
+            documents.add(document((Map<?, ?>) document));
+        }
+        collection(command, "insertMany").insertMany(documents);
+        List<Object> ids = new ArrayList<>();
+        for (Document document : documents) {
+            ids.add(fromBson(document.get("_id")));
+        }
+        return result("insertedIds", ids);
+    }
+
+    private Map<String, Object> updateMany(Map<String, Object> command) {
+        UpdateOptions options = new UpdateOptions().upsert(Boolean.TRUE.equals(command.get("upsert")));
+        UpdateResult updated = collection(command, "updateMany").updateMany(filter(command), update(command), options);
+        Map<String, Object> result = result("matched", updated.getMatchedCount());
+        result.put("modified", updated.getModifiedCount());
+        if (updated.getUpsertedId() != null) {
+            result.put("upsertedId", fromBson(value(updated.getUpsertedId())));
+        }
+        return result;
+    }
+
+    private static Object value(BsonValue value) {
+        return new DocumentCodec()
+                .decode(new BsonDocument("value", value).asBsonReader(), DecoderContext.builder().build())
+                .get("value");
+    }
+
+    private static Map<String, Object> one(Document found) {
+        return result("document", found == null ? null : row(found));
+    }
+
+    private static Document sort(Map<String, Object> command) {
+        List<?> sort = (List<?>) command.get("sort");
+        if (sort == null) {
+            return null;
+        }
+        Document ordered = new Document();
+        for (Object entry : sort) {
+            List<?> pair = (List<?>) entry;
+            ordered.append((String) pair.get(0), pair.get(1));
+        }
+        return ordered;
+    }
+
+    private static Document projection(Map<String, Object> command) {
+        Map<?, ?> projection = (Map<?, ?>) command.get("projection");
+        return projection == null ? null : document(projection);
+    }
+
+    private static Document update(Map<String, Object> command) {
+        return document((Map<?, ?>) command.get("update"));
     }
 
     private static Map<String, Object> result(String key, Object value) {

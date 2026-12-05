@@ -1,3 +1,7 @@
+import 'package:graphlink/src/parser_extensions/gl_grammar_patch_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
+import 'package:graphlink/src/model/gl_store_dialect.dart';
+import 'package:graphlink/src/model/gl_argument.dart';
 import 'package:graphlink/src/model/gl_enum_definition.dart';
 import 'package:graphlink/src/model/gl_field.dart';
 import 'package:graphlink/src/model/gl_input_definition.dart';
@@ -12,7 +16,7 @@ import 'package:graphlink/src/serializers/java/java_serializer.dart';
 
 const _map = 'Map<String, Object>';
 
-/// The Java of the database client: filters, sort enums, options and the query methods. What each member and command
+/// The Java of the database client: filters, patches, documents, sort enums, options and the client methods. What each member and command
 /// means is decided on the IR; the store dialect names the operators.
 class JavaDataSerializer {
   final JavaSerializer serializer;
@@ -42,15 +46,7 @@ class JavaDataSerializer {
     return [
       ...fields.map(_declaration),
       '',
-      if (required.isNotEmpty)
-        utils.createMethod(
-            returnType: 'public',
-            methodName: input.codeName,
-            arguments: [for (final f in required) '${serializer.serializeType(f.type)} ${f.codeName}'],
-            statements: [
-              for (final f in required)
-                'this.${f.codeName} = java.util.Objects.requireNonNull(${f.codeName}, "${input.token}.${f.name.token}");'
-            ]),
+      if (required.isNotEmpty) _constructor(input, required),
       for (final f in fields) ..._setters(input, f),
       utils.createMethod(returnType: 'public $_map', methodName: 'toStore', statements: [
         'GLQuery query = new GLQuery();',
@@ -64,6 +60,15 @@ class JavaDataSerializer {
       ]),
     ];
   }
+
+  String _constructor(GLInputDefinition input, List<GLField> required) => serializer.codeGenUtils.createMethod(
+          returnType: 'public',
+          methodName: input.codeName,
+          arguments: [for (final f in required) '${serializer.serializeType(f.type)} ${f.codeName}'],
+          statements: [
+            for (final f in required)
+              'this.${f.codeName} = java.util.Objects.requireNonNull(${f.codeName}, "${input.token}.${f.name.token}");'
+          ]);
 
   String _declaration(GLField field) => 'private ${serializer.serializeType(field.type)} ${field.codeName};';
 
@@ -96,14 +101,10 @@ class JavaDataSerializer {
                 grammar.filterMemberOf(f)!.entityField == member.entityField)
             .toList();
         final entityField = member.entityField!;
-        final value = serializer
-            .inStoreForm(() => serializer.forField(entityField, () => serializer.toJsonExpr(field.type, name, context: input)));
+        final value = _stored(input, entityField, field.type, name);
         if (operators.isEmpty) return 'query.field($key, $value, null);';
         final other = operators.single.codeName;
-        final tag = grammar.storeTagOf(entityField);
-        if (tag != null) input.addImport('$_package.client.GLStore');
-        final tagger = tag == null ? 'value -> value' : 'GLStore::${tag.write}';
-        return 'query.field($key, $value, $other == null ? null : $other.toStore($tagger));';
+        return 'query.field($key, $value, $other == null ? null : $other.toStore(${_tagger(input, entityField)}));';
       case GLFilterMemberKind.nested:
         final nested = member.elementMatch
             ? 'query.elementMatch($key, "${dialect.elementMatch}", $name.toStore());'
@@ -173,14 +174,147 @@ class JavaDataSerializer {
         ifBlockStatements: ['operators.put("${grammar.store.dialect.filterOperator(operator)}", $value);']);
   }
 
-  /// The sort field enums carry their stored path, the direction enum the value of the store.
-  String serializeSortEnum(GLEnumDefinition definition) {
+  /// `toStore` of an input an insert takes; empty for the other inputs. A null member is left out of the document.
+  List<String> documentMethods(GLInputDefinition input) {
+    final shape = grammar.documentShapes[input];
+    if (shape == null) return const [];
     final utils = serializer.codeGenUtils;
-    final direction = definition.token == sortDirectionEnumName;
-    final type = direction ? 'Object' : 'String';
-    String literal(GLEnumValue value) => direction
-        ? javaLiteral(grammar.store.dialect.sortDirection(grammar.sortOrderOf(value)!))
-        : javaLiteral(grammar.sortPathOf(value)!);
+    input
+      ..addImport('java.util.Map')
+      ..addImport('java.util.LinkedHashMap');
+    if (shape.members.any((m) => grammar.storeTagOf(m.target) != null)) input.addImport('$_package.client.GLStore');
+    return [
+      utils.createMethod(returnType: 'public $_map', methodName: 'toStore', statements: [
+        '$_map document = new LinkedHashMap<>();',
+        for (final member in shape.members) _documentMember(input, member),
+        'return document;',
+      ]),
+    ];
+  }
+
+  String _documentMember(GLInputDefinition input, GLDocumentMember member) {
+    final name = member.field.codeName;
+    final put = 'document.put("${member.storedName}", ${_stored(input, member.target, member.field.type, name)});';
+    if (!member.field.type.nullable) return put;
+    return serializer.codeGenUtils.ifStatement(condition: '$name != null', ifBlockStatements: [put]);
+  }
+
+  /// [value], of type [type], as [entityField] stores it.
+  String _stored(GLInputDefinition context, GLField entityField, GLType type, String value) => serializer.inStoreForm(
+      () => serializer.forField(entityField, () => serializer.toJsonExpr(type, value, context: context)));
+
+  String _tagger(GLInputDefinition input, GLField entityField) {
+    final tag = grammar.storeTagOf(entityField);
+    if (tag == null) return 'value -> value';
+    input.addImport('$_package.client.GLStore');
+    return 'GLStore::${tag.write}';
+  }
+
+  String serializePatch(GLInputDefinition input) {
+    final update = grammar.generatedUpdateTypes.containsKey(input);
+    input
+      ..addImport('java.util.Map')
+      ..addImport('java.util.List')
+      ..addImport('java.util.Arrays')
+      ..addImport('$_package.client.GLUpdate');
+    if (grammar.popPositions.isNotEmpty && input.fields.any((f) => f.type.firstType.token == popPositionEnumName)) {
+      input.addImport('$_package.enums.${grammar.enums[popPositionEnumName]!.codeName}');
+    }
+    final utils = serializer.codeGenUtils;
+    final fields = input.fields.toList();
+    final required = fields.where((f) => !f.type.nullable).toList();
+    return serializer.serializeWithImport(
+        input,
+        utils.createClass(className: input.codeName, statements: [
+          ...fields.map(_declaration),
+          '',
+          if (required.isNotEmpty) _constructor(input, required),
+          for (final f in fields) ..._setters(input, f),
+          if (update) _writeUpdate(input) else ..._writePatch(input),
+        ]));
+  }
+
+  List<String> _writePatch(GLInputDefinition input) {
+    final utils = serializer.codeGenUtils;
+    return [
+      utils.createMethod(returnType: 'public $_map', methodName: 'toStore', statements: [
+        'GLUpdate update = new GLUpdate();',
+        'writeTo(update, "");',
+        'return update.toMap();',
+      ]),
+      utils.createMethod(
+          returnType: 'public void',
+          methodName: 'writeTo',
+          arguments: ['GLUpdate update', 'String prefix'],
+          statements: [for (final f in input.fields) _patchMember(input, f)]),
+    ];
+  }
+
+  String _patchMember(GLInputDefinition input, GLField field) {
+    final member = grammar.patchMemberOf(field)!;
+    final name = field.codeName;
+    final key = 'prefix + "${member.storedName}"';
+    final String statement;
+    switch (member.kind) {
+      case GLPatchMemberKind.set:
+        statement =
+            'update.add("${grammar.store.dialect.setOperator}", $key, ${_stored(input, member.entityField, field.type, name)});';
+        break;
+      case GLPatchMemberKind.update:
+        statement = '$name.writeTo(update, $key, ${_tagger(input, member.entityField)});';
+        break;
+      case GLPatchMemberKind.nested:
+        statement = '$name.writeTo(update, prefix + "${member.storedName}.");';
+        break;
+    }
+    return serializer.codeGenUtils.ifStatement(condition: '$name != null', ifBlockStatements: [statement]);
+  }
+
+  String _writeUpdate(GLInputDefinition input) => serializer.codeGenUtils.createMethod(
+      returnType: 'public void',
+      methodName: 'writeTo',
+      arguments: ['GLUpdate update', 'String key', 'java.util.function.UnaryOperator<Object> tag'],
+      statements: [for (final f in input.fields) _updateOperator(input, f)]);
+
+  String _updateOperator(GLInputDefinition input, GLField field) {
+    final operator = grammar.patchOperatorOf(field)!;
+    final dialect = grammar.store.dialect;
+    final term = dialect.updateTerm(operator);
+    final name = field.codeName;
+    final type = field.type;
+    String tagged(GLType of, String source) =>
+        'tag.apply(${serializer.inStoreForm(() => serializer.toJsonExpr(of, source, context: input))})';
+    var condition = '$name != null';
+    final String value;
+    switch (operator) {
+      case GLPatchOperator.unset:
+        condition = 'Boolean.TRUE.equals($name)';
+        value = '""';
+        break;
+      case GLPatchOperator.pop:
+        value = '$name.value()';
+        break;
+      default:
+        value = type is GLListType ? 'GLQuery.list($name, element -> ${tagged(type.type, 'element')})' : tagged(type, name);
+    }
+    if (type is GLListType) input.addImport('$_package.client.GLQuery');
+    final method = term.each ? 'addEach' : 'add';
+    return serializer.codeGenUtils
+        .ifStatement(condition: condition, ifBlockStatements: ['update.$method("${term.name}", key, $value);']);
+  }
+
+  /// The sort field enums carry their stored path, the direction enum the value of the store.
+  /// The sort direction and pop position enums carry the value of the store.
+  String serializeStoreEnum(GLEnumDefinition definition) {
+    final utils = serializer.codeGenUtils;
+    final dialect = grammar.store.dialect;
+    final sortField = definition.token != sortDirectionEnumName && definition.token != popPositionEnumName;
+    final type = sortField ? 'String' : 'Object';
+    String literal(GLEnumValue value) {
+      if (sortField) return javaLiteral(grammar.sortPathOf(value)!);
+      final order = grammar.sortOrderOf(value);
+      return javaLiteral(order != null ? dialect.sortDirection(order) : dialect.popValue(grammar.popPositionOf(value)!));
+    }
     return serializer.serializeWithImport(
         definition,
         utils.createEnum(enumName: definition.codeName, enumValues: [
@@ -226,69 +360,93 @@ class JavaDataSerializer {
     ].join('\n');
   }
 
-  String serializeQueries(Iterable<String> packages) {
+  /// The class of the client methods for the operations of one root: queries or mutations.
+  String serializeOperations(String className, List<GLDataProjection> operations, Iterable<String> packages) {
     final utils = serializer.codeGenUtils;
-    final operations = grammar.generatedDataOperations;
     return [
       for (final subPackage in packages) 'import $_package.$subPackage.*;',
       'import java.util.ArrayList;',
       'import java.util.LinkedHashMap;',
       'import java.util.List;',
       'import java.util.Map;',
+      'import java.util.stream.Collectors;',
       '',
-      utils.createClass(className: 'GraphLinkDataQueries', statements: [
+      utils.createClass(className: className, statements: [
         'private final GLDbAdapter adapter;',
         for (final operation in operations)
           'private static final $_map ${_constantName(operation)} = ${javaLiteral(grammar.commandOf(operation))};',
         '',
-        utils.createMethod(
-            methodName: 'GraphLinkDataQueries',
-            arguments: ['GLDbAdapter adapter'],
-            statements: ['this.adapter = adapter;']),
+        utils.createMethod(methodName: className, arguments: ['GLDbAdapter adapter'], statements: ['this.adapter = adapter;']),
         for (final operation in operations) ..._methods(operation),
       ]),
     ].join('\n');
+  }
+
+  /// [classes] maps each field of the client to the class of its operations.
+  String serializeClient(Map<String, String> classes) {
+    final utils = serializer.codeGenUtils;
+    return utils.createClass(className: 'GraphLinkDataClient', statements: [
+      for (final entry in classes.entries) 'public final ${entry.value} ${entry.key};',
+      '',
+      utils.createMethod(
+          returnType: 'public',
+          methodName: 'GraphLinkDataClient',
+          arguments: ['GLDbAdapter adapter'],
+          statements: [for (final entry in classes.entries) 'this.${entry.key} = new ${entry.value}(adapter);']),
+    ]);
   }
 
   String _methodName(GLDataProjection projection) => projection.query.tokenInfo.token;
 
   String _constantName(GLDataProjection projection) => 'GL_${_methodName(projection)}';
 
+  /// The name of the method parameter that fills [argument].
+  String _parameter(GLDataProjection projection, GLArgumentDefinition argument) {
+    if (argument == projection.operation.filter) return 'filter';
+    if (argument == projection.operation.patch) return 'patch';
+    return projection.operation.kind == GLOperationKind.insertMany ? glDocumentsSlot : glDocumentSlot;
+  }
+
+  String _returnType(GLDataProjection projection) {
+    final field = projection.operation.field;
+    switch (projection.operation.kind) {
+      case GLOperationKind.findMany:
+        return 'List<${projection.resultType!.codeName}>';
+      case GLOperationKind.findOne:
+      case GLOperationKind.updateOne:
+      case GLOperationKind.deleteOne:
+        return projection.resultType!.codeName;
+      case GLOperationKind.count:
+        return field.type.token == 'Int' ? 'int' : 'long';
+      case GLOperationKind.exists:
+        return 'boolean';
+      case GLOperationKind.insertOne:
+      case GLOperationKind.insertMany:
+        return serializer.serializeType(field.type);
+      case GLOperationKind.updateMany:
+      case GLOperationKind.upsert:
+      case GLOperationKind.deleteMany:
+        return grammar.types[field.type.token]!.codeName;
+    }
+  }
+
   List<String> _methods(GLDataProjection projection) {
     final utils = serializer.codeGenUtils;
-    final operation = projection.operation;
-    final filter = projection.passes(operation.filter) ? operation.filter : null;
-    final options = grammar.optionsTypeOf(operation);
-    final filterType = filter == null ? null : grammar.inputs[filter.type.token]!.codeName;
-    final kind = operation.kind;
-    final String returnType;
-    switch (kind) {
-      case GLOperationKind.findMany:
-        returnType = 'List<${projection.resultType!.codeName}>';
-        break;
-      case GLOperationKind.findOne:
-        returnType = projection.resultType!.codeName;
-        break;
-      case GLOperationKind.count:
-        returnType = operation.field.type.token == 'Int' ? 'int' : 'long';
-        break;
-      default:
-        returnType = 'boolean';
+    final options = grammar.optionsTypeOf(projection.operation);
+    final returnType = _returnType(projection);
+    final names = <String>[];
+    final arguments = <String>[];
+    for (final argument in grammar.parametersOf(projection)) {
+      final name = _parameter(projection, argument);
+      names.add(name);
+      arguments.add('${serializer.serializeType(argument.type)} $name');
     }
-    final arguments = [if (filterType != null) '$filterType filter'];
-    final passed = [if (filterType != null) 'filter'];
     final body = [
-      if (filter != null && !filter.type.nullable) 'java.util.Objects.requireNonNull(filter, "filter");',
       '$_map variables = new LinkedHashMap<>();',
-      if (filter != null) 'variables.put("filter", filter == null ? null : filter.toStore());',
-      if (options != null) ...[
-        '$_map store = options == null ? null : options.toStore();',
-        'variables.put("options", store);',
-      ],
-      if (kind == GLOperationKind.findOne) ...[
-        'boolean sorted = store != null && store.get("sort") != null;',
-        'variables.put("matchLimit", sorted ? 1 : 2);',
-      ],
+      ..._bindFilter(projection),
+      ..._bindPatch(projection),
+      ..._bindDocument(projection),
+      ..._bindOptions(projection),
       '$_map result = adapter.execute(GLDbBinder.bind(${_constantName(projection)}, variables));',
       ..._decode(projection, returnType),
     ];
@@ -296,9 +454,74 @@ class JavaDataSerializer {
         returnType: 'public $returnType', methodName: _methodName(projection), arguments: args, statements: statements);
     if (options == null) return [method(arguments, body)];
     return [
-      method(arguments, ['return ${_methodName(projection)}(${[...passed, 'null'].join(', ')});']),
+      method(arguments, ['return ${_methodName(projection)}(${[...names, 'null'].join(', ')});']),
       method([...arguments, '${options.name} options'], body),
     ];
+  }
+
+  String _throwIf(String condition, String exception, String message) => serializer.codeGenUtils
+      .ifStatement(condition: condition, ifBlockStatements: ['throw new $exception("$message");']);
+
+  List<String> _bindFilter(GLDataProjection projection) {
+    final operation = projection.operation;
+    final filter = operation.filter;
+    final passed = projection.passes(filter);
+    final name = _methodName(projection);
+    if (!passed && !operation.rejectsEmptyFilter) return const [];
+    return [
+      if (passed && !filter!.type.nullable) 'java.util.Objects.requireNonNull(filter, "filter");',
+      '$_map where = ${passed ? 'filter == null ? null : filter.toStore()' : 'null'};',
+      if (operation.rejectsEmptyFilter)
+        _throwIf('where == null || where.isEmpty()', 'IllegalArgumentException', '$name: the filter is empty'),
+      'variables.put("filter", where);',
+    ];
+  }
+
+  List<String> _bindPatch(GLDataProjection projection) {
+    final operation = projection.operation;
+    if (operation.patch == null) return const [];
+    final setOnInsert = grammar.store.dialect.updateTerm(GLPatchOperator.setOnInsert).name;
+    return [
+      'java.util.Objects.requireNonNull(patch, "patch");',
+      '$_map changes = patch.toStore();',
+      if (operation.rejectsSetOnInsert)
+        _throwIf('changes.containsKey("$setOnInsert")', 'IllegalArgumentException',
+            '${_methodName(projection)}: setOnInsert only applies to an upsert'),
+      'variables.put("patch", changes);',
+    ];
+  }
+
+  List<String> _bindDocument(GLDataProjection projection) {
+    final document = projection.operation.document;
+    if (document == null) return const [];
+    final name = _parameter(projection, document);
+    final required = 'java.util.Objects.requireNonNull($name, "$name");';
+    if (projection.operation.kind == GLOperationKind.insertOne) {
+      return [required, 'variables.put("$glDocumentSlot", $name.toStore());'];
+    }
+    return [
+      required,
+      serializer.codeGenUtils.ifStatement(condition: '$name.isEmpty()', ifBlockStatements: ['return new ArrayList<>();']),
+      'variables.put("$glDocumentsSlot", $name.stream().map(item -> item.toStore()).collect(Collectors.toList()));',
+    ];
+  }
+
+  List<String> _bindOptions(GLDataProjection projection) {
+    if (grammar.optionsTypeOf(projection.operation) == null) return const [];
+    return [
+      '$_map store = options == null ? null : options.toStore();',
+      'variables.put("options", store);',
+      if (projection.operation.kind == GLOperationKind.findOne) ...[
+        'boolean sorted = store != null && store.get("sort") != null;',
+        'variables.put("$glMatchLimitSlot", sorted ? 1 : 2);',
+      ],
+    ];
+  }
+
+  /// A stored id as the `@glId` field of [projection]'s entity reads it.
+  String _readId(GLDataProjection projection, String stored) {
+    final id = grammar.idFieldOf(projection.operation.entity);
+    return serializer.inStoreForm(() => serializer.forField(id, () => serializer.fromJsonExpr(id.type, stored)));
   }
 
   List<String> _decode(GLDataProjection projection, String returnType) {
@@ -318,16 +541,44 @@ class JavaDataSerializer {
       case GLOperationKind.findOne:
         return [
           'List<$_map> documents = GLDbBinder.documents(result);',
-          utils.ifStatement(
-              condition: 'documents.size() > 1',
-              ifBlockStatements: ['throw new IllegalStateException("${_methodName(projection)}: more than one match");']),
+          _throwIf('documents.size() > 1', 'IllegalStateException', '${_methodName(projection)}: more than one match'),
           'return documents.isEmpty() ? null : $returnType.fromStore(documents.get(0));',
+        ];
+      case GLOperationKind.updateOne:
+      case GLOperationKind.deleteOne:
+        return [
+          '$_map document = GLDbBinder.document(result);',
+          'return document == null ? null : $returnType.fromStore(document);',
         ];
       case GLOperationKind.count:
         const value = '((Number) result.get("n")).longValue()';
         return ['return ${returnType == 'int' ? 'Math.toIntExact($value)' : value};'];
-      default:
+      case GLOperationKind.exists:
         return ['return !GLDbBinder.documents(result).isEmpty();'];
+      case GLOperationKind.insertOne:
+        return ['return ${_readId(projection, 'result.get("insertedId")')};'];
+      case GLOperationKind.insertMany:
+        return [
+          '$returnType ids = new ArrayList<>();',
+          utils.forEachLoop(
+              type: 'Object',
+              variable: 'id',
+              iterable: '(List<?>) result.get("insertedIds")',
+              statements: ['ids.add(${_readId(projection, 'id')});']),
+          'return ids;',
+        ];
+      case GLOperationKind.updateMany:
+      case GLOperationKind.deleteMany:
+        return ['return $returnType.fromJson(result);'];
+      case GLOperationKind.upsert:
+        final tag = grammar.storeTagOf(grammar.idFieldOf(projection.operation.entity));
+        const upsertedId = 'result.get("upsertedId")';
+        final read = tag == null ? upsertedId : serializer.readTagged(tag, upsertedId);
+        return [
+          '$_map decoded = new LinkedHashMap<>(result);',
+          'decoded.put("upsertedId", java.util.Objects.toString($read, null));',
+          'return $returnType.fromJson(decoded);',
+        ];
     }
   }
 

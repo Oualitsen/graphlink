@@ -13,6 +13,7 @@ import 'package:graphlink/src/parser_extensions/gl_grammar_data_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_sort_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 
 enum GLOperationKind {
   findMany,
@@ -52,6 +53,9 @@ class GLDataOperation {
   const GLDataOperation(this.field, this.kind, this.entity,
       {this.filter, this.patch, this.document, this.rejectsEmptyFilter = false});
 
+  /// `setOnInsert` only means something when the operation can insert.
+  bool get rejectsSetOnInsert => patch != null && kind != GLOperationKind.upsert;
+
   GLOperationOptions get options {
     switch (kind) {
       case GLOperationKind.findMany:
@@ -64,6 +68,23 @@ class GLDataOperation {
         return GLOperationOptions.none;
     }
   }
+}
+
+/// A member of an input an insert takes, and the stored field it fills.
+class GLDocumentMember {
+  final GLField field;
+  final GLField target;
+  final String storedName;
+
+  const GLDocumentMember(this.field, this.target, this.storedName);
+}
+
+/// How an input of an insert, or one nested in it, is stored: as the entity or embedded type [target].
+class GLDocumentShape {
+  final GLTypeDefinition target;
+  final List<GLDocumentMember> members;
+
+  const GLDocumentShape(this.target, this.members);
 }
 
 /// The generated, never declared, options class of a data field: a sort (pairs of a value of [sortFields] and a
@@ -269,6 +290,7 @@ extension GLGrammarOperationExtension on GLParser {
   void _checkDocument(_Signature s, GLInputDefinition input, GLTypeDefinition target, Set<GLInputDefinition> visited) {
     if (!visited.add(input)) return;
     final set = <GLField>{};
+    final members = <GLDocumentMember>[];
     for (final field in input.fields) {
       final path = '${input.token}.${field.name.token}';
       final name = field.mapFieldTo(target.token) ?? field.name.token;
@@ -276,7 +298,9 @@ extension GLGrammarOperationExtension on GLParser {
       if (isResolved(stored)) s.fail('$path: ${target.token}.$name is resolved, so it cannot be inserted');
       _checkDocumentValue(s, path, field.type, stored.type, '${target.token}.$name', visited);
       if (!field.type.nullable) set.add(stored);
+      members.add(GLDocumentMember(field, stored, storedNameOf(stored)));
     }
+    _addDocumentShape(s, input, GLDocumentShape(target, members));
     for (final field in storedFieldsOf(target)) {
       // Only an `ID` can be generated.
       final generated = field.hasDirective(glId) && field.type.token == 'ID';
@@ -285,6 +309,17 @@ extension GLGrammarOperationExtension on GLParser {
       }
     }
     visited.remove(input);
+  }
+
+  void _addDocumentShape(_Signature s, GLInputDefinition input, GLDocumentShape shape) {
+    String stored(GLDocumentShape of) =>
+        of.members.map((m) => '${m.field.name.token}:${m.storedName}:${storeTagOf(m.target)}').join(',');
+    final existing = documentShapes[input];
+    if (existing != null && stored(existing) != stored(shape)) {
+      s.fail('${input.token} would be stored differently as ${existing.target.token} and as ${shape.target.token}: '
+          'declare one input for each');
+    }
+    documentShapes[input] = shape;
   }
 
   void _checkDocumentValue(

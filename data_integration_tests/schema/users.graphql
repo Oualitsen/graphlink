@@ -25,15 +25,27 @@ input UserFilter @glFilter(entity: "User") {
 
 input AddressFilter @glFilter(entity: "Address") { city: String }
 
+input AddressInput @glMapsTo(type: "Address") { city: String! zip: String }
+
 input UserInput @glMapsTo(type: "User") {
   name: String
+  address: AddressInput
   age: Float
   status: UserStatus!
   tags: [String!]!
   createdAt: DateTime!
 }
 
-input UserPatch @glPatch(entity: "User") { name: String status: UserStatus age: Float }
+input AddressPatch @glPatch(entity: "Address") { city: String zip: String }
+
+input UserPatch @glPatch(entity: "User") {
+  name: String
+  status: UserStatus
+  age: Float
+  tags: [String!]
+  address: AddressPatch
+  createdAt: DateTime
+}
 
 extend type Query @glData {
   findUsers(filter: UserFilter): [User!]!
