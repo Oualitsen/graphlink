@@ -3,6 +3,7 @@ import 'package:graphlink/src/model/built_in_dirctive_definitions.dart';
 import 'package:graphlink/src/model/gl_field.dart';
 import 'package:graphlink/src/model/gl_type_definition.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 
 const mongoIdName = '_id';
@@ -15,12 +16,12 @@ extension GLGrammarEntityExtension on GLParser {
 
   bool isEntity(GLTypeDefinition type) => type.hasDirective(glEntity);
 
-  /// The non-entity object types reachable through the fields of the entities.
+  /// The non-entity object types reachable through the stored fields of the entities.
   Set<GLTypeDefinition> get embeddedTypes {
     final embedded = <GLTypeDefinition>{};
     final pending = entityTypes.toList();
     while (pending.isNotEmpty) {
-      for (final field in pending.removeLast().fields) {
+      for (final field in storedFieldsOf(pending.removeLast())) {
         final type = types[field.type.firstType.token];
         if (type != null && !isEntity(type) && embedded.add(type)) pending.add(type);
       }
@@ -45,6 +46,7 @@ extension GLGrammarEntityExtension on GLParser {
         _validateStoredType(type, 'an entity');
       } else {
         _rejectDirective(type, glId, 'fields of an $glEntity');
+        _rejectDirective(type, glResolved, 'fields of an $glEntity');
         if (embedded.contains(type)) {
           _validateStoredType(type, 'an embedded type');
         } else {
@@ -80,6 +82,13 @@ extension GLGrammarEntityExtension on GLParser {
       if (field.arguments.isNotEmpty) {
         throw ParseException('$path: fields of $kind cannot have arguments', info: field.name);
       }
+      if (_storeMembers.contains(field.name.token)) {
+        throw ParseException("$path: '${field.name.token}' is the name of a generated method", info: field.name);
+      }
+      if (isResolved(field)) {
+        validateResolvedField(type, field);
+        continue;
+      }
       final token = field.type.firstType.token;
       if (interfaces.containsKey(token) || unions.containsKey(token)) {
         throw ParseException("$path: '$token' is an interface or union, which cannot be stored", info: field.name);
@@ -88,11 +97,8 @@ extension GLGrammarEntityExtension on GLParser {
       if (target != null && target.isExternal) {
         throw ParseException("$path: '$token' is $glExternal, which cannot be stored", info: field.name);
       }
-      if (_storeMembers.contains(field.name.token)) {
-        throw ParseException("$path: '${field.name.token}' is the name of a generated method", info: field.name);
-      }
       if (target != null && isEntity(target)) {
-        throw ParseException("$path: '${target.token}' is an entity, store its id", info: field.name);
+        throw ParseException("$path: '${target.token}' is an entity, store its id or mark the field $glResolved", info: field.name);
       }
       final storedName = storedNameOf(field);
       if (!_validStoredName.hasMatch(storedName)) {
@@ -106,6 +112,19 @@ extension GLGrammarEntityExtension on GLParser {
         throw ParseException("$path: stored name '$storedName' is already used by ${_pathOf(type, other)}", info: field.name);
       }
       storedNames[storedName] = field;
+    }
+    _rejectOverwrittenNames(type, storedNames);
+  }
+
+  /// A resolved value is put into the stored document under the field's name.
+  void _rejectOverwrittenNames(GLTypeDefinition type, Map<String, GLField> storedNames) {
+    for (final field in type.fields.where(isResolved)) {
+      final other = storedNames[field.name.token];
+      if (other != null) {
+        throw ParseException(
+            "${_pathOf(type, field)}: ${_pathOf(type, other)} is stored as '${field.name.token}', which the resolved value would overwrite",
+            info: field.name);
+      }
     }
   }
 

@@ -9,6 +9,7 @@ import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/model/token_info.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 
 enum GLPatchOperator {
   inc,
@@ -101,6 +102,7 @@ extension GLGrammarPatchExtension on GLParser {
     Never fail(String message) => throw ParseException('$path: $message', info: field.name);
 
     final entityField = target.getFieldByName(field.name.token) ?? fail('no such field on ${target.token}');
+    if (isResolved(entityField)) fail('a resolved field cannot be patched');
     final entityPath = '${target.token}.${field.name.token}';
     if (entityField.hasDirective(glId)) fail('the $glId field cannot be patched');
     final token = entityField.type.firstType.token;

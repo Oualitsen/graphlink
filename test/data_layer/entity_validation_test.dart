@@ -96,7 +96,7 @@ type Address { city(upper: Boolean): String }
       expect(() => parse('''
 type User @glEntity { id: ID! @glId orders: [Order!]! }
 type Order @glEntity { id: ID! @glId }
-'''), rejects("User.orders: 'Order' is an entity, store its id"));
+'''), rejects("User.orders: 'Order' is an entity, store its id or mark the field @glResolved"));
     });
 
     test('are rejected on an embedded type', () {
@@ -104,7 +104,7 @@ type Order @glEntity { id: ID! @glId }
 type User @glEntity { id: ID! @glId last: Summary }
 type Summary { order: Order }
 type Order @glEntity { id: ID! @glId }
-'''), rejects("Summary.order: 'Order' is an entity, store its id"));
+'''), rejects("Summary.order: 'Order' is an entity, store its id or mark the field @glResolved"));
     });
   });
 

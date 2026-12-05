@@ -25,7 +25,7 @@ input UserFilter @glFilter(entity: "User") {
 
 input AddressFilter @glFilter(entity: "Address") { city: String }
 
-input UserInput {
+input UserInput @glMapsTo(type: "User") {
   name: String
   age: Float
   status: UserStatus!

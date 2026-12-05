@@ -1,8 +1,10 @@
 import 'dart:io';
 
 import 'package:graphlink/src/config.dart';
+import 'package:graphlink/src/exceptions/parse_exception.dart';
 import 'package:graphlink/src/generators/python_client_generator.dart';
 import 'package:graphlink/src/io_utils.dart';
+import 'package:graphlink/src/model/built_in_dirctive_definitions.dart';
 import 'package:graphlink/src/model/gl_class_model.dart';
 import 'package:graphlink/src/model/gl_token.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
@@ -26,6 +28,11 @@ import 'package:graphlink/src/utils.dart';
 /// Writes the database classes of a `mongodbConfig`: the entities, their embedded types and enums, with `toStore` /
 /// `fromStore`, and the runtime those need.
 Future<Set<String>> generateDatabaseClasses(GLParser parser, GeneratorConfig config, DateTime started) async {
+  if (parser.resolvers.isNotEmpty) {
+    final field = parser.resolvers.values.first;
+    throw ParseException('${field.entity.token}.${field.field.name.token}: $glResolved fields are not generated yet',
+        info: field.field.name);
+  }
   final language = config.mongodbConfig!.language;
   final output = _DatabaseOutput(config.outputDir, hashComments: language is PythonClientConfig);
   if (language is JavaClientConfig) {
