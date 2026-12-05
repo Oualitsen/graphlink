@@ -18,6 +18,9 @@ class GLDataProjection {
   final GLQueryElement element;
   final GLDataOperation operation;
 
+  /// The collection or table of the entity.
+  final String collection;
+
   /// The entity, or a projected type of it, for the operations that return documents; null for the others.
   final GLTypeDefinition? resultType;
 
@@ -28,7 +31,9 @@ class GLDataProjection {
   final Map<GLArgumentDefinition, String> variables;
 
   const GLDataProjection(this.query, this.element, this.operation,
-      {this.resultType, this.storedPaths, this.variables = const {}});
+      {required this.collection, this.resultType, this.storedPaths, this.variables = const {}});
+
+  bool passes(GLArgumentDefinition? argument) => argument != null && variables.containsKey(argument);
 }
 
 const _documentKinds = {
@@ -64,6 +69,9 @@ extension GLGrammarDataProjectionExtension on GLParser {
     source.getDirectives().where((d) => _projectedDirectives.contains(d.token)).forEach(projected.addDirectiveIfAbsent);
   }
 
+  /// The command of [projection], with its slots, in the words of the store.
+  Map<String, Object> commandOf(GLDataProjection projection) => store.dialect.command(projection);
+
   /// Describes the operations whose root field is a data field.
   void buildDataProjections() {
     if (!storeSerialization) return;
@@ -92,18 +100,24 @@ extension GLGrammarDataProjectionExtension on GLParser {
   GLDataProjection _projectionOf(
       GLQueryDefinition query, GLQueryElement element, GLDataOperation operation, Never Function(String) fail) {
     final variables = _variablesOf(element, operation, fail);
+    for (final needed in [operation.patch, operation.document]) {
+      if (needed != null && !variables.containsKey(needed)) {
+        fail("'${element.token}' needs its argument '${needed.token.replaceFirst(r'$', '')}'");
+      }
+    }
+    final collection = collectionNameOf(operation.entity);
     if (element.block != null) _rejectUnsupportedSelections(element.block!.projections, fail);
     if (_resultKinds.contains(operation.kind)) {
       final returned = operation.field.type.token;
       if (element.projectedType?.token != returned) fail('$returned is returned whole: select all of its fields');
-      return GLDataProjection(query, element, operation, variables: variables);
+      return GLDataProjection(query, element, operation, variables: variables, collection: collection);
     }
-    if (!_documentKinds.contains(operation.kind)) return GLDataProjection(query, element, operation, variables: variables);
+    if (!_documentKinds.contains(operation.kind)) return GLDataProjection(query, element, operation, variables: variables, collection: collection);
     final result = element.projectedType!;
     _addProjectedStoreTypes(result, {});
     final whole = result.token == operation.entity.token;
     return GLDataProjection(query, element, operation,
-        resultType: result, storedPaths: whole ? null : _storedPathsOf(result, ''), variables: variables);
+        resultType: result, storedPaths: whole ? null : _storedPathsOf(result, ''), variables: variables, collection: collection);
   }
 
   Map<GLArgumentDefinition, String> _variablesOf(

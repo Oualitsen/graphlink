@@ -561,7 +561,7 @@ Kept here so it is not forgotten. A streamed list query sends the same command; 
 > **Review later:** decided to move forward; check it against real use, especially the async signatures.
 
 - The generated client holds an adapter and nothing else; the session belongs to the adapter. A transaction builds a
-  client on a session-bound adapter (`new GraphLinkDb(new GLMongoAdapter(database, session))`). Generated code never sees
+  client on a session-bound adapter (`new GraphLinkDataClient(new GLMongoAdapter(database, session))`). Generated code never sees
   a session type: no driver dependency, no extra parameter, no IR impact.
 - Commit, abort, retry, read/write concern and other transaction options are the driver's, configured on the session or
   the reference adapter. Transactions stay in business logic.
@@ -570,10 +570,26 @@ Kept here so it is not forgotten. A streamed list query sends the same command; 
   `async def` (plus sync where the language has a sync driver: Java, Kotlin, Python, Go). The adapter signature follows the
   flavor; the session model does not change.
 
+### Command templates (built 2026-12-05)
+
+`GLStoreDialect` / `GLMongoDialect` give the template of every data operation (`parser.commandOf(projection)`), one per
+root field, declared or auto-generated. Slots: `filter` (left out when the operation doesn't pass one), `patch`,
+`document` / `documents`, `options.sort` / `options.limit` / `options.skip`, and `matchLimit` for a single-result read (1
+with a sort, else 2). A projection that doesn't select `_id` excludes it. The empty-filter guard is not part of the
+command: the generated method checks it. A patch or document argument must be passed.
+
 ### Java shape
 
+The client the developer uses (decided 2026-12-05):
+
 ```java
-public class GraphLinkDbQueries {
+GraphLinkDataClient client = new GraphLinkDataClient(adapter);
+client.queries.findUser(...);
+client.mutations.createUser(...);
+```
+
+```java
+public class GraphLinkDataQueries {
     private static final Map<String, Object> FIND_USERS = GLDoc.of(
         "find", "users",
         "filter", GLDoc.of("$gl", "filter"),
@@ -596,8 +612,8 @@ public class GraphLinkDbQueries {
 ```
 
 ```java
-GraphLinkDb db = new GraphLinkDb(new GLMongoSyncAdapter(mongoClient.getDatabase("app")));
-List<User> users = db.queries.findUsers(new UserFilter().status(UserStatus.ACTIVE), new FindUsersOptions().limit(20));
+GraphLinkDataClient client = new GraphLinkDataClient(new GLMongoSyncAdapter(mongoClient.getDatabase("app")));
+List<User> users = client.queries.findUsers(new UserFilter().status(UserStatus.ACTIVE), new FindUsersOptions().limit(20));
 ```
 
 Java 8 compatible: no records, no `var`, no `List.of`. One way to build filters (`new XFilter()`), no lambda overloads.
