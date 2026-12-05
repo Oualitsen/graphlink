@@ -5,3 +5,6 @@ fixtures/.from_mongo.json*
 swift/Sources/
 
 .kotlin/
+
+# Generated from schema/users.graphql
+java/src/main/java/dev/graphlink/data/users/

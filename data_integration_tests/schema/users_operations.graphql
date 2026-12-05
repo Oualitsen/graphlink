@@ -1,0 +1,1 @@
+query userNames($filter: UserFilter) { findUsers(filter: $filter) { id name } }

@@ -582,6 +582,19 @@ root field, declared or auto-generated. Slots: `filter` (left out when the opera
 with a sort, else 2). A projection that doesn't select `_id` excludes it. The empty-filter guard is not part of the
 command: the generated method checks it. A patch or document argument must be passed.
 
+### First Java slice (built 2026-12-05)
+
+`database_generator.dart` generates, for the reads with one root field (find many, find one, count, exists, declared or
+auto-generated): filter classes, sort enums, `GL<Field>Options`, `GraphLinkDataClient` / `GraphLinkDataQueries`, the
+runtime (`GLDbAdapter`, `GLDbBinder`, `GLDoc`, `GLQuery`) and `adapters/GLMongoAdapter` (needs the sync driver). Writes
+and batches are skipped with a warning. `make -C data_integration_tests java` runs it against a real MongoDB
+(`GeneratedClientTest`). The dialect also names filter, patch and sort operators. `GLQuery` and the adapter are written
+for MongoDB.
+
+To do: the `GL` prefix of generated types (the name normalizer turns `GLSortDirection` into `GlSortDirection` and
+`GLIDFilter` into `GlidFilter`; to fix later), writes (patches, documents), a clear error rather than a warning for what is left out, async flavors, and a way to
+leave the adapter out when the driver isn't on the classpath.
+
 ### Java shape
 
 The client the developer uses (decided 2026-12-05):

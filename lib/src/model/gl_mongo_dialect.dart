@@ -1,7 +1,10 @@
 import 'package:graphlink/src/model/gl_store_dialect.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_data_projection_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_patch_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_sort_extension.dart';
 
 class GLMongoDialect extends GLStoreDialect {
   const GLMongoDialect();
@@ -51,6 +54,47 @@ class GLMongoDialect extends GLStoreDialect {
         return {'findOneAndDelete': collection, ...filter, ...fields, ...sort};
     }
   }
+
+  @override
+  String filterOperator(GLFilterOperator operator) =>
+      operator == GLFilterOperator.regexOptions ? r'$options' : '\$${operator.memberName}';
+
+  /// MongoDB has no top level `$not`; `$nor` of one filter is its negation.
+  @override
+  String logicalOperator(GLFilterMemberKind kind) {
+    switch (kind) {
+      case GLFilterMemberKind.and:
+        return r'$and';
+      case GLFilterMemberKind.or:
+        return r'$or';
+      case GLFilterMemberKind.not:
+        return r'$nor';
+      default:
+        throw ArgumentError('$kind is not a logical operator');
+    }
+  }
+
+  @override
+  String get elementMatch => r'$elemMatch';
+
+  @override
+  String get setOperator => r'$set';
+
+  @override
+  GLUpdateTerm updateTerm(GLPatchOperator operator) {
+    switch (operator) {
+      case GLPatchOperator.pushAll:
+        return const GLUpdateTerm(r'$push', each: true);
+      default:
+        return GLUpdateTerm('\$${operator.memberName}');
+    }
+  }
+
+  @override
+  Object popValue(GLPopPosition position) => position == GLPopPosition.first ? -1 : 1;
+
+  @override
+  Object sortDirection(GLSortOrder order) => order == GLSortOrder.ascending ? 1 : -1;
 
   /// MongoDB returns `_id` unless told not to.
   Map<String, Object> _fields(List<String> paths) =>
