@@ -1,0 +1,5 @@
+query userOrders($filter: UserFilter) { findUsers(filter: $filter) { name orders { total user { name } } } }
+query userStats($filter: UserFilter) { findUsers(filter: $filter) { name stats { visits } } }
+query userMoods($filter: UserFilter) { findUsers(filter: $filter) { mood rank password } }
+query userNames { findUsers { name } }
+query plainOrders($filter: OrderFilter) { findOrders(filter: $filter) { total userId createdAt } }

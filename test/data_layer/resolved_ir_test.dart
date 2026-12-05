@@ -5,6 +5,7 @@ import 'package:graphlink/src/exceptions/parse_exception.dart';
 import 'package:graphlink/src/generators/database_generator.dart';
 import 'package:graphlink/src/grammar_factory.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_data_projection_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_sort_extension.dart';
@@ -176,11 +177,70 @@ void main() {
         rejects("'x' is not a field of User"));
   });
 
-  test('database classes cannot be generated for resolved fields yet', () async {
+  group('what the generated operations call', () {
+    late GLParser operations;
+    setUpAll(() => operations = parse(r'''
+type User @glEntity {
+  id: ID! @glId
+  name: String @glField(name: "user_name")
+  password: String @glResolved
+  orders: [Order!] @glResolved
+  stats: Stats @glResolved(by: ["name"])
+}
+type Order @glEntity { id: ID! @glId total: Int! @glField(name: "amount") userId: ID! user: User @glResolved(by: ["userId"]) }
+enum Mood { GOOD BAD }
+type Stats { mood: Mood visits: Int }
+type Query { a: String }
+input F @glFilter(entity: "User") { id: ID }
+extend type Query @glData { findUsers: [User!]! countUsers(filter: F): Int! }
+query totals { findUsers { orders { total user { name } } } }
+query brief { findUsers { password stats { visits } } }
+'''));
+
+    List<GLResolvedCall> calls(String operation) => operations.resolvedCallsOf(
+        operations.generatedDataOperations.firstWhere((p) => p.query.tokenInfo.token == operation));
+
+    test('one call per selected resolved field', () {
+      expect(calls('brief').map((c) => c.resolver.field.name.token), ['password', 'stats']);
+      expect(calls('countUsers'), isEmpty);
+    });
+
+    test('a method per shape of the field', () {
+      expect(calls('brief').first.method, 'password');
+      expect(calls('brief').last.method, startsWith('stats_'));
+      expect(calls('totals').single.method, startsWith('orders_'));
+    });
+
+    test('the selection under the field, with what is stored', () {
+      final selection = calls('totals').single.selection;
+      expect(selection['total'], 'amount');
+      expect(selection['userId'], 'userId');
+      expect(selection.containsKey('user.name'), isTrue);
+      expect(selection['user.name'], isNull);
+    });
+
+    test('an interface per entity whose resolved fields are returned', () {
+      expect(operations.resolverInterfaces.keys.map((e) => e.token), contains('User'));
+    });
+
+    test('what only resolved fields reach', () {
+      expect(operations.resolvedOnlyTypes.map((t) => t.token), contains('Stats'));
+      expect(operations.resolvedOnlyTypes.map((t) => t.token), isNot(contains('Order')));
+      expect(operations.resolvedOnlyEnums.map((e) => e.token), ['Mood']);
+    });
+  });
+
+  test('only Java generates resolved fields', () async {
     final directory = Directory.systemTemp.createTempSync('resolved');
     addTearDown(() => directory.deleteSync(recursive: true));
-    await expectLater(generateDatabaseClasses(parser, config(directory.path), DateTime.now()),
-        rejects('User.password: @glResolved fields are not generated yet'));
+    final dart = GeneratorConfig.fromJson({
+      'outputDir': directory.path,
+      'mongodbConfig': {
+        'dart': {'packageName': 'example'}
+      },
+    });
+    await expectLater(generateDatabaseClasses(parser, dart, DateTime.now()),
+        rejects('User.password: @glResolved fields are only generated for Java so far'));
     expect(directory.listSync(), isEmpty);
   });
 }

@@ -1,3 +1,6 @@
+import 'package:graphlink/src/serializers/java/java_data_resolver_serializer.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
+import 'package:graphlink/src/model/gl_type_definition.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_patch_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/model/gl_store_dialect.dart';
@@ -363,45 +366,78 @@ class JavaDataSerializer {
     ].join('\n');
   }
 
+  JavaDataResolverSerializer get resolving => JavaDataResolverSerializer(this);
+
+  /// The entities whose resolvers [operations] call.
+  List<GLTypeDefinition> resolvedEntitiesOf(List<GLDataProjection> operations) => {
+        for (final operation in operations)
+          for (final call in grammar.resolvedCallsOf(operation)) call.resolver.entity
+      }.toList();
+
+  List<String> _resolverArguments(List<GLTypeDefinition> entities) =>
+      [for (final entity in entities) '${grammar.resolverInterfaceName(entity)} ${resolving.variableOf(entity)}'];
+
   /// The class of the client methods for the operations of one root: queries or mutations.
   String serializeOperations(String className, List<GLDataProjection> operations, Iterable<String> packages) {
     final utils = serializer.codeGenUtils;
+    final entities = resolvedEntitiesOf(operations);
+    final fields = [
+      'GLDbAdapter adapter',
+      if (entities.isNotEmpty) ...['GraphLinkDataClient client', ..._resolverArguments(entities)],
+    ];
     return [
       for (final subPackage in packages) 'import $_package.$subPackage.*;',
       'import java.util.ArrayList;',
+      'import java.util.Collections;',
       'import java.util.LinkedHashMap;',
       'import java.util.List;',
       'import java.util.Map;',
       'import java.util.stream.Collectors;',
       '',
       utils.createClass(className: className, statements: [
-        'private final GLDbAdapter adapter;',
+        for (final field in fields) 'private final $field;',
         for (final operation in operations)
           'private static final $_map ${_constantName(operation)} = ${javaLiteral(grammar.commandOf(operation))};',
         '',
-        utils.createMethod(methodName: className, arguments: ['GLDbAdapter adapter'], statements: ['this.adapter = adapter;']),
-        for (final operation in operations) ..._methods(operation),
+        utils.createMethod(methodName: className, arguments: fields, statements: [
+          for (final field in fields) 'this.${field.split(' ').last} = ${field.split(' ').last};',
+        ]),
+        for (final operation in operations) ...[..._methods(operation), ...resolving.members(operation)],
       ]),
     ].join('\n');
   }
 
-  /// [classes] maps each field of the client to the class of its operations.
-  String serializeClient(Map<String, String> classes) {
+  /// [classes] maps each field of the client to the class of its operations and what they call.
+  String serializeClient(Map<String, MapEntry<String, List<GLDataProjection>>> classes, Iterable<String> packages) {
     final utils = serializer.codeGenUtils;
-    return utils.createClass(className: 'GraphLinkDataClient', statements: [
-      for (final entry in classes.entries) 'public final ${entry.value} ${entry.key};',
-      '',
-      utils.createMethod(
-          returnType: 'public',
-          methodName: 'GraphLinkDataClient',
-          arguments: ['GLDbAdapter adapter'],
-          statements: [for (final entry in classes.entries) 'this.${entry.key} = new ${entry.value}(adapter);']),
-    ]);
+    final entities = resolvedEntitiesOf([for (final operations in classes.values) ...operations.value]);
+    String construct(MapEntry<String, List<GLDataProjection>> operations) {
+      final used = resolvedEntitiesOf(operations.value);
+      final arguments = ['adapter', if (used.isNotEmpty) ...['this', ...used.map(resolving.variableOf)]];
+      return 'new ${operations.key}(${arguments.join(', ')})';
+    }
+
+    return [
+      if (entities.isNotEmpty) ...[for (final subPackage in packages) 'import $_package.$subPackage.*;', ''],
+      utils.createClass(className: 'GraphLinkDataClient', statements: [
+        for (final entry in classes.entries) 'public final ${entry.value.key} ${entry.key};',
+        '',
+        utils.createMethod(
+            returnType: 'public',
+            methodName: 'GraphLinkDataClient',
+            arguments: ['GLDbAdapter adapter', ..._resolverArguments(entities)],
+            statements: [
+              for (final entity in entities)
+                'java.util.Objects.requireNonNull(${resolving.variableOf(entity)}, "${resolving.variableOf(entity)}");',
+              for (final entry in classes.entries) 'this.${entry.key} = ${construct(entry.value)};',
+            ]),
+      ]),
+    ].join('\n');
   }
 
-  String _methodName(GLDataProjection projection) => projection.query.tokenInfo.token;
+  String methodName(GLDataProjection projection) => projection.query.tokenInfo.token;
 
-  String _constantName(GLDataProjection projection) => 'GL_${_methodName(projection)}';
+  String _constantName(GLDataProjection projection) => 'GL_${methodName(projection)}';
 
   /// The name of the method parameter that fills [argument].
   String _parameter(GLDataProjection projection, GLArgumentDefinition argument) {
@@ -454,10 +490,10 @@ class JavaDataSerializer {
       ..._decode(projection, returnType),
     ];
     String method(List<String> args, List<String> statements) => utils.createMethod(
-        returnType: 'public $returnType', methodName: _methodName(projection), arguments: args, statements: statements);
+        returnType: 'public $returnType', methodName: methodName(projection), arguments: args, statements: statements);
     if (options == null) return [method(arguments, body)];
     return [
-      method(arguments, ['return ${_methodName(projection)}(${[...names, 'null'].join(', ')});']),
+      method(arguments, ['return ${methodName(projection)}(${[...names, 'null'].join(', ')});']),
       method([...arguments, '${options.name} options'], body),
     ];
   }
@@ -469,7 +505,7 @@ class JavaDataSerializer {
     final operation = projection.operation;
     final filter = operation.filter;
     final passed = projection.passes(filter);
-    final name = _methodName(projection);
+    final name = methodName(projection);
     if (!passed && !operation.rejectsEmptyFilter) return const [];
     return [
       if (passed && !filter!.type.nullable) 'java.util.Objects.requireNonNull(filter, "filter");',
@@ -489,7 +525,7 @@ class JavaDataSerializer {
       '$_map changes = patch.toStore();',
       if (operation.rejectsSetOnInsert)
         _throwIf('changes.containsKey("$setOnInsert")', 'IllegalArgumentException',
-            '${_methodName(projection)}: setOnInsert only applies to an upsert'),
+            '${methodName(projection)}: setOnInsert only applies to an upsert'),
       'variables.put("patch", changes);',
     ];
   }
@@ -529,6 +565,9 @@ class JavaDataSerializer {
 
   List<String> _decode(GLDataProjection projection, String returnType) {
     final utils = serializer.codeGenUtils;
+    final resolves = grammar.resolvedCallsOf(projection).isNotEmpty;
+    String resolved(String documents) => resolves ? '${resolving.resolveMethodName(projection)}($documents)' : documents;
+    String one(String document) => resolves ? '${resolved('Collections.singletonList($document)')}.get(0)' : document;
     switch (projection.operation.kind) {
       case GLOperationKind.findMany:
         final type = projection.resultType!.codeName;
@@ -537,21 +576,21 @@ class JavaDataSerializer {
           utils.forEachLoop(
               type: _map,
               variable: 'document',
-              iterable: 'GLDbBinder.documents(result)',
+              iterable: resolved('GLDbBinder.documents(result)'),
               statements: ['found.add($type.fromStore(document));']),
           'return found;',
         ];
       case GLOperationKind.findOne:
         return [
           'List<$_map> documents = GLDbBinder.documents(result);',
-          _throwIf('documents.size() > 1', 'IllegalStateException', '${_methodName(projection)}: more than one match'),
-          'return documents.isEmpty() ? null : $returnType.fromStore(documents.get(0));',
+          _throwIf('documents.size() > 1', 'IllegalStateException', '${methodName(projection)}: more than one match'),
+          'return documents.isEmpty() ? null : $returnType.fromStore(${resolved('documents')}.get(0));',
         ];
       case GLOperationKind.updateOne:
       case GLOperationKind.deleteOne:
         return [
           '$_map document = GLDbBinder.document(result);',
-          'return document == null ? null : $returnType.fromStore(document);',
+          'return document == null ? null : $returnType.fromStore(${one('document')});',
         ];
       case GLOperationKind.count:
         const value = '((Number) result.get("n")).longValue()';
@@ -586,10 +625,11 @@ class JavaDataSerializer {
   }
 
   /// A command template as Java.
-  String javaLiteral(Object value) {
+  String javaLiteral(Object? value) {
+    if (value == null) return 'null';
     if (value is String) return serializer.stringLiteral(value);
     if (value is Map) {
-      return 'GLDoc.of(${[for (final e in value.entries) ...[javaLiteral(e.key as Object), javaLiteral(e.value as Object)]].join(', ')})';
+      return 'GLDoc.of(${[for (final e in value.entries) ...[javaLiteral(e.key), javaLiteral(e.value)]].join(', ')})';
     }
     return '$value';
   }

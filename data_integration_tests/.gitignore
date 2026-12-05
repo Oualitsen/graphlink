@@ -11,3 +11,6 @@ java/src/main/java/dev/graphlink/data/users/
 
 # Generated from schema/complex.graphql
 java/src/main/java/dev/graphlink/data/complex/
+
+# Generated from schema/resolved.graphql
+java/src/main/java/dev/graphlink/data/resolved/
