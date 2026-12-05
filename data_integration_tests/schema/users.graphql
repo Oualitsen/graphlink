@@ -35,13 +35,13 @@ input UserInput @glMapsTo(type: "User") {
 
 input UserPatch @glPatch(entity: "User") { name: String status: UserStatus age: Float }
 
-type Query {
+extend type Query @glData {
   findUsers(filter: UserFilter): [User!]!
   findUser(filter: UserFilter!): User
   countUsers(filter: UserFilter): Long!
 }
 
-type Mutation {
+extend type Mutation @glData {
   createUser(user: UserInput!): ID!
   createUsers(users: [UserInput!]!): [ID!]!
   banUsers(filter: UserFilter!, patch: UserPatch!): GLUpdateResult!

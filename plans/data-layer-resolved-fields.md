@@ -31,6 +31,8 @@ type Order @glEntity {
   customer: Customer @glResolved(by: ["customerId"])
 }
 
+extend type Query @glData { user(filter: UserFilter): User }
+
 query findUser($f: UserFilter) { user(filter: $f) { orders { id total } } }
 ```
 

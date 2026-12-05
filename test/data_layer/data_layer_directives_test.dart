@@ -11,13 +11,13 @@ type User @glEntity(name: "users") {
 }
 input UserFilter @glFilter(entity: "User") { name: String }
 input UserPatch @glPatch(entity: "User") { name: String }
-type Query { findUsers(filter: UserFilter): [User!]! }
-type Mutation { deleteUsers(filter: UserFilter!): Boolean @glAllowEmptyFilter }
+type Query { findUsers(filter: UserFilter): [User!]! @glData }
+type Mutation { deleteUsers(filter: UserFilter!): Boolean @glData @glAllowEmptyFilter }
 ''';
 
 const resultSchema = '''
 type Query { a: String }
-type Mutation { update: GLUpdateResult! upsert: GLUpsertResult! delete: GLDeleteResult! }
+type Mutation @glData { update: GLUpdateResult! upsert: GLUpsertResult! delete: GLDeleteResult! }
 ''';
 
 GeneratorConfig config({bool mongodb = true}) => GeneratorConfig.fromJson({
@@ -47,7 +47,7 @@ void main() {
 
   test('the data layer directives are declared for IDEs', () {
     final sdl = directiveDeclarationsForIde();
-    for (final name in ['@glEntity', '@glId', '@glField', '@glFilter', '@glPatch', '@glAllowEmptyFilter']) {
+    for (final name in ['@glEntity', '@glId', '@glField', '@glFilter', '@glPatch', '@glAllowEmptyFilter', '@glData']) {
       expect(sdl, contains('directive $name'));
     }
   });
