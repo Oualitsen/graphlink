@@ -37,6 +37,7 @@ import 'package:graphlink/src/parser_extensions/gl_grammar_upload_extension.dart
 import 'package:graphlink/src/parser_extensions/gl_grammar_directive_validation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_data_projection_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_patch_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
@@ -255,6 +256,10 @@ class GLParser {
 
   /// Filled by `classifyOperations`.
   final Map<GLField, GLDataOperation> dataOperations = {};
+
+  /// Filled by `buildDataProjections`.
+  final Map<GLQueryDefinition, GLDataProjection> dataProjections = {};
+  final Set<GLTypeDefinition> projectedStoreTypes = {};
 
   /// Filled by `generateResolvers`.
   final Map<GLField, GLResolver> resolvers = {};
@@ -533,6 +538,7 @@ class GLParser {
       addClientTypesToProjectedTypes();
       updateFragmentAllTypesDependencies();
       markUsedFragments();
+      buildDataProjections();
       if (defaultCacheTTL != null) {
         applyDefaultCacheToQueries(defaultCacheTTL!);
       }
