@@ -256,13 +256,18 @@ class GeneratorConfig {
 class MongodbConfig {
   final ClientLanguageConfig language;
 
-  const MongodbConfig(this.language);
+  /// Whether to write the reference adapter, which needs the official driver of the language. Java only for now.
+  final bool generateAdapters;
+
+  const MongodbConfig(this.language, {this.generateAdapters = true});
 
   factory MongodbConfig.fromJson(Map<String, dynamic> json) {
-    if (json.length != 1) {
+    final language = {...json}..remove('generateAdapters');
+    if (language.length != 1) {
       throw ArgumentError('mongodbConfig must specify exactly one of: dart, java, typescript, kotlin, swift, python, go');
     }
-    return MongodbConfig(ClientLanguageConfig.fromJson(json));
+    return MongodbConfig(ClientLanguageConfig.fromJson(language),
+        generateAdapters: (json['generateAdapters'] as bool?) ?? true);
   }
 }
 

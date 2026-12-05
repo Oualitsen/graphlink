@@ -108,10 +108,11 @@ void _java(GLParser parser, GeneratorConfig config, JavaClientConfig java, _Data
   output.addModels(parser, serializer, enums: 'enums', types: 'types', interfaces: 'interfaces', packageName: java.packageName);
   output.add('client', 'GLStore.java', 'import java.util.HashMap;\nimport java.util.Map;\n$javaStoreRuntime',
       packageName: java.packageName);
-  _javaClient(parser, serializer, java.packageName, output);
+  _javaClient(parser, serializer, java.packageName, output, adapters: config.mongodbConfig!.generateAdapters);
 }
 
-void _javaClient(GLParser parser, JavaSerializer serializer, String packageName, _DatabaseOutput output) {
+void _javaClient(GLParser parser, JavaSerializer serializer, String packageName, _DatabaseOutput output,
+    {required bool adapters}) {
   final skipped = parser.skippedDataOperations;
   if (skipped.isNotEmpty) {
     stderr.writeln('⚠ ${skipped.length} database operation(s) not generated yet: ${skipped.join(', ')}');
@@ -155,7 +156,7 @@ void _javaClient(GLParser parser, JavaSerializer serializer, String packageName,
   for (final entry in javaDataRuntime.entries) {
     add('client', entry.key, entry.value);
   }
-  add('adapters', 'GLMongoAdapter', 'import $packageName.client.GLDbAdapter;\n$javaMongoAdapter');
+  if (adapters) add('adapters', 'GLMongoAdapter', 'import $packageName.client.GLDbAdapter;\n$javaMongoAdapter');
 }
 
 void _kotlin(GLParser parser, GeneratorConfig config, KotlinClientConfig kotlin, _DatabaseOutput output) {

@@ -60,6 +60,13 @@ void main() {
     expect(config(mongodb: false).mongodbConfig, isNull);
   });
 
+  test('the reference adapter is generated unless turned off', () {
+    final java = {'packageName': 'com.example.db'};
+    expect(MongodbConfig.fromJson({'java': java}).generateAdapters, isTrue);
+    expect(MongodbConfig.fromJson({'java': java, 'generateAdapters': false}).generateAdapters, isFalse);
+    expect(() => MongodbConfig.fromJson({'generateAdapters': false}), throwsArgumentError);
+  });
+
   test('mongodbConfig needs a supported language', () {
     expect(() => MongodbConfig.fromJson({}), throwsArgumentError);
   });
