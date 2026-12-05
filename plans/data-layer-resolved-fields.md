@@ -1,6 +1,7 @@
 # Data layer: resolved fields
 
-Status: design settled 2026-12-04, not built. Open points at the end. Replaces the lazy-getter draft
+Status: design settled 2026-12-04. IR built 2026-12-05 (directive, rules, one resolver per field); no code is
+generated yet, and database output fails on a schema that uses `@glResolved`. Open points at the end. Replaces the lazy-getter draft
 (`data-layer-lazy.md`, see "Considered and set aside").
 
 ## Goal
@@ -157,6 +158,10 @@ return [
 | `by` names a stored field of the same entity | ok |
 | `by` names a resolved field, an unknown field, or is empty | error |
 | no `by` and no `@glId` field | error |
+| `by` names a field twice, a list or an embedded object | error |
+| `@glResolved` on the `@glId` field, with `@glField`, or outside an entity | error |
+| a resolved interface or union | error for now |
+| another field stored under the resolved field's name | error (the resolved value would overwrite it) |
 | several `by` fields | a generated key class (`UserOrdersKey { tenantId, userId }`) instead of a scalar |
 | same key on several parents | sent once; the value is shared |
 | null key | resolver not asked; null, or empty for a list; error if the field is non-null |
@@ -167,9 +172,12 @@ return [
 
 ## Open points
 
+- `fromStore(user.toStore())` does not hold for an entity with a non-null resolved field: `toStore` leaves it out and
+  `fromStore` expects it. Only the generated client, which adds resolved values first, decodes such entities.
+- Whether the generated names (`UserResolvers`, `UserOrdersKey`) take the `GL` prefix.
 - Directive-inferred resolvers (which directive, which cases): later.
-- Build order: projected types (with their `fromStore`) come before queries in `data-layer-mongo.md`; resolved fields
-  after.
+- Build order: projected types (with their `fromStore`) come before queries in `data-layer-mongo.md`; the resolver
+  interfaces, `GLSelection` and the generated code come after them.
 - Languages other than Dart: the contract is the same, in each flavor's async or blocking form.
 
 ## Considered and set aside

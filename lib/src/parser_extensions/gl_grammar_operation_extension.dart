@@ -1,0 +1,304 @@
+import 'package:graphlink/src/exceptions/parse_exception.dart';
+import 'package:graphlink/src/model/built_in_dirctive_definitions.dart';
+import 'package:graphlink/src/model/gl_argument.dart';
+import 'package:graphlink/src/model/gl_field.dart';
+import 'package:graphlink/src/model/gl_input_definition.dart';
+import 'package:graphlink/src/model/gl_input_mapping.dart';
+import 'package:graphlink/src/model/gl_queries.dart';
+import 'package:graphlink/src/model/gl_type.dart';
+import 'package:graphlink/src/model/gl_type_definition.dart';
+import 'package:graphlink/src/model/new_parser/gl_parser.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
+
+enum GLOperationKind {
+  findMany,
+  findOne,
+  count,
+  exists,
+  insertOne,
+  insertMany,
+  updateMany,
+  upsert,
+  deleteMany,
+
+  /// Updates one document and returns it.
+  updateOne,
+
+  /// Deletes one document and returns it.
+  deleteOne
+}
+
+/// What the generated options of an operation offer.
+enum GLOperationOptions { none, sort, paging }
+
+/// A `Query` or `Mutation` field that reads or writes an entity.
+class GLDataOperation {
+  final GLField field;
+  final GLOperationKind kind;
+  final GLTypeDefinition entity;
+  final GLArgumentDefinition? filter;
+  final GLArgumentDefinition? patch;
+
+  /// The input of an insert: one document, or a list of them.
+  final GLArgumentDefinition? document;
+
+  /// The operation throws at runtime when its filter ends up empty.
+  final bool rejectsEmptyFilter;
+
+  const GLDataOperation(this.field, this.kind, this.entity,
+      {this.filter, this.patch, this.document, this.rejectsEmptyFilter = false});
+
+  GLOperationOptions get options {
+    switch (kind) {
+      case GLOperationKind.findMany:
+        return GLOperationOptions.paging;
+      case GLOperationKind.findOne:
+      case GLOperationKind.updateOne:
+      case GLOperationKind.deleteOne:
+        return GLOperationOptions.sort;
+      default:
+        return GLOperationOptions.none;
+    }
+  }
+}
+
+const _updateResult = 'GLUpdateResult';
+const _upsertResult = 'GLUpsertResult';
+const _deleteResult = 'GLDeleteResult';
+const _resultTypes = {_updateResult, _upsertResult, _deleteResult};
+
+const _guardedKinds = {
+  GLOperationKind.updateMany,
+  GLOperationKind.upsert,
+  GLOperationKind.deleteMany,
+  GLOperationKind.updateOne,
+  GLOperationKind.deleteOne,
+};
+
+enum _Role { filter, patch, document }
+
+class _Argument {
+  final GLArgumentDefinition definition;
+  final _Role role;
+  final GLTypeDefinition entity;
+
+  const _Argument(this.definition, this.role, this.entity);
+}
+
+class _Signature {
+  final GLField field;
+  final String path;
+  final Map<_Role, _Argument> arguments;
+
+  const _Signature(this.field, this.path, this.arguments);
+
+  _Argument? get filter => arguments[_Role.filter];
+  _Argument? get patch => arguments[_Role.patch];
+  _Argument? get document => arguments[_Role.document];
+
+  Never fail(String message) => throw ParseException('$path: $message', info: field.name);
+}
+
+extension GLGrammarOperationExtension on GLParser {
+  GLDataOperation? dataOperationOf(GLField field) => dataOperations[field];
+
+  /// Works out what each `Query` and `Mutation` field that touches an entity does, for database output. The other fields
+  /// belong to the API.
+  void classifyOperations() {
+    if (!storeSerialization) return;
+    for (final type in [GLQueryType.query, GLQueryType.mutation]) {
+      final root = types[schema.getByQueryType(type)];
+      if (root == null) continue;
+      for (final field in root.fields.where(_isDataField)) {
+        final signature = _signatureOf(root.token, field);
+        final operation = type == GLQueryType.query ? _query(signature) : _mutation(signature);
+        _checkEmptyFilterDirective(signature, operation);
+        dataOperations[field] = operation;
+      }
+    }
+  }
+
+  bool _isDataField(GLField field) {
+    final returned = field.type.firstType.token;
+    if (_isEntityName(returned) || _resultTypes.contains(returned)) return true;
+    return field.arguments.any((a) {
+      final input = inputs[a.type.firstType.token];
+      if (input == null) return false;
+      return input.hasDirective(glFilter) || input.hasDirective(glPatch) || _entityTargetsOf(input).isNotEmpty;
+    });
+  }
+
+  bool _isEntityName(String name) {
+    final type = types[name];
+    return type != null && isEntity(type);
+  }
+
+  List<String> _entityTargetsOf(GLInputDefinition input) =>
+      [for (final m in input.mapsTo) if (_isEntityName(m.targetName)) m.targetName];
+
+  _Signature _signatureOf(String root, GLField field) {
+    final path = '$root.${field.name.token}';
+    final arguments = <_Role, _Argument>{};
+    for (final definition in field.arguments) {
+      final argument = _argumentOf(path, field, definition);
+      if (arguments.containsKey(argument.role)) {
+        throw ParseException('$path: only one ${argument.role.name} argument is allowed', info: definition.tokenInfo);
+      }
+      arguments[argument.role] = argument;
+    }
+    return _Signature(field, path, arguments);
+  }
+
+  _Argument _argumentOf(String path, GLField field, GLArgumentDefinition definition) {
+    Never fail(String message) =>
+        throw ParseException('$path(${definition.token.replaceFirst(r'$', '')}): $message', info: definition.tokenInfo);
+
+    final input = inputs[definition.type.firstType.token];
+    final directive = input?.getDirectiveByName(glFilter) ?? input?.getDirectiveByName(glPatch);
+    if (input != null && directive != null) {
+      final role = directive.token == glFilter ? _Role.filter : _Role.patch;
+      if (definition.type.isList) fail('a ${role.name} cannot be a list');
+      final name = directive.getArgValueAsString(role == _Role.filter ? glFilterEntityArg : glPatchEntityArg)!;
+      if (!_isEntityName(name)) fail("'${input.token}' targets '$name', which is not an entity");
+      return _Argument(definition, role, types[name]!);
+    }
+    final targets = input == null ? const <String>[] : _entityTargetsOf(input);
+    if (targets.isEmpty) {
+      fail('a data operation takes only $glFilter, $glPatch and $glMapsTo inputs, not ${definition.type.firstType.token}');
+    }
+    if (targets.length > 1) fail("'${input!.token}' maps to several entities: ${targets.join(', ')}");
+    final type = definition.type;
+    if (type is GLListType && type.type is GLListType) fail('documents cannot be nested lists');
+    return _Argument(definition, _Role.document, types[targets.single]!);
+  }
+
+  GLDataOperation _query(_Signature s) {
+    if (s.patch != null || s.document != null) s.fail('a query takes a $glFilter input or nothing');
+    final type = s.field.type;
+    final returned = type.firstType.token;
+    if (_resultTypes.contains(returned)) s.fail('$returned is the result of a mutation');
+    final filter = s.filter;
+    if (_isEntityName(returned)) {
+      final entity = types[returned]!;
+      _requireSameEntity(s, filter, entity);
+      if (type is GLListType) {
+        if (type.type is GLListType) s.fail('a query cannot return nested lists');
+        return GLDataOperation(s.field, GLOperationKind.findMany, entity, filter: filter?.definition);
+      }
+      if (!type.nullable) s.fail('$returned must be nullable: null means nothing matched');
+      return GLDataOperation(s.field, GLOperationKind.findOne, entity, filter: filter?.definition);
+    }
+    final kind = const {'Int': GLOperationKind.count, 'Long': GLOperationKind.count, 'Boolean': GLOperationKind.exists}[
+        returned];
+    if (kind == null || type.isList || filter == null) {
+      s.fail('a query with a filter returns [${filter!.entity.token}!]!, ${filter.entity.token}, Int, Long or Boolean');
+    }
+    return GLDataOperation(s.field, kind, filter.entity, filter: filter.definition);
+  }
+
+  GLDataOperation _mutation(_Signature s) {
+    if (s.document != null) return _insert(s);
+    final filter = s.filter;
+    final patch = s.patch;
+    if (filter == null) {
+      s.fail(patch == null ? 'a data mutation needs an input' : 'a $glPatch input needs a $glFilter input');
+    }
+    final entity = filter.entity;
+    _requireSameEntity(s, patch, entity);
+    final returned = s.field.type.firstType.token;
+    if (s.field.type.isList) s.fail('a mutation with a filter cannot return a list');
+    final GLOperationKind kind;
+    if (returned == entity.token) {
+      if (!s.field.type.nullable) s.fail('$returned must be nullable: null means nothing matched');
+      kind = patch == null ? GLOperationKind.deleteOne : GLOperationKind.updateOne;
+    } else if (patch == null) {
+      if (returned != _deleteResult) {
+        s.fail('a mutation with only a filter deletes: return $_deleteResult (every match) or ${entity.token} (one). '
+            'To insert, take an input with $glMapsTo(type: "${entity.token}")');
+      }
+      kind = GLOperationKind.deleteMany;
+    } else if (returned == _updateResult) {
+      kind = GLOperationKind.updateMany;
+    } else if (returned == _upsertResult) {
+      kind = GLOperationKind.upsert;
+    } else {
+      s.fail('an update returns $_updateResult, $_upsertResult or ${entity.token}');
+    }
+    return GLDataOperation(s.field, kind, entity,
+        filter: filter.definition,
+        patch: patch?.definition,
+        rejectsEmptyFilter: !s.field.hasDirective(glAllowEmptyFilter));
+  }
+
+  void _requireSameEntity(_Signature s, _Argument? argument, GLTypeDefinition entity) {
+    if (argument != null && argument.entity != entity) {
+      s.fail('the ${argument.role.name} is for ${argument.entity.token}, not ${entity.token}');
+    }
+  }
+
+  GLDataOperation _insert(_Signature s) {
+    final document = s.document!;
+    if (s.arguments.length > 1) s.fail('an insert takes only its document input');
+    final entity = document.entity;
+    final many = document.definition.type.isList;
+    final id = entity.fields.firstWhere((f) => f.hasDirective(glId)).type.token;
+    final returned = s.field.type;
+    if (returned.isList != many || returned.firstType.token != id) {
+      s.fail('an insert returns the id: ${many ? '[$id!]!' : '$id!'}');
+    }
+    _checkDocument(s, inputs[document.definition.type.firstType.token]!, entity, {});
+    return GLDataOperation(s.field, many ? GLOperationKind.insertMany : GLOperationKind.insertOne, entity,
+        document: document.definition);
+  }
+
+  /// Every input field must have a place in [target], and every non-null field of [target] a value.
+  void _checkDocument(_Signature s, GLInputDefinition input, GLTypeDefinition target, Set<GLInputDefinition> visited) {
+    if (!visited.add(input)) return;
+    final set = <GLField>{};
+    for (final field in input.fields) {
+      final path = '${input.token}.${field.name.token}';
+      final name = field.mapFieldTo(target.token) ?? field.name.token;
+      final stored = target.getFieldByName(name) ?? s.fail('$path: ${target.token} has no field $name');
+      if (isResolved(stored)) s.fail('$path: ${target.token}.$name is resolved, so it cannot be inserted');
+      _checkDocumentValue(s, path, field.type, stored.type, '${target.token}.$name', visited);
+      if (!field.type.nullable) set.add(stored);
+    }
+    for (final field in storedFieldsOf(target)) {
+      // Only an `ID` can be generated.
+      final generated = field.hasDirective(glId) && field.type.token == 'ID';
+      if (!field.type.nullable && !generated && !set.contains(field)) {
+        s.fail('${input.token} must set ${target.token}.${field.name.token} with a non-null field');
+      }
+    }
+    visited.remove(input);
+  }
+
+  void _checkDocumentValue(
+      _Signature s, String path, GLType given, GLType stored, String storedPath, Set<GLInputDefinition> visited) {
+    if (given is GLListType && stored is GLListType) {
+      if (given.type.nullable && !stored.type.nullable) s.fail('$path: the elements of $storedPath are non-null');
+      _checkDocumentValue(s, path, given.type, stored.type, storedPath, visited);
+      return;
+    }
+    if (given is GLListType || stored is GLListType) {
+      s.fail('$path: $storedPath is ${stored is GLListType ? 'a list' : 'not a list'}');
+    }
+    final embedded = types[stored.token];
+    if (embedded == null) {
+      if (given.token != stored.token) s.fail('$path: $storedPath is a ${stored.token}');
+      return;
+    }
+    final nested = inputs[given.token];
+    if (nested == null || !nested.mapsToTarget(embedded.token)) {
+      s.fail('$path: needs an input with $glMapsTo(type: "${embedded.token}")');
+    }
+    _checkDocument(s, nested, embedded, visited);
+  }
+
+  void _checkEmptyFilterDirective(_Signature s, GLDataOperation operation) {
+    if (s.field.hasDirective(glAllowEmptyFilter) && !_guardedKinds.contains(operation.kind)) {
+      s.fail('$glAllowEmptyFilter only applies to updates and deletes');
+    }
+  }
+}

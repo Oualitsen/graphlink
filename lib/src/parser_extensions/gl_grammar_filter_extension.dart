@@ -7,6 +7,7 @@ import 'package:graphlink/src/model/gl_type_definition.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/model/token_info.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 
 enum GLFilterOperator {
   eq('eq'),
@@ -116,6 +117,7 @@ extension GLGrammarFilterExtension on GLParser {
     Never fail(String message) => throw ParseException('$path: $message', info: field.name);
 
     final entityField = target.getFieldByName(field.name.token) ?? fail('no such field on ${target.token}');
+    if (isResolved(entityField)) fail('a resolved field cannot be filtered');
     var type = entityField.type;
     if (type is GLListType) {
       type = type.type;

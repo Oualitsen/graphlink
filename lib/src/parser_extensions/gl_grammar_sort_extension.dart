@@ -7,6 +7,7 @@ import 'package:graphlink/src/model/gl_type_definition.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/model/token_info.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 
 enum GLSortOrder { ascending, descending }
 
@@ -58,7 +59,7 @@ extension GLGrammarSortExtension on GLParser {
 
   Iterable<_SortKey> _sortKeys(
       GLTypeDefinition type, List<String> fieldPath, List<String> storedPath, Set<GLTypeDefinition> visited) sync* {
-    for (final field in type.fields) {
+    for (final field in storedFieldsOf(type)) {
       if (field.type.isList) continue;
       final names = [...fieldPath, field.name.token];
       final stored = [...storedPath, storedNameOf(field)];

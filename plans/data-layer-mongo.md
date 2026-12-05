@@ -190,6 +190,18 @@ new UserFilter()
 
 ## Operations
 
+IR built (`gl_grammar_operation_extension.dart`): the kind, entity, arguments, options and empty-filter guard of every
+data field, for database output only. Rules settled while building:
+
+- A data operation takes only `@glFilter`, `@glPatch` and entity-mapped inputs, at most one of each; scalar arguments are
+  an error. Filters and patches of a data operation target an entity, not an embedded type.
+- A field with no input and no entity or `GL*Result` return (`userCount: Int!`) is an API field: nothing names its entity.
+- A single entity return is nullable, in queries too.
+- An insert returns the `@glId` type (a list of it for a list). Its input fields must exist on the entity with the same
+  type, resolved fields excluded; every non-null field needs a non-null input field, embedded inputs included. Only an
+  `ID` `@glId` may be left out.
+- `@glAllowEmptyFilter` on anything but an update or delete is an error.
+
 ### Queries
 
 Every field of `type Query` touching an entity is a read. The return type decides the kind:
@@ -578,7 +590,8 @@ Java 8 compatible: no records, no `var`, no `List.of`. One way to build filters 
 
 ## Validation (one IR test each)
 
-- `@glEntity` only on `type`; exactly one non-null `@glId`; no fields with arguments; no entity-typed fields.
+- `@glEntity` only on `type`; exactly one non-null `@glId`; no fields with arguments; no entity-typed fields unless
+  `@glResolved` (see `data-layer-resolved-fields.md`).
 - `@glFilter` / `@glPatch` name an existing entity or embedded type; every field exists there with the same type.
 - A generated member collides with a declared field.
 - Query: zero or one filter of the returned entity; return type is a list, the entity, `Int`/`Long` or `Boolean`.
@@ -594,7 +607,7 @@ Java 8 compatible: no records, no `var`, no `List.of`. One way to build filters 
    types in all seven languages; `mongodbConfig` alone generates them (`generators/database_generator.dart`).
 3. IR: filters (members, comparison types, rules, the store path and operator of each member), as a neutral filter
    tree.
-4. IR: operation classification and neutral plans; `GLStoreDialect` with Mongo as the only implementation (see "Store
+4. IR: operation classification (done) and neutral plans; `GLStoreDialect` with Mongo as the only implementation (see "Store
    dialects"); neutral JSON plan tests.
 5. Shared plan serializer (neutral JSON).
 6. Java: filters, patches, options, operations, runtime, adapter interface, reference Mongo adapter; serializer tests.

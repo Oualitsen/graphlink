@@ -37,7 +37,9 @@ import 'package:graphlink/src/parser_extensions/gl_grammar_upload_extension.dart
 import 'package:graphlink/src/parser_extensions/gl_grammar_directive_validation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_patch_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_sort_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_rest_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_rest_server_extension.dart';
@@ -251,6 +253,12 @@ class GLParser {
   /// The types that get `toStore` / `fromStore`: filled by `validateEntities` when [storeSerialization] is on.
   Set<GLTypeDefinition> storeTypes = const {};
 
+  /// Filled by `classifyOperations`.
+  final Map<GLField, GLDataOperation> dataOperations = {};
+
+  /// Filled by `generateResolvers`.
+  final Map<GLField, GLResolver> resolvers = {};
+
   /// Filled by `processFilters`.
   final Map<GLField, GLFilterMember> filterMembers = {};
   final Map<GLField, GLFilterOperator> filterOperators = {};
@@ -463,6 +471,7 @@ class GLParser {
     resolveThrownErrors();
     validateNonEmptyFieldLists();
     validateEntities();
+    generateResolvers();
     processPatches();
     processFilters();
     generateSortEnums();
@@ -471,6 +480,7 @@ class GLParser {
     skipFieldOfSkipOnServerTypes();
     handleGLExternal();
     validateMapsToDirectives();
+    classifyOperations();
     if (mode == CodeGenerationMode.client) {
       stripSkipOnClientMembers();
       handleRepositories(false);
