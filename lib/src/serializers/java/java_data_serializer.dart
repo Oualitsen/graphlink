@@ -318,7 +318,9 @@ class JavaDataSerializer {
         value = '$name.value()';
         break;
       default:
-        value = type is GLListType ? 'GLQuery.list($name, element -> ${tagged(type.type, 'element')})' : tagged(type, name);
+        final document = grammar.inputs.containsKey(type.firstType.token);
+        String stored(GLType of, String source) => document ? 'tag.apply($source.toStore())' : tagged(of, source);
+        value = type is GLListType ? 'GLQuery.list($name, element -> ${stored(type.type, 'element')})' : stored(type, name);
     }
     if (type is GLListType) input.addImport('$_package.client.GLQuery');
     final method = term.each ? 'addEach' : 'add';

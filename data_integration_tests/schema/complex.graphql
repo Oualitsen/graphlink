@@ -282,6 +282,7 @@ type Booking @glEntity(name: "bookings") {
 
 type Stay { room: String! nights: Int }
 input StayInput { room: String! nights: Int }
+input StayFilter @glFilter(entity: "Stay") { room: String nights: Int }
 
 type Ward { code: String! @glField(name: "c") floor: Int bed: Bed @glField(storage: COLUMNS) }
 

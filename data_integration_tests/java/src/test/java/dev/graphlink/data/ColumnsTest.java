@@ -6,6 +6,7 @@ import com.mongodb.client.MongoDatabase;
 import dev.graphlink.data.complex.adapters.GLMongoAdapter;
 import dev.graphlink.data.complex.client.GraphLinkDataClient;
 import dev.graphlink.data.complex.enums.GlBookingSortField;
+import dev.graphlink.data.complex.enums.GlPopFrom;
 import dev.graphlink.data.complex.enums.GlSortDirection;
 import dev.graphlink.data.complex.inputs.*;
 import dev.graphlink.data.complex.types.Booking;
@@ -155,9 +156,35 @@ class ColumnsTest {
         assertEquals(0, client.queries.findBookings(new BookingFilter().id(id)).get(0).getStays().size());
         assertTrue(stored(id).containsKey("stays"));
 
-        client.mutations.updateBookings(new BookingFilter().id(id), new BookingPatch().staysUpdate(new GlStayListUpdate().unset(true)));
+        client.mutations.updateBookings(new BookingFilter().id(id), new BookingPatch().staysUpdate(new GlStayInputListUpdate().unset(true)));
         assertFalse(stored(id).containsKey("stays"));
         assertNull(client.queries.findBookings(new BookingFilter().id(id)).get(0).getStays());
+    }
+
+    @Test
+    void changesAListOfEmbeddedDocumentsElementByElement() {
+        String id = client.mutations.createBooking(booking("a", "W1", 2, 7, null));
+        BookingFilter only = new BookingFilter().id(id);
+        StayInput one = StayInput.builder().room("1").nights(2).build();
+        StayInput two = StayInput.builder().room("2").build();
+        StayInput three = StayInput.builder().room("3").nights(1).build();
+        client.mutations.updateBookings(only, new BookingPatch().staysUpdate(new GlStayInputListUpdate().push(one)));
+        client.mutations.updateBookings(only, new BookingPatch().staysUpdate(new GlStayInputListUpdate().pushAll(java.util.Arrays.asList(two, three))));
+        assertEquals(java.util.Arrays.asList("1", "2", "3"), rooms(id));
+
+        client.mutations.updateBookings(only, new BookingPatch().staysUpdate(new GlStayInputListUpdate().pop(GlPopFrom.FIRST)));
+        assertEquals(java.util.Arrays.asList("2", "3"), rooms(id));
+
+        client.mutations.updateBookings(only, new BookingPatch().staysUpdate(new GlStayInputListUpdate().pull(new StayFilter().nights(1))));
+        assertEquals(java.util.Arrays.asList("2"), rooms(id));
+
+        client.mutations.updateBookings(only, new BookingPatch().staysUpdate(new GlStayInputListUpdate().pullAll(java.util.Arrays.asList(two))));
+        assertEquals(0, rooms(id).size());
+    }
+
+    private List<String> rooms(String id) {
+        return client.queries.findBookings(new BookingFilter().id(id)).get(0).getStays().stream()
+                .map(dev.graphlink.data.complex.types.Stay::getRoom).collect(Collectors.toList());
     }
 
     @Test

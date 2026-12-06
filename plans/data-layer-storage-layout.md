@@ -129,5 +129,8 @@ Not before a store needs it. Design kept from the main plan:
 - Plain inputs used only by patches are removed from client and server output with the data layer.
 - **Lists of embedded objects**: a patch field `[Input!]` (inputs shaped like the type) replaces the whole list, `[]` empties
   it, and an optional list gets `<field>Update { unset }`. A merge into the list is an error.
-- Not built: `push` / `addToSet` / `pull` on lists of embedded objects, whole-object filters (decision
+- **Elements of a list of embedded objects**: `<field>Update: GL<Input>List[Required]Update` with `push`, `pushAll`, `pop`,
+  `pullAll` (exact whole-document match, so field order matters) and `pull` (takes the only `@glFilter` of the type;
+  absent when there is none or several). `unset` only for an optional list. No `setOnInsert`, so it does not count for an upsert.
+- Not built: `addToSet` on lists of embedded objects, whole-object filters (decision
   open), `null` stored in place of an object (a merge errors in MongoDB).

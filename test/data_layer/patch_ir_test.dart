@@ -202,11 +202,16 @@ input P @glPatch(entity: "User") { address: AddressInput }
 type User @glEntity { id: ID! @glId stays: [Stay!] must: [Stay!]! }
 type Stay { room: String! }
 input StayInput { room: String! }
+input StayFilter @glFilter(entity: "Stay") { room: String }
 input P @glPatch(entity: "User") { stays: [StayInput!] must: [StayInput!] }
 type Query { a: String }
 ''');
-      expect(membersOf(parser.inputs['P']!), {'stays': '[StayInput!]', 'staysUpdate': 'GLStayListUpdate', 'must': '[StayInput!]'});
-      expect(membersOf(parser.inputs['GLStayListUpdate']!), {'unset': 'Boolean'});
+      expect(membersOf(parser.inputs['P']!), {'stays': '[StayInput!]', 'staysUpdate': 'GLStayInputListUpdate', 'mustUpdate': 'GLStayInputListRequiredUpdate', 'must': '[StayInput!]'});
+      expect(membersOf(parser.inputs['GLStayInputListUpdate']!), {
+        'push': 'StayInput', 'pushAll': '[StayInput!]', 'pop': 'GLPopFrom', 'pullAll': '[StayInput!]',
+        'pull': 'StayFilter', 'unset': 'Boolean',
+      });
+      expect(membersOf(parser.inputs['GLStayInputListRequiredUpdate']!).keys, ['push', 'pushAll', 'pop', 'pullAll', 'pull']);
       expect(parser.patchMemberOf(parser.inputs['P']!.getFieldByName('stays')!)!.kind, GLPatchMemberKind.replace);
     });
 
