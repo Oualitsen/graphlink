@@ -12,6 +12,7 @@ class GLMongoDialect extends GLStoreDialect {
   @override
   Map<String, Object> command(GLDataProjection projection) {
     final operation = projection.operation;
+    if (operation.native != null) return Map<String, Object>.from(operation.native!.template);
     final collection = projection.collection;
     final filter = {if (projection.passes(operation.filter)) 'filter': glSlot(glFilterSlot)};
     final update = {if (operation.patch != null) 'update': glSlot(glPatchSlot)};
@@ -52,6 +53,8 @@ class GLMongoDialect extends GLStoreDialect {
         return {'findOneAndUpdate': collection, ...filter, ...update, ...fields, ...sort};
       case GLOperationKind.deleteOne:
         return {'findOneAndDelete': collection, ...filter, ...fields, ...sort};
+      case GLOperationKind.native:
+        throw StateError('a native operation has its own command');
     }
   }
 

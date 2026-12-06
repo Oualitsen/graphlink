@@ -1,0 +1,59 @@
+scalar DateTime
+
+enum OrderStatus { NEW PAID SHIPPED }
+
+type Order @glEntity(name: "orders") {
+  id: ID! @glId
+  customerId: String!
+  status: OrderStatus!
+  total: Float! @glField(name: "amount")
+  paidAt: DateTime
+}
+
+type OrderSummary {
+  id: ID! @glId
+  total: Float! @glField(name: "amount")
+}
+
+type CustomerRevenue {
+  customerId: String! @glField(name: "_id")
+  total: Float!
+  orders: Int!
+}
+
+extend type Query @glData(entity: "Order") {
+  paidSince(customerId: String!, since: DateTime): [Order!]! @glData(native: """
+    { "find": "orders",
+      "filter": { "customerId": {"$gl": "customerId"}, "paidAt": { "$gte": {"$gl": "since"} } },
+      "sort": { "amount": -1 }, "limit": 20 }
+  """)
+
+  orderSummaries(customerId: String!): [OrderSummary!]! @glData(native: """
+    { "find": "orders", "filter": { "customerId": {"$gl": "customerId"} }, "projection": { "amount": 1 } }
+  """)
+
+  revenueByCustomer(since: DateTime!): [CustomerRevenue!]! @glData(nativeFile: "native/revenue_by_customer.json")
+
+  usedStatuses: [OrderStatus!]! @glData(native: """ { "distinct": "orders", "key": "status" } """)
+
+  paidCount(since: DateTime!): Int! @glData(native: """
+    { "count": "orders", "query": { "paidAt": { "$gte": {"$gl": "since"} } } }
+  """)
+
+  orderById(id: ID!): Order @glData(native: """
+    { "find": "orders", "filter": { "_id": {"$gl": "id"} }, "limit": 1 }
+  """)
+
+  anyOrderOf(customerId: String!): Order @glData(native: """
+    { "find": "orders", "filter": { "customerId": {"$gl": "customerId"} } }
+  """)
+
+  ordersWithStatus(status: OrderStatus): [Order!]! @glData(native: """
+    { "find": "orders", "filter": { "status": {"$gl": "status"} }, "sort": { "_id": 1 } }
+  """)
+
+  paidOrNew(statuses: [OrderStatus!]): [Order!]! @glData(native: """
+    { "aggregate": "orders",
+      "pipeline": [ { "$match": { "status": { "$in": {"$gl": "statuses"} } } }, { "$sort": { "_id": 1 } } ] }
+  """)
+}

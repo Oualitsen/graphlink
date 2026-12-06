@@ -12,6 +12,7 @@ import 'package:graphlink/src/model/gl_type.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_data_projection_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_native_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_sort_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
@@ -460,6 +461,7 @@ class JavaDataSerializer {
 
   /// The name of the method parameter that fills [argument].
   String _parameter(GLDataProjection projection, GLArgumentDefinition argument) {
+    if (projection.operation.native != null) return argument.token.replaceFirst(r'$', '');
     if (argument == projection.operation.filter) return 'filter';
     if (argument == projection.operation.patch) return 'patch';
     return projection.operation.kind == GLOperationKind.insertMany ? glDocumentsSlot : glDocumentSlot;
@@ -485,7 +487,19 @@ class JavaDataSerializer {
       case GLOperationKind.upsert:
       case GLOperationKind.deleteMany:
         return grammar.types[field.type.token]!.codeName;
+      case GLOperationKind.native:
+        return _nativeReturnType(projection);
     }
+  }
+
+  String _nativeReturnType(GLDataProjection projection) {
+    final field = projection.operation.field;
+    final native = projection.operation.native!;
+    if (native.returnsDocuments) {
+      return field.type.isList ? 'List<${projection.resultType!.codeName}>' : projection.resultType!.codeName;
+    }
+    if (native.command == GLNativeCommand.count) return field.type.token == 'Int' ? 'int' : 'long';
+    return serializer.serializeType(field.type);
   }
 
   List<String> _methods(GLDataProjection projection) {
@@ -499,7 +513,15 @@ class JavaDataSerializer {
       names.add(name);
       arguments.add('${serializer.serializeType(argument.type)} $name');
     }
-    final body = [
+    final native = projection.operation.native;
+    final body = native != null
+        ? [
+            '$_map variables = new LinkedHashMap<>();',
+            ..._bindNative(projection),
+            '$_map result = adapter.execute(GLDoc.of("native", GLDbBinder.bind(${_constantName(projection)}, variables)));',
+            ..._decodeNative(projection, returnType),
+          ]
+        : [
       '$_map variables = new LinkedHashMap<>();',
       ..._bindFilter(projection),
       ..._bindPatch(projection),
@@ -533,6 +555,63 @@ class JavaDataSerializer {
         _throwIf('where == null || GLQuery.matchesAll(where)', 'IllegalArgumentException',
             '$name: the filter is empty or matches every document'),
       'variables.put("filter", where);',
+    ];
+  }
+
+  /// An argument as the store holds it: tagged when its type has a tag, and `ID` as the `@glId` of the entity.
+  String _nativeValue(GLDataProjection projection, GLArgumentDefinition argument, String name) {
+    final entityId = grammar.idFieldOf(projection.operation.entity);
+    final field = argument.type.firstType.token == 'ID'
+        ? entityId
+        : GLField(name: argument.tokenInfo, type: argument.type, arguments: [], directives: []);
+    return serializer.inStoreForm(
+        () => serializer.forField(field, () => serializer.toJsonExpr(argument.type, name, context: null)));
+  }
+
+  List<String> _bindNative(GLDataProjection projection) => [
+        for (final argument in grammar.parametersOf(projection))
+          'variables.put("${_parameter(projection, argument)}", '
+              '${_nativeValue(projection, argument, _parameter(projection, argument))});'
+      ];
+
+  List<String> _decodeNative(GLDataProjection projection, String returnType) {
+    final utils = serializer.codeGenUtils;
+    final native = projection.operation.native!;
+    final field = projection.operation.field;
+    final resolves = grammar.resolvedCallsOf(projection).isNotEmpty;
+    String resolved(String documents) => resolves ? '${resolving.resolveMethodName(projection)}($documents)' : documents;
+    if (native.command == GLNativeCommand.count) {
+      const value = '((Number) result.get("n")).longValue()';
+      return ['return ${returnType == 'int' ? 'Math.toIntExact($value)' : value};'];
+    }
+    if (!native.returnsDocuments) {
+      final entityId = grammar.idFieldOf(projection.operation.entity);
+      final element = field.type is GLListType ? (field.type as GLListType).type : field.type;
+      final context = field.type.token == 'ID' ? entityId : GLField(name: field.name, type: element, arguments: [], directives: []);
+      final read = serializer.inStoreForm(() => serializer.forField(context, () => serializer.fromJsonExpr(element, 'value')));
+      return [
+        '$returnType values = new ArrayList<>();',
+        utils.forEachLoop(
+            type: 'Object', variable: 'value', iterable: '(List<?>) result.get("values")', statements: ['values.add($read);']),
+        'return values;',
+      ];
+    }
+    final type = projection.resultType!.codeName;
+    if (field.type.isList) {
+      return [
+        '$returnType found = new ArrayList<>();',
+        utils.forEachLoop(
+            type: _map,
+            variable: 'document',
+            iterable: resolved('GLDbBinder.documents(result)'),
+            statements: ['found.add($type.fromStore(document));']),
+        'return found;',
+      ];
+    }
+    return [
+      'List<$_map> documents = GLDbBinder.documents(result);',
+      _throwIf('documents.size() > 1', 'IllegalStateException', '${methodName(projection)}: more than one result'),
+      'return documents.isEmpty() ? null : $type.fromStore(${resolved('documents')}.get(0));',
     ];
   }
 
@@ -629,6 +708,8 @@ class JavaDataSerializer {
               statements: ['ids.add(${_readId(projection, 'id')});']),
           'return ids;',
         ];
+      case GLOperationKind.native:
+        return _decodeNative(projection, returnType);
       case GLOperationKind.updateMany:
       case GLOperationKind.deleteMany:
         return ['return $returnType.fromJson(result);'];
@@ -648,6 +729,7 @@ class JavaDataSerializer {
   String javaLiteral(Object? value) {
     if (value == null) return 'null';
     if (value is String) return serializer.stringLiteral(value);
+    if (value is List) return 'java.util.Arrays.<Object>asList(${value.map(javaLiteral).join(', ')})';
     if (value is Map) {
       return 'GLDoc.of(${[for (final e in value.entries) ...[javaLiteral(e.key), javaLiteral(e.value)]].join(', ')})';
     }

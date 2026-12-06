@@ -3,7 +3,11 @@ const javaDataRuntime = <String, String>{
   'GLDbAdapter': r'''
 import java.util.Map;
 
-/** Runs a command and returns its result. Values that JSON lacks are Extended JSON tags, such as {"$oid": "..."}. */
+/**
+ * Runs a command and returns its result. Values that JSON lacks are Extended JSON tags, such as {"$oid": "..."}.
+ * A command written in the schema arrives as {"native": <command>} (find, aggregate, distinct or count in MongoDB's own
+ * words) and returns {"documents": [...]}, {"values": [...]} or {"n": ...}; an adapter you write must handle it too.
+ */
 public interface GLDbAdapter {
     Map<String, Object> execute(Map<String, Object> command);
 }
@@ -26,6 +30,7 @@ public final class GLDoc {
 }
 ''',
   'GLDbBinder': r'''
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -40,23 +45,36 @@ public final class GLDbBinder {
     public static Map<String, Object> bind(Map<String, Object> template, Map<String, Object> variables) {
         Map<String, Object> command = new LinkedHashMap<>();
         for (Map.Entry<String, Object> entry : template.entrySet()) {
-            Object value = entry.getValue();
-            if (value instanceof Map) {
-                Map<?, ?> node = (Map<?, ?>) value;
-                if (node.containsKey(SLOT)) {
-                    value = lookup(variables, (String) node.get(SLOT));
-                } else {
-                    @SuppressWarnings("unchecked")
-                    Map<String, Object> nested = (Map<String, Object>) value;
-                    Map<String, Object> bound = bind(nested, variables);
-                    value = bound.isEmpty() && !nested.isEmpty() ? null : bound;
-                }
-            }
+            Object value = resolve(entry.getValue(), variables);
             if (value != null) {
                 command.put(entry.getKey(), value);
             }
         }
         return command;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Object resolve(Object value, Map<String, Object> variables) {
+        if (value instanceof Map) {
+            Map<?, ?> node = (Map<?, ?>) value;
+            if (node.containsKey(SLOT)) {
+                return lookup(variables, (String) node.get(SLOT));
+            }
+            Map<String, Object> bound = bind((Map<String, Object>) value, variables);
+            return bound.isEmpty() && !node.isEmpty() ? null : bound;
+        }
+        if (value instanceof List) {
+            List<?> items = (List<?>) value;
+            List<Object> bound = new ArrayList<>();
+            for (Object item : items) {
+                Object resolved = resolve(item, variables);
+                if (resolved != null) {
+                    bound.add(resolved);
+                }
+            }
+            return bound.isEmpty() && !items.isEmpty() ? null : bound;
+        }
+        return value;
     }
 
     private static Object lookup(Map<String, Object> variables, String path) {
@@ -400,9 +418,11 @@ public final class GLResolving {
 };
 
 const javaMongoAdapter = r'''
+import com.mongodb.client.AggregateIterable;
 import com.mongodb.client.FindIterable;
 import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoDatabase;
+import com.mongodb.client.model.CountOptions;
 import com.mongodb.client.model.FindOneAndDeleteOptions;
 import com.mongodb.client.model.FindOneAndUpdateOptions;
 import com.mongodb.client.model.ReturnDocument;
@@ -433,7 +453,11 @@ public class GLMongoAdapter implements GLDbAdapter {
     }
 
     @Override
+    @SuppressWarnings("unchecked")
     public Map<String, Object> execute(Map<String, Object> command) {
+        if (command.containsKey("native")) {
+            return nativeCommand((Map<String, Object>) command.get("native"));
+        }
         if (command.containsKey("find")) {
             return find(command);
         }
@@ -465,6 +489,66 @@ public class GLMongoAdapter implements GLDbAdapter {
             return one(collection(command, "findOneAndDelete").findOneAndDelete(filter(command), options));
         }
         throw new IllegalArgumentException("Unknown command: " + command.keySet());
+    }
+
+    private Map<String, Object> nativeCommand(Map<String, Object> command) {
+        if (command.containsKey("find")) {
+            FindIterable<Document> found = collection(command, "find").find(filter(command));
+            if (command.get("sort") != null) {
+                found.sort(document((Map<?, ?>) command.get("sort")));
+            }
+            found.projection(projection(command));
+            if (command.containsKey("limit")) {
+                found.limit(((Number) command.get("limit")).intValue());
+            }
+            if (command.containsKey("skip")) {
+                found.skip(((Number) command.get("skip")).intValue());
+            }
+            return result("documents", rows(found));
+        }
+        if (command.containsKey("aggregate")) {
+            List<Document> pipeline = new ArrayList<>();
+            for (Object stage : (List<?>) command.get("pipeline")) {
+                pipeline.add(document((Map<?, ?>) stage));
+            }
+            AggregateIterable<Document> aggregated = collection(command, "aggregate").aggregate(pipeline);
+            if (Boolean.TRUE.equals(command.get("allowDiskUse"))) {
+                aggregated.allowDiskUse(true);
+            }
+            return result("documents", rows(aggregated));
+        }
+        if (command.containsKey("distinct")) {
+            List<Object> values = new ArrayList<>();
+            for (BsonValue value : collection(command, "distinct")
+                    .distinct((String) command.get("key"), query(command), BsonValue.class)) {
+                values.add(fromBson(value(value)));
+            }
+            return result("values", values);
+        }
+        if (command.containsKey("count")) {
+            CountOptions options = new CountOptions();
+            if (command.containsKey("limit")) {
+                options.limit(((Number) command.get("limit")).intValue());
+            }
+            if (command.containsKey("skip")) {
+                options.skip(((Number) command.get("skip")).intValue());
+            }
+            return result("n", collection(command, "count").countDocuments(query(command), options));
+        }
+        throw new IllegalArgumentException("Unknown native command: " + command.keySet());
+    }
+
+    private static List<Object> rows(Iterable<Document> found) {
+        List<Object> documents = new ArrayList<>();
+        for (Document document : found) {
+            documents.add(row(document));
+        }
+        return documents;
+    }
+
+    private static Document query(Map<String, Object> command) {
+        Map<?, ?> query = (Map<?, ?>) command.get("query");
+        return query == null ? new Document() : document(query);
     }
 
     private Map<String, Object> find(Map<String, Object> command) {

@@ -1,0 +1,17 @@
+query paidSince($customerId: String!, $since: DateTime) { paidSince(customerId: $customerId, since: $since) { id customerId status total paidAt } }
+
+query orderSummaries($customerId: String!) { orderSummaries(customerId: $customerId) { id total } }
+
+query revenueByCustomer($since: DateTime!) { revenueByCustomer(since: $since) { customerId total orders } }
+
+query usedStatuses { usedStatuses }
+
+query paidCount($since: DateTime!) { paidCount(since: $since) }
+
+query orderById($id: ID!) { orderById(id: $id) { id total } }
+
+query anyOrderOf($customerId: String!) { anyOrderOf(customerId: $customerId) { id } }
+
+query ordersWithStatus($status: OrderStatus) { ordersWithStatus(status: $status) { id status } }
+
+query paidOrNew($statuses: [OrderStatus!]) { paidOrNew(statuses: $statuses) { id status } }

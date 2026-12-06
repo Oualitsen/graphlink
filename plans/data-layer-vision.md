@@ -1,6 +1,6 @@
 # Data layer: vision
 
-Status: vision. Current plan: `data-layer-mongo.md`. Written 2026-11-28.
+Status: vision. Current plan: `data-layer-mongo.md`. Written 2026-11-28, updated 2026-12-06 (principles 11 and 12).
 
 ## The picture
 
@@ -39,7 +39,39 @@ client; a driver is optional. The backend becomes the frontend of the database.
    session-bound adapter and composes. Generated code never sees a session.
 9. **One declared operation, one wire call where the store allows it.** The IR picks the strategy per operation
    (`bulkWrite`, `$facet`, single statement, JDBC batch, or N calls) and the serializer only renders it.
-10. **Decisions in the IR, serializers render**, as everywhere else in GraphLink.
+. **A shared core, native extensions per store.** Each store gets the API that fits it; no store is emulated on top of
+    another. The core reads the same on every store: entities, `@glId` / `@glField`, the target entity, `toStore` /
+    `fromStore`, strict decoding, projections, resolved fields, find / count / exists / insert / replace / delete, sort and
+    options, filters (equality, comparisons, `and` / `or` / `not`), patches (set, unset, numeric operators). Extensions
+    are store-native: MongoDB embedded documents, list operators, element edits, `$elemMatch`; SQL joins, relational
+    filters, `RETURNING`. Using an extension on a store that lacks it is a generation error (a dialect capability),
+    never a translation such as list edits rewritten into `jsonb_set`. A schema that uses only the core can target
+    either store. The SQL API is designed around SQL when SQL comes, not derived from MongoDB.
+12. **Schema-driven development.** The developer (or an AI) declares the schema, GraphLink does the heavy lifting, and
+    only what cannot be generated is written by hand: resolvers, business logic, native queries. Small, cheap AI loops
+    rather than large ones. What this asks of the design:
+    - **Explicit declarations.** A role is visible where it is declared (`@glData(entity:)`), not recognized from a
+      shape. Every rule a reader must know to understand a declaration costs humans time and AI tokens.
+    - **Errors that state the fix.** Every IR error names the problem and the way out (`Room is an entity: mark the
+      field @glResolved or declare a snapshot type`), so generate → error → fix stays a short loop.
+    - **Predictable generated names** (`GLFindUsersOptions`, `orders_TotalUserUserId`), so calls can be written without
+      reading the generated code.
+    - **Few concepts.** Fewer directives, but not at the price of hidden rules: when the two conflict, prefer the
+      explicit form.
+
+### To review under principle 12
+
+The rules where a shape, not a declaration, gives the meaning:
+
+| Rule | Where |
+|---|---|
+| A plain input in a patch replaces, a `@glPatch` input merges | "Embedded objects: replace or merge" (`data-layer-mongo.md`) |
+| A plain input shaped like the entity is an insert document | "Mutations" |
+| An input with one filter and one patch of the element type is an element edit (proposed, not decided) | list of embedded objects |
+| The return type picks the operation kind (`GL*Result`, entity, `ID`, `Int`, `Boolean`) | "Queries", "Mutations" |
+
+Keep the ones a reader gets right without knowing the rule (the return type); document the others in one table; avoid
+adding more.
 
 ## Phases (each one has a gate)
 
@@ -48,7 +80,7 @@ client; a driver is optional. The backend becomes the frontend of the database.
 | 1 | Mongo v1 (`data-layer-mongo.md`): entities, filters, sort and options, projections, inserts, updates, upserts, deletes, findAndModify, sessions, async flavors. No framework, official drivers only. Java first, then Kotlin, TypeScript, Python, Go, then Swift and Dart | Java dogfooded in a real service before the other languages |
 | 2 | Streaming (draft in `data-layer-mongo.md`), native queries with typed results | Real use asks for it |
 | 3 | Resolved fields (`data-layer-resolved-fields.md`), designed now so the layout holds; inferred resolvers; `$lookup` as an IR-chosen optimization | |
-| 4 | Postgres: same declarations, SQL commands; joins/`json_agg` for relational filters and sorts | |
+| 4 | Postgres: the shared core (principle 11) plus SQL-native extensions designed around SQL; joins/`json_agg` for relational filters and sorts | |
 | later | Reactive flavors (R2DBC, reactive Mongo), Elastic as a projection entity, Cassandra maybe never | |
 
 ## Store notes

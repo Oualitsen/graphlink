@@ -58,7 +58,7 @@ directive @glFilter(entity: String!) on INPUT_OBJECT
 directive @glPatch(entity: String!) on INPUT_OBJECT
 directive @glAllowEmptyFilter on FIELD_DEFINITION
 directive @glResolved(by: [String!], batch: Boolean) on FIELD_DEFINITION
-directive @glData(entity: String) on FIELD_DEFINITION | OBJECT
+directive @glData(entity: String, native: String, nativeFile: String) on FIELD_DEFINITION | OBJECT
 
 # REST operations
 directive @glRest(path: String, method: GLRestMethod, contentType: String, accept: String, response: GLRestResponseKind, responsePath: String) on FIELD_DEFINITION

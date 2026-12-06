@@ -8,6 +8,7 @@ import 'package:graphlink/src/model/gl_type_definition.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/model/token_info.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_native_extension.dart';
 
 const glUpdateResult = 'GLUpdateResult';
 const glUpsertResult = 'GLUpsertResult';
@@ -30,7 +31,16 @@ extension GLGrammarDataExtension on GLParser {
           throw ParseException('${block.token}: $glData goes on a root type, or on one of its fields',
               info: directive.tokenInfo);
         }
+        if (directive.getArgValue(glDataNativeArg) != null || directive.getArgValue(glDataNativeFileArg) != null) {
+          throw ParseException('${block.token}: $glDataNativeArg and $glDataNativeFileArg go on a field, not on a root type',
+              info: directive.tokenInfo);
+        }
+        final entity = directive.getArgValue(glDataEntityArg);
         for (final field in block.fields) {
+          final own = field.getDirectiveByName(glData);
+          if (own != null && entity != null && own.getArgValue(glDataEntityArg) == null) {
+            own.addArg(glDataEntityArg, entity);
+          }
           field.addDirectiveIfAbsent(directive);
         }
         block.removeDirectiveByName(glData);
@@ -56,7 +66,7 @@ extension GLGrammarDataExtension on GLParser {
   /// Entities, everything reachable from their fields, the interfaces only those implement, and the write results.
   /// The other types belong to the app.
   Set<String> get dataTypeNames {
-    final reached = entityTypes.toSet();
+    final reached = {...entityTypes, ...nativeResultTypes};
     final pending = reached.toList();
     while (pending.isNotEmpty) {
       for (final field in pending.removeLast().fields) {

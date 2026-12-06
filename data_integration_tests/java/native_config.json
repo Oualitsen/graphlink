@@ -1,0 +1,15 @@
+{
+  "schemaPaths": [
+    "../schema/native.graphql",
+    "../schema/native_operations.graphql"
+  ],
+  "typeMappings": {
+    "DateTime": "String"
+  },
+  "outputDir": "src/main/java/dev/graphlink/data/nativeq",
+  "mongodbConfig": {
+    "java": {
+      "packageName": "dev.graphlink.data.nativeq"
+    }
+  }
+}

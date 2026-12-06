@@ -166,7 +166,8 @@ void _javaClient(GLParser parser, JavaSerializer serializer, String packageName,
   }
   final subPackages = [
     'types',
-    if (interfaces.isNotEmpty) ...['enums', 'resolvers'],
+    if (interfaces.isNotEmpty || parser.enums.isNotEmpty) 'enums',
+    if (interfaces.isNotEmpty) 'resolvers',
     if (parser.filterInputs.isNotEmpty || parser.documentShapes.isNotEmpty || parser.optionsTypes.isNotEmpty) 'inputs',
   ];
   final classes = <String, MapEntry<String, List<GLDataProjection>>>{};

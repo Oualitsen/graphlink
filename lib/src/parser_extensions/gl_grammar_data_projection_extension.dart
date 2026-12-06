@@ -137,6 +137,12 @@ extension GLGrammarDataProjectionExtension on GLParser {
       if (element.projectedType?.token != returned) fail('$returned is returned whole: select all of its fields');
       return GLDataProjection(query, element, operation, variables: variables, collection: collection);
     }
+    final nativeDocuments = operation.native?.returnsDocuments ?? false;
+    if (nativeDocuments) {
+      final result = element.projectedType!;
+      _addProjectedStoreTypes(result, {});
+      return GLDataProjection(query, element, operation, resultType: result, variables: variables, collection: collection);
+    }
     if (!_documentKinds.contains(operation.kind)) return GLDataProjection(query, element, operation, variables: variables, collection: collection);
     final result = element.projectedType!;
     _addProjectedStoreTypes(result, {});

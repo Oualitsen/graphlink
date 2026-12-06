@@ -1,0 +1,8 @@
+{
+  "aggregate": "orders",
+  "pipeline": [
+    { "$match": { "paidAt": { "$gte": {"$gl": "since"} } } },
+    { "$group": { "_id": "$customerId", "total": { "$sum": "$amount" }, "orders": { "$sum": 1 } } },
+    { "$sort": { "_id": 1 } }
+  ]
+}

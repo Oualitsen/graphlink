@@ -3,6 +3,7 @@ import 'package:graphlink/src/model/built_in_dirctive_definitions.dart';
 import 'package:graphlink/src/model/gl_field.dart';
 import 'package:graphlink/src/model/gl_type_definition.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_native_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
@@ -17,10 +18,11 @@ extension GLGrammarEntityExtension on GLParser {
 
   bool isEntity(GLTypeDefinition type) => type.hasDirective(glEntity);
 
-  /// The non-entity object types reachable through the stored fields of the entities.
+  /// The non-entity object types reachable through the stored fields of the entities, and the ones native operations return.
   Set<GLTypeDefinition> get embeddedTypes {
-    final embedded = <GLTypeDefinition>{};
-    final pending = entityTypes.toList();
+    final results = nativeResultTypes;
+    final embedded = <GLTypeDefinition>{...results};
+    final pending = [...entityTypes, ...results];
     while (pending.isNotEmpty) {
       for (final field in storedFieldsOf(pending.removeLast())) {
         final type = types[field.type.firstType.token];
@@ -48,7 +50,7 @@ extension GLGrammarEntityExtension on GLParser {
         _validateId(type);
         _validateStoredType(type, 'an entity');
       } else {
-        _rejectDirective(type, glId, 'fields of an $glEntity');
+        if (!nativeResultTypes.contains(type)) _rejectDirective(type, glId, 'fields of an $glEntity');
         _rejectDirective(type, glResolved, 'fields of an $glEntity');
         if (embedded.contains(type)) {
           _validateStoredType(type, 'an embedded type');
