@@ -29,16 +29,16 @@ type Detail { last: DateTime mood: Mood }
 input UserFilter @glFilter(entity: "User") { id: ID name: String }
 input OrderFilter @glFilter(entity: "Order") { userId: ID }
 input UserPatch @glPatch(entity: "User") { name: String }
-input UserInput @glMapsTo(type: "User") { name: String! region: Region! nickname: String }
+input UserInput { name: String! region: Region! nickname: String }
 
-extend type Query @glData {
-  findUsers(filter: UserFilter): [User!]!
-  findUser(filter: UserFilter!): User
-  findOrders(filter: OrderFilter): [Order!]!
+extend type Query {
+  findUsers(filter: UserFilter): [User!]! @glData(entity: "User")
+  findUser(filter: UserFilter!): User @glData(entity: "User")
+  findOrders(filter: OrderFilter): [Order!]! @glData(entity: "Order")
 }
 
-extend type Mutation @glData {
-  createUser(user: UserInput!): ID!
-  renameUser(filter: UserFilter!, patch: UserPatch!): User
-  popUser(filter: UserFilter!): User
+extend type Mutation {
+  createUser(user: UserInput!): ID! @glData(entity: "User")
+  renameUser(filter: UserFilter!, patch: UserPatch!): User @glData(entity: "User")
+  popUser(filter: UserFilter!): User @glData(entity: "User")
 }

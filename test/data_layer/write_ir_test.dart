@@ -12,12 +12,12 @@ scalar DateTime
 type User @glEntity { id: ID! @glId name: String @glField(name: "user_name") at: DateTime address: Address }
 type Address { city: String! @glField(name: "town") }
 
-input AddressInput @glMapsTo(type: "Address") { city: String! }
+input AddressInput { city: String! }
 input UserInput @glMapsTo(type: "User") { title: String @glMapField(to: "name") at: DateTime address: AddressInput }
 input UserFilter @glFilter(entity: "User") { name: String }
 input UserPatch @glPatch(entity: "User") { name: String }
 
-extend type Mutation @glData {
+extend type Mutation @glData(entity: "User") {
   createUser(user: UserInput!): ID!
   banUsers(filter: UserFilter!, patch: UserPatch!): GLUpdateResult!
   saveUser(filter: UserFilter!, patch: UserPatch!): GLUpsertResult!
@@ -63,13 +63,13 @@ void main() {
         () => parse('''
 type A @glEntity { id: ID! @glId x: String }
 type B @glEntity { id: ID! @glId x: String @glField(name: "y") }
-input I @glMapsTo(type: "A") { x: String }
+input I { x: String }
 type User @glEntity { id: ID! @glId b: B1 a: A1 }
 type A1 { x: String }
 type B1 { x: String @glField(name: "y") }
-input N @glMapsTo(type: "A1") @glMapsTo(type: "B1") { x: String }
-input UserInput @glMapsTo(type: "User") { a: N b: N }
-extend type Mutation @glData { createUser(user: UserInput!): ID! }
+input N @glMapsTo(type: "B1") { x: String }
+input UserInput { a: N b: N }
+extend type Mutation @glData(entity: "User") { createUser(user: UserInput!): ID! }
 '''),
         throwsA(isA<ParseException>().having((e) => e.errorMessage, 'message', contains('stored differently'))));
   });
@@ -93,7 +93,7 @@ interface Dated { at: String }
 interface Audited implements Dated { at: String by: String }
 interface Unused { x: String }
 type User implements Audited & Dated @glEntity { id: ID! @glId at: String by: String }
-extend type Query @glData { findUsers: [User!]! }
+extend type Query @glData(entity: "User") { findUsers: [User!]! }
 query ats { findUsers { at } }
 ''');
     final stored = parser.interfacesOf(parser.storeTypes).map((i) => i.token);

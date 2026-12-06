@@ -189,14 +189,15 @@ new UserFilter()
 
 ## Operations
 
-Database operations are marked `@glData` (see "Entity types and API types").
+Database operations are marked `@glData(entity:)`, which names the entity they target (see "Target entity" and
+"Entity types and API types").
 
 IR built (`gl_grammar_operation_extension.dart`): the kind, entity, arguments, options and empty-filter guard of every
 data field, for database output only. Rules settled while building:
 
-- A data operation takes only `@glFilter`, `@glPatch` and entity-mapped inputs, at most one of each; scalar arguments are
+- A data operation takes only `@glFilter`, `@glPatch` and document inputs, at most one of each; scalar arguments are
   an error. Filters and patches of a data operation target an entity, not an embedded type.
-- A `@glData` field must name its entity: it returns one or takes a data input (`userCount: Int!` is an error).
+- A `@glData` field must name its entity with `@glData(entity:)` (see "Target entity").
 - A single entity return is nullable, in queries too.
 - An insert returns the `@glId` type (a list of it for a list). Its input fields must exist on the entity with the same
   type, resolved fields excluded; every non-null field needs a non-null input field, embedded inputs included. Only an
@@ -221,10 +222,10 @@ Arguments: none (everything) or exactly one `@glFilter` input of the same entity
 Every `@glData` field of `Mutation` is a write. An insert is the default; the others are explicit.
 
 ```graphql
-input UserInput @glMapsTo(type: "User") { name: String age: Float status: UserStatus! tags: [String!]! createdAt: DateTime! }
+input UserInput { name: String age: Float status: UserStatus! tags: [String!]! createdAt: DateTime! }
 input UserPatch @glPatch(entity: "User") { name: String status: UserStatus age: Float }
 
-extend type Mutation @glData {
+extend type Mutation @glData(entity: "User") {
   createUser(user: UserInput!): ID!                                   # insertOne
   createUsers(users: [UserInput!]!): [ID!]!                           # insertMany
   banUsers(filter: UserFilter!, patch: UserPatch!): GLUpdateResult!   # updateMany
@@ -233,7 +234,8 @@ extend type Mutation @glData {
 }
 ```
 
-- **Insert:** one document input (`@glMapsTo` the entity) or a list of them. It must set every non-null entity field
+- **Insert:** one document input or a list of them: a plain input shaped like the target entity (same rule as a replace
+  input, see "Embedded objects: replace or merge"), no `@glMapsTo`; it writes itself with the entity's stored names. It must set every non-null entity field
   except `@glId` (generated when missing). A mutation with only a filter that doesn't return `GLDeleteResult` therefore fails
   as an incomplete insert, and the message suggests what was probably meant.
 - **Update / upsert:** one filter + one patch of the same entity; the return type (`GLUpdateResult` / `GLUpsertResult`) says which.
@@ -262,8 +264,8 @@ new UserPatch().name("Bob").ageUpdate(new GLIntUpdate().inc(1))
 → `{ "$set": { "name": "Bob" }, "$inc": { "age": 1 } }`
 
 Declared fields exist on the entity with the same type; a list field declares the whole list (elements may not be looser
-than the entity's), an embedded field a `@glPatch` input of that type. The `@glId` field and lists of embedded documents
-cannot be patched. An input cannot be both `@glFilter` and `@glPatch`.
+than the entity's), an embedded field a `@glPatch` input of that type (merge) or a plain input shaped like it (replace), see
+"Embedded objects: replace or merge". The `@glId` field cannot be patched. An input cannot be both `@glFilter` and `@glPatch`.
 
 Update types, one per value type, generated only when used, named `GL<Type>Update`, `GL<Type>ListUpdate`:
 
@@ -289,7 +291,54 @@ Update types, one per value type, generated only when used, named `GL<Type>Updat
 - One IR mechanism serves `@glFilter` and `@glPatch`; only the operator table and the rules above differ.
 - One vs many: a `GL*Result` return updates or deletes every match (`updateMany` / `deleteMany`); a single document is
   the findAndModify form (entity return).
-- **Not decided:** replacing or unsetting a whole embedded object, and patching lists of embedded documents.
+- **Not decided:** patching one element of a list of embedded documents.
+
+#### Embedded objects: replace or merge (decided 2026-12-05, not built)
+
+The declared type of the patch field decides, with no new directive. A `@glPatch` input merges; a plain input (no
+`@glPatch`, no `@glMapsTo` needed) shaped like the embedded type replaces, the same rule as scalars (`name("x")` sets the
+whole value):
+
+```graphql
+input AddressInput { city: String!  zip: String }                  # shaped like Address
+input AddressPatch @glPatch(entity: "Address") { zip: String }
+
+input MoveUser @glPatch(entity: "User") { address: AddressInput  addresses: [AddressInput!] }   # replace
+input FixZip   @glPatch(entity: "User") { address: AddressPatch }                              # merge
+```
+
+```java
+new MoveUser().address(new AddressInput().city("Lyon").zip("69001"))
+// { $set: { address: { city: "Lyon", zip: "69001" } } }
+
+new FixZip().address(new AddressPatch().zip("69002"))
+// { $set: { "address.zip": "69002" } }
+```
+
+| | Replace (input shaped like the type) | Merge (`@glPatch` input) |
+|---|---|---|
+| Command | `$set` of the whole object | `$set` of dotted paths |
+| Fields not given | written as null | kept |
+| Stored keys outside the schema | dropped | kept |
+| Object missing | created, complete | created with only what was written |
+| Object `null` | works | MongoDB error |
+
+- Inputs, not the embedded class: GraphQL inputs only.
+- **Shaped like the type** is checked in the IR, structurally: every input field has the name of a field of the embedded
+  type and the same type (an optional field may be nullable); every required field of the type is in the input as
+  non-null; no other field. Nested objects follow the same rule recursively. Anything else is an error naming the field.
+  So a replace is never partial.
+- The input writes itself: the generated input gets its own store serialization, with the stored names (`@glField`)
+  and codecs of the embedded type, decided in the IR. No conversion to the embedded class, no call to its `toStore`.
+- Lists of embedded objects: `[AddressInput!]` replaces the whole list; the list update type takes `AddressInput` for
+  `push` / `addToSet` / `pull`.
+- Unset: an optional embedded field gets `xUpdate` with `unset` (`GLAddressUpdate`), like other optional fields.
+- One patch cannot both replace and merge the same field: declare two patches.
+- Null keeps its input meaning: in a replace input it writes null, in a merge input it leaves the field alone. The docs
+  must say so.
+- **Proposed, not decided:** merging into an optional embedded object only when the merge input declares every required
+  field as non-null (an absent object would otherwise be created partial); a runtime check that an upsert covers every
+  required entity field (non-null patch value, `setOnInsert` or filter equality) before calling the adapter.
 
 ### findAndModify (resolved, review later)
 
@@ -299,9 +348,9 @@ Update types, one per value type, generated only when used, named `GL<Type>Updat
 A mutation that returns the entity itself modifies one document and returns it:
 
 ```graphql
-extend type Mutation @glData {
-  incrementLogin(filter: UserFilter!, patch: UserPatch!): User   # findOneAndUpdate
-  popOldestJob(filter: JobFilter!): Job                          # findOneAndDelete
+extend type Mutation @glData(entity: "User") {
+  incrementLogin(filter: UserFilter!, patch: UserPatch!): User                       # findOneAndUpdate
+  popOldestJob(filter: JobFilter!): Job @glData(entity: "Job")                      # findOneAndDelete, field wins
 }
 ```
 
@@ -673,6 +722,29 @@ generation run, so that client and server passes never change entity types and t
 | API types and operations | generated | ignored |
 | `@glResolved` | not seen | applies |
 
+### Target entity (decided 2026-12-06, IR built 2026-12-06)
+
+Every data operation names the entity it targets, explicitly. Nothing is inferred from return types or inputs. The
+entity, not the collection: it carries the collection, stored names and codecs.
+
+```graphql
+extend type Query @glData(entity: "User") {
+  findUsers(filter: UserFilter): [User!]!
+  countUsers(filter: UserFilter): Long!
+  latestOrder(filter: OrderFilter): Order @glData(entity: "Order")   # the field wins
+}
+```
+
+- `@glData(entity:)` on a root block (`type` / `extend type Query`, `Mutation`) reaches the fields of that block; on a
+  field it targets that field. Priority by specificity, as `@glServiceName`: the field wins over its block.
+- `entity` is required: a data field with no entity from its field or its block is an error.
+- Checked against the target: filter and patch inputs are of that entity; insert inputs are shaped like it; the return
+  type is the entity or a projection of it, `Int` / `Long`, `Boolean` or a `GL*Result`.
+- Since the target is declared, the return type no longer has to name the entity, which leaves room for aggregations
+  (a result type of their own on an `Order` operation, no `@glAggregate(entity:)`).
+- `@glMapsTo` has no role in the data layer: it only builds in-memory mappers.
+- Built: the IR check and the schemas of `data_integration_tests`. Not yet: projection returns, and `@glMapField(to:)` on a document input still needs `@glMapsTo` (the only place the data layer reads it).
+
 ### `@glData` (IR built 2026-12-05)
 
 - Marks a database operation: on a `Query` / `Mutation` field, or on a `type` / `extend type` block of one of them,
@@ -692,8 +764,8 @@ generation run, so that client and server passes never change entity types and t
 Data types are the entities, everything reachable from their fields (embedded types and the types of resolved fields)
 and the write results. Every other object type belongs to the app. Checked in every run, each an error:
 
-- an unmarked operation that returns a data type, or takes a `@glFilter` / `@glPatch` input (a `@glMapsTo` input alone
-  is not a sign: API operations take them too);
+- an unmarked operation that returns a data type, or takes a `@glFilter` / `@glPatch` input (a document input alone is
+  not a sign: API operations may take an input of the same shape);
 - a `@glData` operation that returns an app type;
 - an app type, interface or union that holds a data type, or an app input that holds a filter or a patch.
 
@@ -706,10 +778,11 @@ Enums and scalars are shared. A shape needed on both sides, an address say, is d
 
 ### The API run (built 2026-12-05)
 
-After validating the whole schema, a client or server run removes the data types, filters and patches, the inputs mapped
-to data types that no API declaration takes, the enums only those use, the `@glData` fields (and a root type left
-empty), and the operations and fragments on them. An input the app does take keeps its fields and loses its `@glMapsTo`
-to an entity: mappers between app types and entities come later. A `@glSkipOnServer(mapTo:)` to a data type is an error.
+After validating the whole schema, a client or server run removes the data types, filters and patches, the inputs only data
+operations take (documents, replace inputs), the enums only those use, the `@glData` fields (and a root type left
+empty), and the operations and fragments on them. An input the app also takes stays (to
+revisit: it was found through `@glMapsTo`, now through the data operations that take it). Mappers between app types and
+entities come later. A `@glSkipOnServer(mapTo:)` to a data type is an error.
 
 ### Not built yet
 

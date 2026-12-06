@@ -11,8 +11,8 @@ type User @glEntity(name: "users") {
 }
 input UserFilter @glFilter(entity: "User") { name: String }
 input UserPatch @glPatch(entity: "User") { name: String }
-type Query { findUsers(filter: UserFilter): [User!]! @glData }
-type Mutation { deleteUsers(filter: UserFilter!): Boolean @glData @glAllowEmptyFilter }
+type Query { findUsers(filter: UserFilter): [User!]! @glData(entity: "User") }
+type Mutation { deleteUsers(filter: UserFilter!): Boolean @glData(entity: "User") @glAllowEmptyFilter }
 ''';
 
 const resultSchema = 'type Query { a: String }';

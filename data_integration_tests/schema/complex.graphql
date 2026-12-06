@@ -212,15 +212,15 @@ input OrderPatch @glPatch(entity: "Order") { state: OrderState }
 input CounterPatch @glPatch(entity: "Counter") { hits: Long }
 input DocumentPatch @glPatch(entity: "Document") { list: [String!] map: String }
 
-input GeoInput @glMapsTo(type: "Geo") { lat: Float! lng: Float! }
-input AddressInput @glMapsTo(type: "Address") { city: String! zip: String geo: GeoInput labels: [String!] }
-input PhoneInput @glMapsTo(type: "Phone") { number: String! kind: PhoneKind }
-input ContactInput @glMapsTo(type: "Contact") { email: String phones: [PhoneInput!]! }
-input ProfileInput @glMapsTo(type: "Profile") { first: String! last: String! born: Birthday contact: ContactInput }
-input PointInput @glMapsTo(type: "Point") { x: Int! y: Int! }
-input NodeInput @glMapsTo(type: "Node") { label: String! children: [NodeInput!] }
+input GeoInput { lat: Float! lng: Float! }
+input AddressInput { city: String! zip: String geo: GeoInput labels: [String!] }
+input PhoneInput { number: String! kind: PhoneKind }
+input ContactInput { email: String phones: [PhoneInput!]! }
+input ProfileInput { first: String! last: String! born: Birthday contact: ContactInput }
+input PointInput { x: Int! y: Int! }
+input NodeInput { label: String! children: [NodeInput!] }
 
-input CustomerInput @glMapsTo(type: "Customer") {
+input CustomerInput {
   fullName: String! @glMapField(to: "name")
   default: Boolean
   class: String
@@ -265,40 +265,40 @@ input CustomerInput @glMapsTo(type: "Customer") {
   tree: NodeInput
 }
 
-input ProductInput @glMapsTo(type: "Product") { sku: String! title: String! price: BigDecimal! stock: Int! warehouse: AddressInput }
-input LineInput @glMapsTo(type: "Line") { sku: String! qty: Int! price: BigDecimal! }
-input OrderInput @glMapsTo(type: "Order") { customerId: ID! createdAt: DateTime! state: OrderState! lines: [LineInput!]! }
-input CounterInput @glMapsTo(type: "Counter") { id: Int! hits: Long! }
-input DocumentInput @glMapsTo(type: "Document") { list: [String!]! map: String }
+input ProductInput { sku: String! title: String! price: BigDecimal! stock: Int! warehouse: AddressInput }
+input LineInput { sku: String! qty: Int! price: BigDecimal! }
+input OrderInput { customerId: ID! createdAt: DateTime! state: OrderState! lines: [LineInput!]! }
+input CounterInput { id: Int! hits: Long! }
+input DocumentInput { list: [String!]! map: String }
 
-extend type Query @glData {
-  findCustomers(filter: CustomerFilter): [Customer!]!
-  findCustomer(filter: CustomerFilter!): Customer
-  countCustomers(filter: CustomerFilter): Int!
-  hasCustomer(filter: CustomerFilter!): Boolean!
-  findProducts(filter: ProductFilter): [Product!]!
-  findProduct(filter: ProductFilter!): Product
-  findOrders(filter: OrderFilter): [Order!]!
-  findCounter(filter: CounterFilter!): Counter
-  findDocuments(filter: DocumentFilter): [Document!]!
+extend type Query {
+  findCustomers(filter: CustomerFilter): [Customer!]! @glData(entity: "Customer")
+  findCustomer(filter: CustomerFilter!): Customer @glData(entity: "Customer")
+  countCustomers(filter: CustomerFilter): Int! @glData(entity: "Customer")
+  hasCustomer(filter: CustomerFilter!): Boolean! @glData(entity: "Customer")
+  findProducts(filter: ProductFilter): [Product!]! @glData(entity: "Product")
+  findProduct(filter: ProductFilter!): Product @glData(entity: "Product")
+  findOrders(filter: OrderFilter): [Order!]! @glData(entity: "Order")
+  findCounter(filter: CounterFilter!): Counter @glData(entity: "Counter")
+  findDocuments(filter: DocumentFilter): [Document!]! @glData(entity: "Document")
 }
 
-extend type Mutation @glData {
-  createCustomer(customer: CustomerInput!): ID!
-  createCustomers(customers: [CustomerInput!]!): [ID!]!
-  updateCustomers(filter: CustomerFilter!, patch: CustomerPatch!): GLUpdateResult!
-  updateAllCustomers(filter: CustomerFilter, patch: CustomerPatch!): GLUpdateResult! @glAllowEmptyFilter
-  updateCustomer(filter: CustomerFilter!, patch: CustomerPatch!): Customer
-  deleteCustomer(filter: CustomerFilter!): Customer
-  createProduct(product: ProductInput!): String!
-  createProducts(products: [ProductInput!]!): [String!]!
-  saveProduct(filter: ProductFilter!, patch: ProductPatch!): GLUpsertResult!
-  createOrder(order: OrderInput!): ID!
-  updateOrder(filter: OrderFilter!, patch: OrderPatch!): Order
-  createCounter(counter: CounterInput!): Int!
-  hit(filter: CounterFilter!, patch: CounterPatch!): Counter
-  saveCounter(filter: CounterFilter!, patch: CounterPatch!): GLUpsertResult!
-  createDocument(document: DocumentInput!): ID!
-  updateDocument(filter: DocumentFilter!, patch: DocumentPatch!): Document
-  deleteDocuments(filter: DocumentFilter!): GLDeleteResult!
+extend type Mutation {
+  createCustomer(customer: CustomerInput!): ID! @glData(entity: "Customer")
+  createCustomers(customers: [CustomerInput!]!): [ID!]! @glData(entity: "Customer")
+  updateCustomers(filter: CustomerFilter!, patch: CustomerPatch!): GLUpdateResult! @glData(entity: "Customer")
+  updateAllCustomers(filter: CustomerFilter, patch: CustomerPatch!): GLUpdateResult! @glData(entity: "Customer") @glAllowEmptyFilter
+  updateCustomer(filter: CustomerFilter!, patch: CustomerPatch!): Customer @glData(entity: "Customer")
+  deleteCustomer(filter: CustomerFilter!): Customer @glData(entity: "Customer")
+  createProduct(product: ProductInput!): String! @glData(entity: "Product")
+  createProducts(products: [ProductInput!]!): [String!]! @glData(entity: "Product")
+  saveProduct(filter: ProductFilter!, patch: ProductPatch!): GLUpsertResult! @glData(entity: "Product")
+  createOrder(order: OrderInput!): ID! @glData(entity: "Order")
+  updateOrder(filter: OrderFilter!, patch: OrderPatch!): Order @glData(entity: "Order")
+  createCounter(counter: CounterInput!): Int! @glData(entity: "Counter")
+  hit(filter: CounterFilter!, patch: CounterPatch!): Counter @glData(entity: "Counter")
+  saveCounter(filter: CounterFilter!, patch: CounterPatch!): GLUpsertResult! @glData(entity: "Counter")
+  createDocument(document: DocumentInput!): ID! @glData(entity: "Document")
+  updateDocument(filter: DocumentFilter!, patch: DocumentPatch!): Document @glData(entity: "Document")
+  deleteDocuments(filter: DocumentFilter!): GLDeleteResult! @glData(entity: "Document")
 }

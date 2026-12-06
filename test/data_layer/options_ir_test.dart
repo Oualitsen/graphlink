@@ -9,17 +9,17 @@ const model = '''
 type User @glEntity { id: ID! @glId name: String! }
 input UserFilter @glFilter(entity: "User") { name: String }
 input UserPatch @glPatch(entity: "User") { name: String }
-input UserInput @glMapsTo(type: "User") { name: String! }
+input UserInput { name: String! }
 ''';
 
 const operations = '''
-type Query @glData {
+type Query @glData(entity: "User") {
   findUsers(filter: UserFilter): [User!]!
   findUser(filter: UserFilter!): User
   countUsers(filter: UserFilter): Long!
   hasUser(filter: UserFilter!): Boolean!
 }
-type Mutation @glData {
+type Mutation @glData(entity: "User") {
   createUser(user: UserInput!): ID!
   banUsers(filter: UserFilter!, patch: UserPatch!): GLUpdateResult!
   deleteUsers(filter: UserFilter!): GLDeleteResult!
@@ -71,14 +71,14 @@ void main() {
   });
 
   test('a declared type cannot take the name', () {
-    expect(() => parse('$model input GLFindUsersOptions { a: Int } type Query @glData { findUsers: [User!]! }'),
+    expect(() => parse('$model input GLFindUsersOptions { a: Int } type Query @glData(entity: "User") { findUsers: [User!]! }'),
         rejects("'GLFindUsersOptions' is the name of a generated type"));
   });
 
   test('a query and a mutation cannot need the same name', () {
     expect(
-        () => parse('$model type Query @glData { user(f: UserFilter!): User } '
-            'type Mutation @glData { user(f: UserFilter!): User }'),
+        () => parse('$model type Query @glData(entity: "User") { user(f: UserFilter!): User } '
+            'type Mutation @glData(entity: "User") { user(f: UserFilter!): User }'),
         rejects("another operation already needs the name 'GLUserOptions'"));
   });
 }

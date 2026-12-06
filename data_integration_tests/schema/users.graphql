@@ -25,9 +25,9 @@ input UserFilter @glFilter(entity: "User") {
 
 input AddressFilter @glFilter(entity: "Address") { city: String }
 
-input AddressInput @glMapsTo(type: "Address") { city: String! zip: String }
+input AddressInput { city: String! zip: String }
 
-input UserInput @glMapsTo(type: "User") {
+input UserInput {
   name: String
   address: AddressInput
   age: Float
@@ -47,19 +47,19 @@ input UserPatch @glPatch(entity: "User") {
   createdAt: DateTime
 }
 
-extend type Query @glData {
-  findUsers(filter: UserFilter): [User!]!
-  findUser(filter: UserFilter!): User
-  countUsers(filter: UserFilter): Long!
-  hasUser(filter: UserFilter!): Boolean!
+extend type Query {
+  findUsers(filter: UserFilter): [User!]! @glData(entity: "User")
+  findUser(filter: UserFilter!): User @glData(entity: "User")
+  countUsers(filter: UserFilter): Long! @glData(entity: "User")
+  hasUser(filter: UserFilter!): Boolean! @glData(entity: "User")
 }
 
-extend type Mutation @glData {
-  createUser(user: UserInput!): ID!
-  createUsers(users: [UserInput!]!): [ID!]!
-  banUsers(filter: UserFilter!, patch: UserPatch!): GLUpdateResult!
-  saveUser(filter: UserFilter!, patch: UserPatch!): GLUpsertResult!
-  deleteUsers(filter: UserFilter!): GLDeleteResult!
-  renameUser(filter: UserFilter!, patch: UserPatch!): User
-  popUser(filter: UserFilter!): User
+extend type Mutation {
+  createUser(user: UserInput!): ID! @glData(entity: "User")
+  createUsers(users: [UserInput!]!): [ID!]! @glData(entity: "User")
+  banUsers(filter: UserFilter!, patch: UserPatch!): GLUpdateResult! @glData(entity: "User")
+  saveUser(filter: UserFilter!, patch: UserPatch!): GLUpsertResult! @glData(entity: "User")
+  deleteUsers(filter: UserFilter!): GLDeleteResult! @glData(entity: "User")
+  renameUser(filter: UserFilter!, patch: UserPatch!): User @glData(entity: "User")
+  popUser(filter: UserFilter!): User @glData(entity: "User")
 }
