@@ -346,7 +346,7 @@ extension GLGrammarOperationExtension on GLParser {
       final name = field.mapFieldTo(target.token) ?? field.name.token;
       final stored = target.getFieldByName(name) ?? fail('$path: ${target.token} has no field $name');
       if (isResolved(stored)) fail('$path: ${target.token}.$name is resolved, so it cannot be inserted');
-      _checkDocumentValue(fail, path, field.type, stored.type, '${target.token}.$name', visited);
+      checkDocumentValue(fail, path, field.type, stored.type, '${target.token}.$name', visited);
       if (!field.type.nullable) set.add(stored);
       members.add(GLDocumentMember(field, stored, storedKeyOf(stored)));
     }
@@ -372,11 +372,11 @@ extension GLGrammarOperationExtension on GLParser {
     documentShapes[input] = shape;
   }
 
-  void _checkDocumentValue(
+  void checkDocumentValue(
       Never Function(String) fail, String path, GLType given, GLType stored, String storedPath, Set<GLInputDefinition> visited) {
     if (given is GLListType && stored is GLListType) {
       if (given.type.nullable && !stored.type.nullable) fail('$path: the elements of $storedPath are non-null');
-      _checkDocumentValue(fail, path, given.type, stored.type, storedPath, visited);
+      checkDocumentValue(fail, path, given.type, stored.type, storedPath, visited);
       return;
     }
     if (given is GLListType || stored is GLListType) {

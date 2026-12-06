@@ -112,7 +112,14 @@ extension GLGrammarPatchExtension on GLParser {
     if (entityField.hasDirective(glId)) fail('the $glId field cannot be patched');
     final token = entityField.type.firstType.token;
     if (types.containsKey(token)) {
-      if (entityField.type.isList) fail('a list of embedded documents cannot be patched');
+      if (entityField.type.isList) {
+        final element = inputs[field.type.firstType.token];
+        if (!field.type.isList || element == null || _isFilterOrPatchInput(element)) {
+          fail('a list of embedded documents is replaced whole: declare a list of inputs shaped like $token');
+        }
+        checkDocumentValue(fail, '${input.token}.${field.name.token}', field.type, entityField.type, entityPath, {});
+        return entityField;
+      }
       final nested = inputs[field.type.token];
       final shape = 'needs a $glPatch input of $token or an input shaped like $token';
       if (field.type.isList || nested == null || nested.hasDirective(glFilter)) fail(shape);
@@ -137,6 +144,8 @@ extension GLGrammarPatchExtension on GLParser {
     if (declared.token != stored.token) fail('$entityPath is a ${stored.token}');
     return entityField;
   }
+
+  bool _isFilterOrPatchInput(GLInputDefinition input) => input.hasDirective(glFilter) || input.hasDirective(glPatch);
 
   bool _isEmbedded(GLField entityField) => types.containsKey(entityField.type.firstType.token);
 
@@ -206,7 +215,7 @@ extension GLGrammarPatchExtension on GLParser {
       final field = entry.key;
       final entityField = entry.value;
       final embedded = _isEmbedded(entityField);
-      final merges = embedded && inputs[field.type.token]!.hasDirective(glPatch);
+      final merges = embedded && inputs[field.type.firstType.token]!.hasDirective(glPatch);
       final kind = !embedded ? GLPatchMemberKind.set : (merges ? GLPatchMemberKind.nested : GLPatchMemberKind.replace);
       add(field, kind, entityField);
       if (!_hasUpdateMember(field, entityField)) continue;

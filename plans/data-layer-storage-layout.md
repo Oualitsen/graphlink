@@ -127,5 +127,7 @@ Not before a store needs it. Design kept from the main plan:
 - **Upsert guard**: an upsert must have a source for every required, non-`@glId` field: a non-null patch field, a replace,
   a complete merge, an `Update` member (setOnInsert) or an equality in the filter.
 - Plain inputs used only by patches are removed from client and server output with the data layer.
-- Not built: lists of embedded objects (whole-list replace, `push`, `addToSet`, `pull`), whole-object filters (decision
+- **Lists of embedded objects**: a patch field `[Input!]` (inputs shaped like the type) replaces the whole list, `[]` empties
+  it, and an optional list gets `<field>Update { unset }`. A merge into the list is an error.
+- Not built: `push` / `addToSet` / `pull` on lists of embedded objects, whole-object filters (decision
   open), `null` stored in place of an object (a merge errors in MongoDB).

@@ -144,6 +144,23 @@ class ColumnsTest {
     }
 
     @Test
+    void setsEmptiesAndUnsetsAListOfEmbeddedDocuments() {
+        String id = client.mutations.createBooking(booking("a", "W1", 2, 7, null));
+        client.mutations.replaceBookings(new BookingFilter().id(id), new BookingReplace().stays(java.util.Arrays.asList(
+                StayInput.builder().room("1").nights(2).build(), StayInput.builder().room("2").build())));
+        assertEquals(2, client.queries.findBookings(new BookingFilter().id(id)).get(0).getStays().size());
+
+        client.mutations.replaceBookings(new BookingFilter().id(id),
+                new BookingReplace().stays(java.util.Collections.<StayInput>emptyList()));
+        assertEquals(0, client.queries.findBookings(new BookingFilter().id(id)).get(0).getStays().size());
+        assertTrue(stored(id).containsKey("stays"));
+
+        client.mutations.updateBookings(new BookingFilter().id(id), new BookingPatch().staysUpdate(new GlStayListUpdate().unset(true)));
+        assertFalse(stored(id).containsKey("stays"));
+        assertNull(client.queries.findBookings(new BookingFilter().id(id)).get(0).getStays());
+    }
+
+    @Test
     void sortsOnTheColumns() {
         client.mutations.createBooking(booking("a", "W2", 1, null, null));
         client.mutations.createBooking(booking("b", "W1", 1, null, null));

@@ -277,7 +277,11 @@ type Booking @glEntity(name: "bookings") {
   label: String!
   ward: Ward! @glField(storage: COLUMNS)
   nurse: Nurse @glField(storage: COLUMNS, prefix: "rn_")
+  stays: [Stay!]
 }
+
+type Stay { room: String! nights: Int }
+input StayInput { room: String! nights: Int }
 
 type Ward { code: String! @glField(name: "c") floor: Int bed: Bed @glField(storage: COLUMNS) }
 
@@ -293,12 +297,12 @@ input BookingFilter @glFilter(entity: "Booking") { id: ID label: String ward: Wa
 input WardFilter @glFilter(entity: "Ward") { code: String floor: Int bed: BedFilter }
 input NurseFilter @glFilter(entity: "Nurse") { name: String }
 input BedFilter @glFilter(entity: "Bed") { number: Int }
-input BookingPatch @glPatch(entity: "Booking") { label: String ward: WardPatch nurse: NursePatch }
+input BookingPatch @glPatch(entity: "Booking") { label: String ward: WardPatch nurse: NursePatch stays: [StayInput!] }
 input WardPatch @glPatch(entity: "Ward") { floor: Int bed: BedPatch }
 input NursePatch @glPatch(entity: "Nurse") { name: String! shift: String }
 input BedPatch @glPatch(entity: "Bed") { number: Int! }
-input BookingReplace @glPatch(entity: "Booking") { ward: WardInput nurse: NurseInput }
-input CustomerReplace @glPatch(entity: "Customer") { previous: AddressInput profile: ProfileInput }
+input BookingReplace @glPatch(entity: "Booking") { ward: WardInput nurse: NurseInput stays: [StayInput!] }
+input CustomerReplace @glPatch(entity: "Customer") { previous: AddressInput profile: ProfileInput addresses: [AddressInput!] }
 
 extend type Query {
   findCustomers(filter: CustomerFilter): [Customer!]! @glData(entity: "Customer")
