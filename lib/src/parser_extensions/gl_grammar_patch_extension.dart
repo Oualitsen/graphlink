@@ -10,6 +10,8 @@ import 'package:graphlink/src/model/token_info.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
 
 enum GLPatchOperator {
   inc,
@@ -28,7 +30,7 @@ enum GLPatchOperator {
   String get memberName => name;
 }
 
-enum GLPatchMemberKind { set, update, nested }
+enum GLPatchMemberKind { set, update, nested, replace, unset }
 
 /// What a member of a `@glPatch` input stands for.
 class GLPatchMember {
@@ -36,7 +38,10 @@ class GLPatchMember {
   final GLField entityField;
   final String storedName;
 
-  const GLPatchMember(this.kind, {required this.entityField, required this.storedName});
+  /// The keys, inside the object, of an embedded object kept as columns: replace and unset write them one by one. Empty otherwise.
+  final List<String> columnKeys;
+
+  const GLPatchMember(this.kind, {required this.entityField, required this.storedName, this.columnKeys = const []});
 }
 
 /// The end of a list that `pop` removes from.
@@ -109,8 +114,14 @@ extension GLGrammarPatchExtension on GLParser {
     if (types.containsKey(token)) {
       if (entityField.type.isList) fail('a list of embedded documents cannot be patched');
       final nested = inputs[field.type.token];
-      if (field.type.isList || nested == null || !nested.hasDirective(glPatch) || _patchTargetName(nested) != token) {
-        fail('needs a $glPatch input of $token');
+      final shape = 'needs a $glPatch input of $token or an input shaped like $token';
+      if (field.type.isList || nested == null || nested.hasDirective(glFilter)) fail(shape);
+      if (!nested.hasDirective(glPatch)) {
+        checkDocument(fail, nested, types[token]!, {});
+      } else if (_patchTargetName(nested) != token) {
+        fail(shape);
+      } else if (entityField.type.nullable) {
+        _requireComplete(fail, nested, types[token]!, entityPath);
       }
       return entityField;
     }
@@ -127,10 +138,42 @@ extension GLGrammarPatchExtension on GLParser {
     return entityField;
   }
 
+  bool _isEmbedded(GLField entityField) => types.containsKey(entityField.type.firstType.token);
+
   bool _hasUpdateMember(GLField field, GLField entityField) {
     final type = entityField.type;
+    if (_isEmbedded(entityField)) return field.type.nullable && type.nullable;
     final nestedList = type is GLListType && type.type is GLListType;
-    return field.type.nullable && !nestedList && !types.containsKey(type.firstType.token);
+    return field.type.nullable && !nestedList;
+  }
+
+  List<String> _columnKeysOf(GLField entityField) {
+    if (columnsPrefixOf(entityField) == null) return const [];
+    return storedKeysOf(types[entityField.type.token]!).keys.toList();
+  }
+
+  /// The first required member of [type] that [patch] does not set as non-null, as `Type.member`; null when none.
+  String? firstUnsetRequiredMember(GLInputDefinition patch, GLTypeDefinition type) {
+    for (final member in storedFieldsOf(type)) {
+      if (member.type.nullable || isResolved(member)) continue;
+      final given = patch.getFieldByName(member.name.token);
+      final name = '${type.token}.${member.name.token}';
+      if (given == null || given.type.nullable) return name;
+      final nested = inputs[given.type.token];
+      if (nested != null && nested.hasDirective(glPatch)) {
+        final inner = firstUnsetRequiredMember(nested, types[member.type.token]!);
+        if (inner != null) return inner;
+      }
+    }
+    return null;
+  }
+
+  /// A merge into an optional object may find none, and writes only what it names: it must name every required member.
+  void _requireComplete(Never Function(String) fail, GLInputDefinition patch, GLTypeDefinition type, String path) {
+    final missing = firstUnsetRequiredMember(patch, type);
+    if (missing != null) {
+      fail('$path is optional, so a merge into it must set every required member as non-null: ${patch.token} lacks $missing');
+    }
   }
 
   String _updateMemberName(GLField field) => '${field.name.token}Update';
@@ -151,19 +194,25 @@ extension GLGrammarPatchExtension on GLParser {
   void _expandPatch(GLInputDefinition input, Map<GLField, GLField> fields) {
     final members = <GLField>[];
     void add(GLField field, GLPatchMemberKind kind, GLField entityField) {
-      patchMembers[field] = GLPatchMember(kind, entityField: entityField, storedName: storedNameOf(entityField));
+      final embeddedKeys = kind == GLPatchMemberKind.replace || kind == GLPatchMemberKind.unset;
+      patchMembers[field] = GLPatchMember(kind,
+          entityField: entityField,
+          storedName: storedNameOf(entityField),
+          columnKeys: embeddedKeys ? _columnKeysOf(entityField) : const []);
       members.add(field);
     }
 
     for (final entry in fields.entries) {
       final field = entry.key;
       final entityField = entry.value;
-      final nested = types.containsKey(entityField.type.firstType.token);
-      add(field, nested ? GLPatchMemberKind.nested : GLPatchMemberKind.set, entityField);
+      final embedded = _isEmbedded(entityField);
+      final merges = embedded && inputs[field.type.token]!.hasDirective(glPatch);
+      final kind = !embedded ? GLPatchMemberKind.set : (merges ? GLPatchMemberKind.nested : GLPatchMemberKind.replace);
+      add(field, kind, entityField);
       if (!_hasUpdateMember(field, entityField)) continue;
       final update = _updateType(entityField, field);
       add(_patchField(field.name.ofNewName(_updateMemberName(field)), _namedType(update.token)),
-          GLPatchMemberKind.update, entityField);
+          embedded ? GLPatchMemberKind.unset : GLPatchMemberKind.update, entityField);
     }
     input.replaceFields(members);
   }
@@ -175,6 +224,7 @@ extension GLGrammarPatchExtension on GLParser {
     final valueType = entityField.type.firstType.token;
     final name = 'GL${valueType[0].toUpperCase()}${valueType.substring(1)}'
         '${list ? 'List' : ''}${required ? 'Required' : ''}Update';
+    final embedded = types.containsKey(valueType);
     final shape = '$valueType $list $required';
     final existing = inputs[name];
     if (existing != null && generatedUpdateTypes.containsKey(existing)) {
@@ -183,9 +233,11 @@ extension GLGrammarPatchExtension on GLParser {
     }
     _rejectDeclared(name);
     final operators = [
-      if (list) ..._listUpdateOperators else ..._scalarUpdateOperators(valueType),
-      if (!required) GLPatchOperator.unset,
-      GLPatchOperator.setOnInsert,
+      if (embedded) ...[GLPatchOperator.unset] else ...[
+        if (list) ..._listUpdateOperators else ..._scalarUpdateOperators(valueType),
+        if (!required) GLPatchOperator.unset,
+        GLPatchOperator.setOnInsert,
+      ],
     ];
     final fields = [
       for (final operator in operators)

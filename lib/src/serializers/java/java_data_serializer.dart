@@ -275,9 +275,23 @@ class JavaDataSerializer {
       case GLPatchMemberKind.nested:
         statement = '$name.writeTo(update, prefix + "${grammar.nestedStoredPrefixOf(member.entityField)}");';
         break;
+      case GLPatchMemberKind.replace:
+        statement = member.columnKeys.isEmpty
+            ? 'update.add("${grammar.store.dialect.setOperator}", $key, $name.toStore());'
+            : 'update.replace("${grammar.store.dialect.setOperator}", "${_unsetOperator()}", prefix + "${grammar.nestedStoredPrefixOf(member.entityField)}", $name.toStore(), ${_keys(member)});';
+        break;
+      case GLPatchMemberKind.unset:
+        statement = member.columnKeys.isEmpty
+            ? '$name.writeTo(update, $key, ${_tagger(input, member.entityField)});'
+            : 'for (String column : ${_keys(member)}) { $name.writeTo(update, prefix + "${grammar.nestedStoredPrefixOf(member.entityField)}" + column, ${_tagger(input, member.entityField)}); }';
+        break;
     }
     return serializer.codeGenUtils.ifStatement(condition: '$name != null', ifBlockStatements: [statement]);
   }
+
+  String _unsetOperator() => grammar.store.dialect.updateTerm(GLPatchOperator.unset).name;
+
+  String _keys(GLPatchMember member) => 'new String[] {${member.columnKeys.map(javaLiteral).join(', ')}}';
 
   String _writeUpdate(GLInputDefinition input) => serializer.codeGenUtils.createMethod(
       returnType: 'public void',

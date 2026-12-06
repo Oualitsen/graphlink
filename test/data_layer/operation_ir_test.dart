@@ -19,7 +19,7 @@ type Counter @glEntity { key: Int! @glId }
 type Address { city: String! zip: String }
 
 input UserFilter @glFilter(entity: "User") { name: String }
-input UserPatch @glPatch(entity: "User") { name: String }
+input UserPatch @glPatch(entity: "User") { name: String tags: [String!] }
 input OrderFilter @glFilter(entity: "Order") { total: Float }
 input AddressFilter @glFilter(entity: "Address") { city: String }
 input AddressInput { city: String! }
@@ -213,6 +213,32 @@ void main() {
           () => parse('$model input I { key: Int } '
               'type Query { a: String } extend type Mutation @glData(entity: "Counter") { m(i: I!): Int! }'),
           rejects('I must set Counter.key'));
+    });
+  });
+
+  group('an upsert', () {
+    String upsert(String patch, {String filter = 'name: String'}) => '''
+type User @glEntity { id: ID! @glId name: String! tags: [String!]! home: Home }
+type Home { city: String! zip: String! }
+input Filter @glFilter(entity: "User") { $filter }
+input HomePatch @glPatch(entity: "Home") { city: String! zip: String }
+input Patch @glPatch(entity: "User") { $patch }
+type Query { a: String }
+extend type Mutation @glData(entity: "User") { save(filter: Filter!, patch: Patch!): GLUpsertResult! }
+''';
+
+    test('needs a source for every required field', () {
+      expect(() => parse(upsert('name: String')), rejects('an upsert can insert, and User.tags is required'));
+    });
+
+    test('takes it from a non-null field, setOnInsert or an equality in the filter', () {
+      parse(upsert('name: String tags: [String!]!'));
+      parse(upsert('name: String tags: [String!]'));
+      parse(upsert('tags: [String!]!'));
+    });
+
+    test('does not count a merge into an object that may not exist', () {
+      expect(() => parse(upsert('name: String tags: [String!] home: HomePatch')), rejects('lacks Home.zip'));
     });
   });
 

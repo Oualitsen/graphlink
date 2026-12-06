@@ -10,6 +10,8 @@ import 'package:graphlink/src/model/gl_type_definition.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_data_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_patch_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_sort_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
@@ -264,6 +266,8 @@ extension GLGrammarOperationExtension on GLParser {
       kind = GLOperationKind.updateMany;
     } else if (returned == glUpsertResult) {
       kind = GLOperationKind.upsert;
+      _requireInsertable(s, entity, inputs[filter.definition.type.firstType.token]!,
+          inputs[patch.definition.type.firstType.token]!);
     } else {
       s.fail('an update returns $glUpdateResult, $glUpsertResult or ${entity.token}');
     }
@@ -271,6 +275,43 @@ extension GLGrammarOperationExtension on GLParser {
         filter: filter.definition,
         patch: patch?.definition,
         rejectsEmptyFilter: !s.field.hasDirective(glAllowEmptyFilter));
+  }
+
+  /// An upsert that finds nothing inserts the filter's equalities and what the patch sets: every required field needs a source.
+  void _requireInsertable(_Signature s, GLTypeDefinition entity, GLInputDefinition filter, GLInputDefinition patch) {
+    final covered = <GLField>{};
+    for (final field in patch.fields) {
+      final member = patchMemberOf(field);
+      if (member == null) continue;
+      switch (member.kind) {
+        case GLPatchMemberKind.update:
+          covered.add(member.entityField);
+          break;
+        case GLPatchMemberKind.set:
+        case GLPatchMemberKind.replace:
+          if (!field.type.nullable) covered.add(member.entityField);
+          break;
+        case GLPatchMemberKind.nested:
+          final target = types[member.entityField.type.firstType.token]!;
+          if (!field.type.nullable && firstUnsetRequiredMember(inputs[field.type.token]!, target) == null) {
+            covered.add(member.entityField);
+          }
+          break;
+        case GLPatchMemberKind.unset:
+          break;
+      }
+    }
+    for (final field in filter.fields) {
+      final member = filterMemberOf(field);
+      if (member != null && member.kind == GLFilterMemberKind.equality && member.entityField != null) {
+        covered.add(member.entityField!);
+      }
+    }
+    for (final field in storedFieldsOf(entity)) {
+      if (field.type.nullable || field.hasDirective(glId) || covered.contains(field)) continue;
+      s.fail('an upsert can insert, and ${entity.token}.${field.name.token} is required: set it in ${patch.token} with a '
+          'non-null field or setOnInsert, or filter on it');
+    }
   }
 
   void _requireSameEntity(_Signature s, _Argument? argument, GLTypeDefinition entity) {
@@ -289,65 +330,66 @@ extension GLGrammarOperationExtension on GLParser {
     if (returned.isList != many || returned.firstType.token != id) {
       s.fail('an insert returns the id: ${many ? '[$id!]!' : '$id!'}');
     }
-    _checkDocument(s, inputs[document.definition.type.firstType.token]!, entity, {});
+    checkDocument(s.fail, inputs[document.definition.type.firstType.token]!, entity, {});
     return GLDataOperation(s.field, many ? GLOperationKind.insertMany : GLOperationKind.insertOne, entity,
         document: document.definition);
   }
 
   /// Every input field must have a place in [target], and every non-null field of [target] a value.
-  void _checkDocument(_Signature s, GLInputDefinition input, GLTypeDefinition target, Set<GLInputDefinition> visited) {
+  void checkDocument(
+      Never Function(String) fail, GLInputDefinition input, GLTypeDefinition target, Set<GLInputDefinition> visited) {
     if (!visited.add(input)) return;
     final set = <GLField>{};
     final members = <GLDocumentMember>[];
     for (final field in input.fields) {
       final path = '${input.token}.${field.name.token}';
       final name = field.mapFieldTo(target.token) ?? field.name.token;
-      final stored = target.getFieldByName(name) ?? s.fail('$path: ${target.token} has no field $name');
-      if (isResolved(stored)) s.fail('$path: ${target.token}.$name is resolved, so it cannot be inserted');
-      _checkDocumentValue(s, path, field.type, stored.type, '${target.token}.$name', visited);
+      final stored = target.getFieldByName(name) ?? fail('$path: ${target.token} has no field $name');
+      if (isResolved(stored)) fail('$path: ${target.token}.$name is resolved, so it cannot be inserted');
+      _checkDocumentValue(fail, path, field.type, stored.type, '${target.token}.$name', visited);
       if (!field.type.nullable) set.add(stored);
       members.add(GLDocumentMember(field, stored, storedKeyOf(stored)));
     }
-    _addDocumentShape(s, input, GLDocumentShape(target, members));
+    _addDocumentShape(fail, input, GLDocumentShape(target, members));
     for (final field in storedFieldsOf(target)) {
       // Only an `ID` can be generated.
       final generated = field.hasDirective(glId) && field.type.token == 'ID';
       if (!field.type.nullable && !generated && !set.contains(field)) {
-        s.fail('${input.token} must set ${target.token}.${field.name.token} with a non-null field');
+        fail('${input.token} must set ${target.token}.${field.name.token} with a non-null field');
       }
     }
     visited.remove(input);
   }
 
-  void _addDocumentShape(_Signature s, GLInputDefinition input, GLDocumentShape shape) {
+  void _addDocumentShape(Never Function(String) fail, GLInputDefinition input, GLDocumentShape shape) {
     String stored(GLDocumentShape of) =>
         of.members.map((m) => '${m.field.name.token}:${m.storedName}:${storeTagOf(m.target)}').join(',');
     final existing = documentShapes[input];
     if (existing != null && stored(existing) != stored(shape)) {
-      s.fail('${input.token} would be stored differently as ${existing.target.token} and as ${shape.target.token}: '
+      fail('${input.token} would be stored differently as ${existing.target.token} and as ${shape.target.token}: '
           'declare one input for each');
     }
     documentShapes[input] = shape;
   }
 
   void _checkDocumentValue(
-      _Signature s, String path, GLType given, GLType stored, String storedPath, Set<GLInputDefinition> visited) {
+      Never Function(String) fail, String path, GLType given, GLType stored, String storedPath, Set<GLInputDefinition> visited) {
     if (given is GLListType && stored is GLListType) {
-      if (given.type.nullable && !stored.type.nullable) s.fail('$path: the elements of $storedPath are non-null');
-      _checkDocumentValue(s, path, given.type, stored.type, storedPath, visited);
+      if (given.type.nullable && !stored.type.nullable) fail('$path: the elements of $storedPath are non-null');
+      _checkDocumentValue(fail, path, given.type, stored.type, storedPath, visited);
       return;
     }
     if (given is GLListType || stored is GLListType) {
-      s.fail('$path: $storedPath is ${stored is GLListType ? 'a list' : 'not a list'}');
+      fail('$path: $storedPath is ${stored is GLListType ? 'a list' : 'not a list'}');
     }
     final embedded = types[stored.token];
     if (embedded == null) {
-      if (given.token != stored.token) s.fail('$path: $storedPath is a ${stored.token}');
+      if (given.token != stored.token) fail('$path: $storedPath is a ${stored.token}');
       return;
     }
     final nested = inputs[given.token];
-    if (nested == null) s.fail('$path: needs an input shaped like ${embedded.token}');
-    _checkDocument(s, nested, embedded, visited);
+    if (nested == null) fail('$path: needs an input shaped like ${embedded.token}');
+    checkDocument(fail, nested, embedded, visited);
   }
 
   void _checkEmptyFilterDirective(_Signature s, GLDataOperation operation) {
