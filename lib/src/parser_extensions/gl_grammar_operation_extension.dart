@@ -285,7 +285,8 @@ extension GLGrammarOperationExtension on GLParser {
       if (member == null) continue;
       switch (member.kind) {
         case GLPatchMemberKind.update:
-          covered.add(member.entityField);
+          final update = inputs[field.type.token]!;
+          if (update.fields.any((f) => patchOperatorOf(f) == GLPatchOperator.setOnInsert)) covered.add(member.entityField);
           break;
         case GLPatchMemberKind.set:
         case GLPatchMemberKind.replace:
