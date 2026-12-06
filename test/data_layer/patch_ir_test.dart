@@ -197,6 +197,26 @@ input P @glPatch(entity: "User") { address: AddressInput }
       expect(unset.storedName, 'address');
     });
 
+    test('a list of embedded objects is replaced whole and can be unset when optional', () {
+      final parser = parse('''
+type User @glEntity { id: ID! @glId stays: [Stay!] must: [Stay!]! }
+type Stay { room: String! }
+input StayInput { room: String! }
+input P @glPatch(entity: "User") { stays: [StayInput!] must: [StayInput!] }
+type Query { a: String }
+''');
+      expect(membersOf(parser.inputs['P']!), {'stays': '[StayInput!]', 'staysUpdate': 'GLStayListUpdate', 'must': '[StayInput!]'});
+      expect(membersOf(parser.inputs['GLStayListUpdate']!), {'unset': 'Boolean'});
+      expect(parser.patchMemberOf(parser.inputs['P']!.getFieldByName('stays')!)!.kind, GLPatchMemberKind.replace);
+    });
+
+    test('a list of embedded objects takes a list of inputs shaped like the type', () {
+      for (final declared in ['previous: AddressInput', 'previous: [AddressPatch!]', 'previous: [String!]']) {
+        expect(() => parse('$entities input AddressInput { city: String zip: String! } input AddressPatch @glPatch(entity: "Address") { city: String zip: String! } input P @glPatch(entity: "User") { $declared }'),
+            rejects('P.previous:'));
+      }
+    });
+
     test('a required object cannot be unset', () {
       final parser = parse('''
 type User @glEntity { id: ID! @glId home: Address! }
@@ -318,7 +338,7 @@ input P @glPatch(entity: "User") { age: Int }
       check('''
 input P @glPatch(entity: "User") { previous: A }
 input A @glPatch(entity: "Address") { city: String }
-''', 'P.previous: a list of embedded documents cannot be patched');
+''', 'P.previous: a list of embedded documents is replaced whole');
     });
 
     test('a nested patch of another type', () {

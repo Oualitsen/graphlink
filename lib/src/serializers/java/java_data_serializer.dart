@@ -277,7 +277,7 @@ class JavaDataSerializer {
         break;
       case GLPatchMemberKind.replace:
         statement = member.columnKeys.isEmpty
-            ? 'update.add("${grammar.store.dialect.setOperator}", $key, $name.toStore());'
+            ? 'update.add("${grammar.store.dialect.setOperator}", $key, ${_stored(input, member.entityField, field.type, name)});'
             : 'update.replace("${grammar.store.dialect.setOperator}", "${_unsetOperator()}", prefix + "${grammar.nestedStoredPrefixOf(member.entityField)}", $name.toStore(), ${_keys(member)});';
         break;
       case GLPatchMemberKind.unset:
