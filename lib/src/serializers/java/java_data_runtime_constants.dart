@@ -258,6 +258,17 @@ public final class GLUpdate {
         operators.computeIfAbsent(operator, key -> new LinkedHashMap<>()).put(path, value);
     }
 
+    /** Writes the columns of an object: the ones the document holds are set, the others are removed. */
+    public void replace(String set, String unset, String prefix, Map<String, Object> document, String[] columns) {
+        for (String column : columns) {
+            if (document.containsKey(column)) {
+                add(set, prefix + column, document.get(column));
+            } else {
+                add(unset, prefix + column, "");
+            }
+        }
+    }
+
     public void addEach(String operator, String path, List<Object> values) {
         add(operator, path, Collections.singletonMap("$each", values));
     }

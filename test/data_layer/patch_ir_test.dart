@@ -102,7 +102,7 @@ void main() {
         'tag': 'Tag', 'tagUpdate': 'GLTagUpdate',
         'scores': '[Int!]', 'scoresUpdate': 'GLIntListUpdate',
         'labels': '[String]', 'labelsUpdate': 'GLStringListRequiredUpdate',
-        'address': 'AddressPatch',
+        'address': 'AddressPatch', 'addressUpdate': 'GLAddressUpdate',
         'matrix': '[[Int!]!]',
       });
     });
@@ -128,7 +128,7 @@ void main() {
           unorderedEquals([
             'GLStringUpdate', 'GLStringRequiredUpdate', 'GLIntUpdate', 'GLIntRequiredUpdate', 'GLBooleanUpdate',
             'GLStatusUpdate', 'GLDateTimeUpdate', 'GLMoneyUpdate', 'GLTagUpdate', 'GLIntListUpdate',
-            'GLStringListRequiredUpdate',
+            'GLStringListRequiredUpdate', 'GLAddressUpdate',
           ]));
     });
 
@@ -173,6 +173,108 @@ void main() {
         GLPatchOperator.inc, GLPatchOperator.mul, GLPatchOperator.min, GLPatchOperator.max, GLPatchOperator.unset,
         GLPatchOperator.setOnInsert,
       ]);
+    });
+  });
+
+  group('embedded objects', () {
+    const replacing = '''
+input AddressInput { city: String  zip: String! }
+input P @glPatch(entity: "User") { address: AddressInput }
+''';
+
+    test('an input shaped like the type replaces the object', () {
+      final parser = parse('$entities$replacing');
+      expect(parser.patchMemberOf(parser.inputs['P']!.getFieldByName('address')!)!.kind, GLPatchMemberKind.replace);
+      expect(parser.documentShapes.containsKey(parser.inputs['AddressInput']), isTrue);
+    });
+
+    test('an optional object gets an update with unset only', () {
+      final parser = parse('$entities$replacing');
+      expect(membersOf(parser.inputs['P']!).keys, ['address', 'addressUpdate']);
+      expect(membersOf(parser.inputs['GLAddressUpdate']!), {'unset': 'Boolean'});
+      final unset = parser.patchMemberOf(parser.inputs['P']!.getFieldByName('addressUpdate')!)!;
+      expect(unset.kind, GLPatchMemberKind.unset);
+      expect(unset.storedName, 'address');
+    });
+
+    test('a required object cannot be unset', () {
+      final parser = parse('''
+type User @glEntity { id: ID! @glId home: Address! }
+type Address { city: String! }
+input AddressInput { city: String! }
+input P @glPatch(entity: "User") { home: AddressInput }
+type Query { a: String }
+''');
+      expect(membersOf(parser.inputs['P']!).keys, ['home']);
+    });
+
+    test('columns replace and unset write every column of the object', () {
+      final parser = parse('''
+type User @glEntity { id: ID! @glId home: Home @glField(storage: COLUMNS, prefix: "h_") }
+type Home { city: String! zip: String @glField(name: "z") }
+input HomeInput { city: String! zip: String }
+input P @glPatch(entity: "User") { home: HomeInput }
+type Query { a: String }
+''');
+      expect(parser.patchMemberOf(parser.inputs['P']!.getFieldByName('home')!)!.columnKeys, ['city', 'z']);
+      expect(parser.patchMemberOf(parser.inputs['P']!.getFieldByName('homeUpdate')!)!.columnKeys, ['city', 'z']);
+    });
+
+    test('an input that does not fit the type is rejected', () {
+      expect(
+          () => parse('''$entities
+input AddressInput { city: String }
+input P @glPatch(entity: "User") { address: AddressInput }
+'''),
+          rejects('AddressInput must set Address.zip with a non-null field'));
+    });
+
+    test('a filter cannot replace an object', () {
+      expect(
+          () => parse('''$entities
+input AddressFilter @glFilter(entity: "Address") { city: String }
+input P @glPatch(entity: "User") { address: AddressFilter }
+'''),
+          rejects('P.address: needs a @glPatch input of Address or an input shaped like Address'));
+    });
+  });
+
+  group('a merge into an optional object', () {
+    void check(String patch, String message) => expect(() => parse('$entities$patch'), rejects(message));
+
+    test('must set every required member as non-null', () {
+      check('''
+input P @glPatch(entity: "User") { address: A }
+input A @glPatch(entity: "Address") { city: String }
+''', 'P.address: User.address is optional, so a merge into it must set every required member as non-null: A lacks Address.zip');
+      check('''
+input P @glPatch(entity: "User") { address: A }
+input A @glPatch(entity: "Address") { zip: String }
+''', 'A lacks Address.zip');
+    });
+
+    test('is free into a required object', () {
+      parse('''
+type User @glEntity { id: ID! @glId home: Address! }
+type Address { city: String! zip: String! }
+input P @glPatch(entity: "User") { home: A }
+input A @glPatch(entity: "Address") { city: String }
+type Query { a: String }
+''');
+    });
+
+    test('checks the objects nested in it', () {
+      expect(
+          () => parse('''
+type User @glEntity { id: ID! @glId address: Address }
+type Geo { lat: Float! }
+type Address { zip: String! geo: Geo! }
+input P @glPatch(entity: "User") { address: A }
+input A @glPatch(entity: "Address") { zip: String! geo: G! }
+input G @glPatch(entity: "Geo") { lat: Float }
+type Query { a: String }
+'''),
+          rejects('lacks Geo.lat'));
     });
   });
 

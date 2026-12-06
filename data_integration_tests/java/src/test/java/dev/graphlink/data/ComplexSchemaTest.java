@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -292,6 +293,21 @@ class ComplexSchemaTest {
         assertEquals(2, found.getProfile().getContact().getPhones().size());
         assertEquals(1.0, found.getPrevious().getGeo().getLat());
         assertEquals(7.2, found.getPrevious().getGeo().getLng());
+    }
+
+    @Test
+    void replacesAndUnsetsEmbeddedDocuments() {
+        client.mutations.replaceCustomers(new CustomerFilter().id(ann), new CustomerReplace()
+                .previous(AddressInput.builder().city("Lyon").build()));
+        Customer found = customer(ann);
+        assertEquals("Lyon", found.getPrevious().getCity());
+        assertNull(found.getPrevious().getZip());
+        assertNull(found.getPrevious().getGeo());
+
+        client.mutations.updateCustomers(new CustomerFilter().id(ann),
+                new CustomerPatch().previousUpdate(new GlAddressUpdate().unset(true)));
+        assertNull(customer(ann).getPrevious());
+        assertFalse(stored(ann).containsKey("previous"));
     }
 
     @Test

@@ -105,12 +105,42 @@ class ColumnsTest {
     void patchesTheColumns() {
         String id = client.mutations.createBooking(booking("a", "W1", 2, 7, null));
         client.mutations.updateBookings(new BookingFilter().id(id),
-                new BookingPatch().ward(new WardPatch().floor(5).bed(new BedPatch().number(9))).nurse(new NursePatch().shift("day")));
+                new BookingPatch().ward(new WardPatch().floor(5).bed(new BedPatch(9))).nurse(new NursePatch("Joy").shift("day")));
         Document document = stored(id);
         assertEquals(5, document.get("ward_floor"));
         assertEquals(9, document.get("ward_bed_number"));
         assertEquals("day", document.get("rn_shift"));
         assertEquals("W1", document.get("ward_c"));
+    }
+
+    @Test
+    void replacesTheColumns() {
+        String id = client.mutations.createBooking(booking("a", "W1", 2, 7,
+                NurseInput.builder().name("Ann").shift("night").build()));
+        client.mutations.replaceBookings(new BookingFilter().id(id), new BookingReplace()
+                .ward(WardInput.builder().code("W9").build())
+                .nurse(NurseInput.builder().name("Joy").build()));
+        Document document = stored(id);
+        assertEquals("W9", document.get("ward_c"));
+        assertFalse(document.containsKey("ward_floor"));
+        assertFalse(document.containsKey("ward_bed_number"));
+        assertEquals("Joy", document.get("rn_name"));
+        assertFalse(document.containsKey("rn_shift"));
+        Booking found = client.queries.findBookings(new BookingFilter().id(id)).get(0);
+        assertNull(found.getWard().getBed());
+        assertEquals("Joy", found.getNurse().getName());
+    }
+
+    @Test
+    void unsetsTheColumns() {
+        String id = client.mutations.createBooking(booking("a", "W1", 2, 7,
+                NurseInput.builder().name("Ann").shift("night").build()));
+        client.mutations.updateBookings(new BookingFilter().id(id), new BookingPatch().nurseUpdate(new GlNurseUpdate().unset(true)));
+        Document document = stored(id);
+        assertFalse(document.containsKey("rn_name"));
+        assertFalse(document.containsKey("rn_shift"));
+        assertEquals("W1", document.get("ward_c"));
+        assertNull(client.queries.findBookings(new BookingFilter().id(id)).get(0).getNurse());
     }
 
     @Test

@@ -1,73 +1,58 @@
 # Data layer: storage layout and stored copies
 
-Status 2026-12-06: stage 2 `COLUMNS` built for MongoDB (see "Built: COLUMNS"); stage 1 (stored entity copies) not built. Decisions come from "Storage layout" in `data-layer-mongo.md`; this file
+Status 2026-12-06: stage 2 `COLUMNS` built for MongoDB (see "Built: COLUMNS"); stage 1 (stored entity copies) dropped: copies are separate snapshot types (see "Decided: copies are snapshot types"). Decisions come from "Storage layout" in `data-layer-mongo.md`; this file
 holds the review notes and the implementation steps. Related: "Embedded objects: replace or merge" and "Target entity"
 in the same plan, `data-layer-handover.md`.
 
 ## Goal
 
-Write and read **stored copies of an entity** (the user's real data keeps intentional copies of referenced documents),
-and leave room for other layouts later (`COLUMNS`, SQL `JSON` / `JSONB` / `XML`).
+Storage layouts of embedded objects (`COLUMNS` now, SQL `JSON` / `JSONB` / `XML` later). Stored copies of referenced
+documents (the user's real data keeps them on purpose) are declared as their own embedded types, not as the entity.
 
-## Build in two stages
-
-The clinic data only needs stage 1. Stage 2 rewrites every path computation, so it waits for a real need (SQL).
+## Stages
 
 | Stage | Scope | Touches |
 |---|---|---|
-| 1 | `@glField(storage: DOCUMENT)` on a field whose type is an entity: a stored copy | guard, IR checks, `toStore` / `fromStore` of the copy, patch and filter targets |
+| 1 | ~~`@glField(storage: DOCUMENT)` on an entity-typed field~~: dropped, copies are snapshot types | |
 | 2 | `COLUMNS` (and later `JSON`, `JSONB`, `XML`): a per-entity layout, schema path to store path | `toStore` / `fromStore` in 7 languages, filters, patches, sort, projections, replace / unset commands |
 
-## Stage 1: stored copies
+## Decided: copies are snapshot types (2026-12-06)
 
-### Declaration
+A stored copy of another document is declared as its own embedded type. An entity-typed field stays an error unless it
+is `@glResolved`; `storage:` does not lift it. Stage 1 (embedding the entity itself) is dropped.
 
 ```graphql
+type RoomSnapshot {
+  id: ObjectId! @glField(name: "_id")   # custom scalar stored as objectId
+  number: String!
+  ward: String!
+}
+
 type Patient @glEntity(name: "patients") {
   id: ID! @glId
-  room: Room @glField(storage: DOCUMENT)       # copy of a Room document
-  doctor: Doctor @glResolved(by: ["doctorId"]) # fetched, not stored
+  room: RoomSnapshot                    # stored copy
+  doctor: Doctor @glResolved(by: ["doctorId"])
   doctorId: ID!
 }
 ```
 
-- `directive @glField(name: String, storage: GLStorage)`, enum `GLStorage { DOCUMENT }` (more values with stage 2).
-- An entity-typed field needs `@glResolved` or `storage`; both is an error; neither keeps today's error, with a message
-  naming both ways out.
-- `storage` is valid only on a field whose type is an entity or embedded type (or a list of them). On a scalar, enum or
-  map field it is an error. `DOCUMENT` on an embedded type is allowed and means the default.
-- Which values a store accepts is a dialect capability checked in the IR (MongoDB: `DOCUMENT`).
+Why:
 
-### `toStore` / `fromStore`
+- **A copy is a snapshot.** Adding a required field to `Room` would make every copy stored before the change fail
+  `fromStore`, in another collection, undetectable at generation time. A snapshot type changes only when its declaration
+  does.
+- Partial copies (id and names only, as in the real data) are just smaller snapshot types.
+- Resolved fields of the entity are not an issue (a copy of the entity could not resolve them).
+- The copy holds only what is declared, not every field of the entity (sensitive fields stay out).
+- Cost: one more type; filters, patches and inputs are the snapshot's own; building a snapshot from the entity is
+  manual until in-memory mappers (`@glMapsTo`) come.
 
-- A copy is written like the entity's own document: stored names (`@glField(name:)`), codecs, `_id` included (the
-  `@glId` field of the copy is stored as `_id`, tag per its scalar, e.g. `objectId`).
-- Today the IR (`documentShapes`, `storeTagOf`, `storedNameOf`) treats an entity-typed field as an error; it must
-  treat a copy as an embedded document of the entity type. Serializers keep calling the same generated methods; the
-  decision "this field is a document, of this type" is made in the IR.
-- `fromStore` of a copy builds the entity class from the nested document. Resolved fields of the copied entity are not
-  resolved (only root documents are): see "Open".
-- Insert inputs (shaped like the entity, see "Target entity"): a field holding a copy takes an input shaped like the
-  copied entity, required fields (`id` included) non-null.
-
-### Patches and filters
-
-- Merge into a copy: a nested `@glPatch(entity: "Room")` input writes dotted paths (`room.name`). Today a nested patch
-  targets an embedded type; the rule becomes "an embedded type or the entity of a stored copy".
-- Replace: a plain input shaped like `Room` (required `id` included) writes the whole copy, as for embedded objects.
-- Unset: optional copy fields get `<field>Update { unset }` like other optional embedded fields (decided in "Embedded
-  objects: replace or merge").
-- Nested filters on copy fields (`room.name`): same rule, nested `@glFilter(entity: "Room")`.
-
-### Mongo commands
-
-No new command shapes for stage 1: `$set` of a whole object, `$set` of dotted paths, `$unset`. The command language
-already carries them; the change is which fields the IR lets through. Contract cases for copies go in
-`data_integration_tests/cases/binder_cases.json`.
+To do: the error message at `gl_grammar_entity_extension.dart` (entity-typed field) also suggests declaring a snapshot
+type. Not tried on real data: the `_id` inside a snapshot through a custom scalar stored as `objectId`.
 
 ## Corrections to the design (found in review, 2026-12-06)
 
-1. **Replace has one rule.** The "replace or merge" table says fields not given are written as null; the `COLUMNS` text
+1. **Replace has one rule** (decided: omitted optional members are absent; built). The "replace or merge" table says fields not given are written as null; the `COLUMNS` text
    says replace unsets the optional ones not given. Decide once, for sub-documents and columns:
    - Sub-document: the whole object is `$set`; omitted optional members are absent from the stored object (same as
      `toStore` on insert, nulls omitted). Fix the table, which says "written as null".
@@ -76,8 +61,8 @@ already carries them; the change is which fields the IR lets through. Contract c
 2. **Whole-object filters.** Filtering on an embedded field as a whole is an exact sub-document match in `DOCUMENT`
    layout (field order matters). Decide: reject whole-object filters (filter on members) or keep them with a note.
    `COLUMNS` could not support them without turning them into an AND of leaf matches.
-3. **Nested patches and filters on copies**: the rule above (entity of a stored copy is a valid nested target).
-4. **Resolved fields inside a copy are not resolved.** If `Room` has `@glResolved` fields, a copy cannot resolve them,
+3. ~~Nested patches and filters on copies~~: moot, copies are snapshot types.
+4. ~~Resolved fields inside a copy~~ (moot, copies are snapshot types). If `Room` has `@glResolved` fields, a copy cannot resolve them,
    and a non-null resolved field makes `fromStore` fail on the copy. Options: error at generation when a stored copy's
    entity has a non-null resolved field; or document that copies carry stored fields only. Proposed: the error.
 5. **`storage:` placement**: object-typed fields only (above). `JSON` on MongoDB is out until needed.
@@ -98,23 +83,10 @@ Not before a store needs it. Design kept from the main plan:
 - Selecting `address` projects all its columns; merge writes leaf columns and keeps the partial-object risk of a
   sub-document (an absent object plus `address_zip` leaves a required `address_city` missing).
 
-## Changes by file (stage 1, to confirm when starting)
-
-| Area | File | Change |
-|---|---|---|
-| Directive | `model/internal_directive_declarations.dart`, `built_in_dirctive_definitions.dart` | `storage` argument, `GLStorage` enum |
-| Entity checks | `parser_extensions/gl_grammar_entity_extension.dart` | entity-typed field: resolved or storage; storage placement |
-| Store shapes | `parser_extensions/gl_grammar_store_extension.dart`, `gl_grammar_operation_extension.dart` (`_checkDocument`) | a copy is a document of the entity type |
-| Patches / filters | `gl_grammar_patch_extension.dart`, filter extension | nested target may be the entity of a copy |
-| Serializers | `*_serializer.dart` `toStore` / `fromStore` (7 languages), `java_data_serializer.dart` | none expected beyond what the IR decides; add tests per language |
-| Tests | `test/data_layer/`, `data_integration_tests/fixtures/store_cases.json`, `cases/binder_cases.json` | IR tests first, then the 7-language store cases and the Java suite against MongoDB |
-
 ## Open
 
-- Partial copies (id and names only, as in the real data): a second, smaller type declared by hand today. Whether
-  a copy may be a projection of the entity is not decided.
-- Whether a copy keeps in sync with its source: out of scope, the copies are intentional.
-- Custom scalar stored as `objectId` for the `_id` inside a copy: not tried on real data.
+- Whether a snapshot keeps in sync with its source: out of scope, the copies are intentional.
+- Custom scalar stored as `objectId` for the `_id` inside a snapshot: not tried on real data.
 
 ## Built: COLUMNS (2026-12-06)
 
@@ -140,5 +112,20 @@ Not before a store needs it. Design kept from the main plan:
 - **Tests**: `test/data_layer/storage_ir_test.dart`; `Appointment` in `schema/store.graphql` with seven cases in
   `fixtures/store_cases.json` for the 7 languages; `Booking` in `schema/complex.graphql` and `ColumnsTest.java` against
   MongoDB.
-- Not covered: replace and unset of a whole `COLUMNS` object (they come with the embedded replace / unset design: replace
-  `$set`s the columns given and `$unset`s the optional ones not given, in one update).
+- Replace and unset of a `COLUMNS` object: see "Built: embedded replace and unset".
+
+## Built: embedded replace and unset (2026-12-06)
+
+- **Replace**: a patch field of an embedded type that takes a plain input shaped like the type (checked structurally with
+  `checkDocument`, no `@glMapsTo`) replaces the object (`GLPatchMemberKind.replace`). A `@glPatch` input still merges. A
+  sub-document is `$set` whole, so optional members not given are absent, not null. A `COLUMNS` object `$set`s the
+  columns given and `$unset`s the others, in one update (`GLUpdate.replace`).
+- **Unset**: an optional embedded field gets `<field>Update: GL<Type>Update { unset }` (`GLPatchMemberKind.unset`); a
+  required one gets none. For `COLUMNS` it removes every column (`GLPatchMember.columnKeys`).
+- **Partial-write guard**: a merge into an optional object must set every required member of the type as non-null,
+  recursively through nested merges (`firstUnsetRequiredMember`). A required object merges freely.
+- **Upsert guard**: an upsert must have a source for every required, non-`@glId` field: a non-null patch field, a replace,
+  a complete merge, an `Update` member (setOnInsert) or an equality in the filter.
+- Plain inputs used only by patches are removed from client and server output with the data layer.
+- Not built: lists of embedded objects (whole-list replace, `push`, `addToSet`, `pull`), whole-object filters (decision
+  open), `null` stored in place of an object (a merge errors in MongoDB).

@@ -50,16 +50,16 @@ type Address { city: String! zip: String }
 
 - Entity types and every operation touching them are never served, never in the emitted schema, never in API clients.
 - Exactly one `@glId` per entity, on a non-null field.
-- A field whose type is an entity must say how it is stored: `@glResolved` (fetched, not stored) or
-  `@glField(storage:)` (a stored copy). Without one it is an error (the guard against ORM-style relations). See "Storage
-  layout".
+- A field whose type is an entity must be `@glResolved`; otherwise it is an error (the guard against ORM-style
+  relations). A stored copy of another document is its own embedded type, a snapshot (decided 2026-12-06, see
+  `data-layer-storage-layout.md`).
 - Fields with arguments are an error on entities and on embedded types.
 - Every field type must have a codec (see Values).
 - `@glField(name: "user_name")` on an entity or embedded field sets its stored name (existing databases). `toStore` /
   `fromStore`, filters, patches and sort use it; code keeps the GraphQL name. Allowed only on entity and embedded types; two
   fields with the same stored name are an error. The directive takes more arguments later.
 
-### Storage layout (decided 2026-12-06, not built)
+### Storage layout (decided 2026-12-06; `COLUMNS` built for MongoDB in #617)
 
 Implementation steps and review notes: `data-layer-storage-layout.md`.
 
@@ -68,7 +68,7 @@ Implementation steps and review notes: `data-layer-storage-layout.md`.
 ```graphql
 type Patient @glEntity(name: "patients") {
   id: ID! @glId
-  room: Room @glField(storage: DOCUMENT)             # copy of a Room document, a sub-document
+  room: RoomSnapshot                                 # copy of a Room document: its own embedded type
   doctor: Doctor @glResolved(by: ["doctorId"])       # fetched, not stored
   doctorId: ID!
   address: Address @glField(storage: COLUMNS)        # flattened: address_city, address_zip
@@ -78,9 +78,8 @@ type Patient @glEntity(name: "patients") {
 - `GLStorage { DOCUMENT COLUMNS JSON JSONB XML }`, values added as stores arrive. Which values a store accepts is a
   dialect capability checked in the IR: MongoDB `DOCUMENT`, `COLUMNS` (and maybe `JSON`, a JSON string field);
   Postgres `JSON`, `JSONB`, `XML`, `COLUMNS`.
-- An entity-typed field needs `@glResolved` or `storage`; both is an error. Other embedded types default to the store's
-  natural layout (MongoDB `DOCUMENT`).
-- A stored entity copy is written and read like the entity's own document (`_id` included). Partial copies: open.
+- `storage` applies to embedded types, which default to the store's natural layout (MongoDB `DOCUMENT`). It does not
+  make an entity-typed field storable: copies are snapshot types (stable when the entity changes, partial when needed).
 - `COLUMNS` flattens the embedded object into fields of the parent. Consequences:
   - `toStore` / `fromStore` stop being owned by the embedded type alone: the IR computes the store path of every leaf of
     an entity (schema path → store path) and the serializers render the parent's methods from that layout.
@@ -353,7 +352,7 @@ new FixZip().address(new AddressPatch().zip("69002"))
 | | Replace (input shaped like the type) | Merge (`@glPatch` input) |
 |---|---|---|
 | Command | `$set` of the whole object | `$set` of dotted paths |
-| Fields not given | written as null | kept |
+| Fields not given | absent from the stored object (optional ones) | kept |
 | Stored keys outside the schema | dropped | kept |
 | Object missing | created, complete | created with only what was written |
 | Object `null` | works | MongoDB error |

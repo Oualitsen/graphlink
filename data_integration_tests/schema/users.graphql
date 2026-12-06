@@ -12,7 +12,7 @@ type User @glEntity(name: "users") {
   createdAt: DateTime!
 }
 
-type Address { city: String! zip: String }
+type Address { city: String zip: String }
 
 input UserFilter @glFilter(entity: "User") {
   id: ID
