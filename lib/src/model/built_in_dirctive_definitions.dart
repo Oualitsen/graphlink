@@ -146,6 +146,8 @@ const glResolved = "@glResolved";
 const glResolvedByArg = "by";
 const glData = "@glData";
 const glDataEntityArg = "entity";
+const glDataNativeArg = "native";
+const glDataNativeFileArg = "nativeFile";
 
 /// REST operations — see rest-client-specs.md.
 const glRest = "@glRest";

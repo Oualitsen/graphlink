@@ -11,6 +11,7 @@ import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_data_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_native_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_patch_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_sort_extension.dart';
@@ -32,7 +33,10 @@ enum GLOperationKind {
   updateOne,
 
   /// Deletes one document and returns it.
-  deleteOne
+  deleteOne,
+
+  /// A command written in the schema.
+  native
 }
 
 /// What the generated options of an operation offer.
@@ -52,8 +56,11 @@ class GLDataOperation {
   /// The operation throws at runtime when its filter ends up empty.
   final bool rejectsEmptyFilter;
 
+  /// Set for [GLOperationKind.native].
+  final GLNativeOperation? native;
+
   const GLDataOperation(this.field, this.kind, this.entity,
-      {this.filter, this.patch, this.document, this.rejectsEmptyFilter = false});
+      {this.filter, this.patch, this.document, this.rejectsEmptyFilter = false, this.native});
 
   /// `setOnInsert` only means something when the operation can insert.
   bool get rejectsSetOnInsert => patch != null && kind != GLOperationKind.upsert;
@@ -148,6 +155,13 @@ extension GLGrammarOperationExtension on GLParser {
       final root = types[schema.getByQueryType(type)];
       if (root == null) continue;
       for (final field in root.fields.where((f) => f.hasDirective(glData))) {
+        if (isNative(field)) {
+          final path = '${root.token}.${field.name.token}';
+          final entity = _targetOf(path, field);
+          final native = nativeOperationOf(field, path, entity, query: type == GLQueryType.query);
+          dataOperations[field] = GLDataOperation(field, GLOperationKind.native, entity, native: native);
+          continue;
+        }
         final signature = _signatureOf(root.token, field);
         final operation = type == GLQueryType.query ? _query(signature) : _mutation(signature);
         _checkEmptyFilterDirective(signature, operation);
