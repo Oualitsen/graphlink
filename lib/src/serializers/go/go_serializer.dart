@@ -17,6 +17,7 @@ import 'package:graphlink/src/model/gl_token.dart';
 import 'package:graphlink/src/model/gl_type.dart';
 import 'package:graphlink/src/model/gl_type_definition.dart';
 import 'package:graphlink/src/parser_extensions/gl_validation_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
 import 'package:graphlink/src/serializers/gl_serializer.dart';
 import 'package:graphlink/src/serializers/go/go_mapping_serializer.dart';
 
@@ -464,7 +465,12 @@ class GoSerializer extends GLSerializer {
     }
   }
 
-  String _wireKeyOf(GLField field) => _storing ? grammar.storedNameOf(field) : field.name.token;
+  String _wireKeyOf(GLField field) {
+    if (!_storing) return field.name.token;
+    return grammar.columnsPrefixOf(field) ?? grammar.storedNameOf(field);
+  }
+
+  bool _storesColumns(GLField field) => _storing && grammar.isColumns(field);
 
   String _toJsonMethod(String owner, String name, List<GLField> fields, {String? typename, bool omitUnset = false}) {
     final statements = <String>[
@@ -485,7 +491,7 @@ class GoSerializer extends GLSerializer {
             condition: 'value, err = $encoder($access); err != nil',
             ifBlockStatements: ['return JsonObject{}, glFieldError(${stringLiteral(owner)}, $key, err)'],
           ),
-          'm.Set($key, value)',
+          _storesColumns(f) ? 'GLStoreSetColumns(&m, $key, value)' : 'm.Set($key, value)',
         ];
       }
       if (omitUnset) {
@@ -553,8 +559,9 @@ class GoSerializer extends GLSerializer {
       final key = stringLiteral(_wireKeyOf(f));
       var decoder = _forField(f, () => _decoder(f.type));
       if (f.initialValue != null && !f.type.nullable) decoder = 'glNilable($decoder)';
+      final source = _storesColumns(f) ? 'GLStoreColumns${f.type.nullable ? 'OrNull' : ''}(m, $key)' : 'm[$key]';
       statements.add(codeGenUtils.ifStatement(
-        condition: 'v.${f.codeName}, err = $decoder(m[$key]); err != nil',
+        condition: 'v.${f.codeName}, err = $decoder($source); err != nil',
         ifBlockStatements: ['return $name{}, glFieldError(${stringLiteral(owner)}, $key, err)'],
       ));
     }

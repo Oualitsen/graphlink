@@ -476,7 +476,9 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
       for (final f in fields) forField(f, () => '${pythonStringLiteral(wireKeyOf(f))}: ${toJsonExpr(f.type, 'self.${f.codeName}')}'),
     ];
     final body = entries.isEmpty ? '' : '\n${entries.join(',\n').identPy()}\n';
-    final dict = omitNulls ? 'return {k: v for k, v in {$body}.items() if v is not None}' : 'return {$body}';
+    final dict = omitNulls
+        ? 'return {k: v for k, v in {$body}.items() if v is not None}'
+        : 'return ${flattenColumns('{$body}', fields)}';
     return codeGenUtils.createMethod(
       methodName: storing ? 'to_store' : 'to_json',
       arguments: ['self'],
@@ -504,7 +506,7 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
   }
 
   List<String> _requiredKeyCheck(GLTokenWithFields def, List<GLField> fields) {
-    final keys = fields.where((f) => f.initialValue == null && !f.type.nullable).map((f) => pythonStringLiteral(wireKeyOf(f)));
+    final keys = fields.where((f) => f.initialValue == null && !f.type.nullable && !storesColumns(f)).map((f) => pythonStringLiteral(wireKeyOf(f)));
     if (keys.isEmpty) return const [];
     return [
       codeGenUtils.forEachLoop(
@@ -522,7 +524,12 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
     ];
   }
 
+  @override
+  String columnsRead(bool nullable, String map, String prefix) =>
+      'GLStore.${nullable ? 'columns_or_null' : 'columns'}($map, ${pythonStringLiteral(prefix)})';
+
   String _jsonAccess(GLField f) {
+    if (storesColumns(f)) return storedValueOf(f, 'json', (key) => key);
     final key = pythonStringLiteral(wireKeyOf(f));
     if (f.initialValue != null) return 'json.get($key, ${serializeDefaultLiteral(f.type, f.initialValue)})';
     return f.type.nullable ? 'json.get($key)' : 'json[$key]';

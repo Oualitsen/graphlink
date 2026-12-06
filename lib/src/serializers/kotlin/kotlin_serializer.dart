@@ -1,3 +1,4 @@
+import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/serializers/gl_mapping_serializer.dart';
 import 'package:graphlink/src/serializers/code_generation_mode.dart';
@@ -354,7 +355,7 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
       companionMethods.add(_generateFromJson(fields, def.codeName, def));
     }
     if (grammar.isStoreType(def)) {
-      if (grammar.storeTagsOf(def).isNotEmpty) def.addImport('$importPrefix.client.GLStore');
+      if (grammar.storeTagsOf(def).isNotEmpty || grammar.hasColumns(def)) def.addImport('$importPrefix.client.GLStore');
       inStoreForm(() {
         instanceMethods.add(_generateToJson(fields, def));
         companionMethods.add(_generateFromJson(fields, def.codeName, def));
@@ -544,7 +545,8 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
       ...fields.map((f) => forField(f, () => '"${wireKeyOf(f)}" to ${toJsonExpr(f.type, f.codeName)}')),
     ];
     final omitNulls = context is GLInputDefinition && context.isOneOf;
-    return 'fun ${storing ? 'toStore' : 'toJson'}(): $_mapType = ${codeGenUtils.constructorCall('mapOf', entries)}${omitNulls ? '.filterValues { it != null }' : ''}';
+    final map = '${codeGenUtils.constructorCall('mapOf', entries)}${omitNulls ? '.filterValues { it != null }' : ''}';
+    return 'fun ${storing ? 'toStore' : 'toJson'}(): $_mapType = ${flattenColumns(map, fields)}';
   }
 
   @override
@@ -613,7 +615,7 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
 
   String _generateFromJson(List<GLField> fields, String token, GLToken context) {
     final assignments = fields
-        .map((f) => forField(f, () => '${f.codeName} = ${fromJsonExpr(f.type, 'map["${wireKeyOf(f)}"]')}'))
+        .map((f) => forField(f, () => '${f.codeName} = ${fromJsonExpr(f.type, storedValueOf(f, 'map', (key) => 'map["$key"]'))}'))
         .toList();
     final checks = _requiredFieldChecks(fields, context);
     final name = storing ? 'fromStore' : 'fromJson';
@@ -629,7 +631,7 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
     if (!storing && !grammar.restReachableTypeNames.contains(token)) return const [];
     return [
       for (final field in fields)
-        if (!field.type.nullable && field.initialValue == null)
+        if (!field.type.nullable && field.initialValue == null && !storesColumns(field))
           codeGenUtils.ifStatement(
             condition: 'map["${wireKeyOf(field)}"] == null',
             ifBlockStatements: ['throw IllegalArgumentException("$token.${field.name} is missing or null in the ${storing ? 'stored document' : 'response'}")'],

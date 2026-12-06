@@ -3,6 +3,7 @@ import 'package:graphlink/src/model/gl_token.dart';
 import 'package:graphlink/src/model/gl_type.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_source_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_validation_extension.dart';
 import 'package:graphlink/src/serializers/gl_serializer.dart';
@@ -63,7 +64,31 @@ mixin JsonExpressions on GLSerializer {
     }
   }
 
-  String wireKeyOf(GLField field) => _storing ? grammar.storedNameOf(field) : field.name.token;
+  /// The key of [field] in the map it is written to. A field stored as columns gets the marker and its prefix, which
+  /// [flattenColumns] resolves.
+  String wireKeyOf(GLField field) {
+    if (!_storing) return field.name.token;
+    return grammar.storedKeyOf(field);
+  }
+
+  bool storesColumns(GLField field) => _storing && grammar.isColumns(field);
+
+  /// What `fromStore` reads [field] from: its key in [map], or the columns of [map] that [field] owns.
+  String storedValueOf(GLField field, String map, String Function(String key) index) {
+    if (!storesColumns(field)) return index(wireKeyOf(field));
+    return columnsRead(field.type.nullable, map, grammar.columnsPrefixOf(field)!);
+  }
+
+  /// The members of [map] whose keys start with [prefix], without it; null when [nullable] and none holds a value.
+  String columnsRead(bool nullable, String map, String prefix) =>
+      'GLStore.${nullable ? 'columnsOrNull' : 'columns'}($map, "$prefix")';
+
+  /// Wraps the map `toStore` builds when some of its fields are stored as columns.
+  String flattenColumns(String map, Iterable<GLField> fields) => '${flatStart(fields)}$map${flatEnd(fields)}';
+
+  String flatStart(Iterable<GLField> fields) => _storing && fields.any(grammar.isColumns) ? 'GLStore.flat(' : '';
+
+  String flatEnd(Iterable<GLField> fields) => flatStart(fields).isEmpty ? '' : ')';
 
   /// Writes a value with its Extended JSON tag through the generated store runtime.
   String writeTagged(GLStoreTag tag, String value) => 'GLStore.${tag.write}($value)';

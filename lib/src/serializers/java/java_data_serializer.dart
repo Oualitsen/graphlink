@@ -14,6 +14,7 @@ import 'package:graphlink/src/parser_extensions/gl_grammar_data_projection_exten
 import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_sort_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/serializers/java/java_serializer.dart';
 
@@ -114,7 +115,7 @@ class JavaDataSerializer {
       case GLFilterMemberKind.nested:
         final nested = member.elementMatch
             ? 'query.elementMatch($key, "${dialect.elementMatch}", $name.toStore());'
-            : '$name.writeTo(query, prefix + "${member.storedName}.");';
+            : '$name.writeTo(query, prefix + "${grammar.nestedStoredPrefixOf(member.entityField!)}");';
         return utils.ifStatement(condition: '$name != null', ifBlockStatements: [nested]);
       case GLFilterMemberKind.and:
       case GLFilterMemberKind.or:
@@ -188,12 +189,14 @@ class JavaDataSerializer {
     input
       ..addImport('java.util.Map')
       ..addImport('java.util.LinkedHashMap');
-    if (shape.members.any((m) => grammar.storeTagOf(m.target) != null)) input.addImport('$_package.client.GLStore');
+    if (shape.hasColumns || shape.members.any((m) => grammar.storeTagOf(m.target) != null)) {
+      input.addImport('$_package.client.GLStore');
+    }
     return [
       utils.createMethod(returnType: 'public $_map', methodName: 'toStore', statements: [
         '$_map document = new LinkedHashMap<>();',
         for (final member in shape.members) _documentMember(input, member),
-        'return document;',
+        'return ${shape.hasColumns ? 'GLStore.flat(document)' : 'document'};',
       ]),
     ];
   }
@@ -270,7 +273,7 @@ class JavaDataSerializer {
         statement = '$name.writeTo(update, $key, ${_tagger(input, member.entityField)});';
         break;
       case GLPatchMemberKind.nested:
-        statement = '$name.writeTo(update, prefix + "${member.storedName}.");';
+        statement = '$name.writeTo(update, prefix + "${grammar.nestedStoredPrefixOf(member.entityField)}");';
         break;
     }
     return serializer.codeGenUtils.ifStatement(condition: '$name != null', ifBlockStatements: [statement]);

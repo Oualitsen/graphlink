@@ -16,6 +16,11 @@ private let models: [String: Model] = [
         toStore: { try ($0 as! Customer).toStore() },
         fromJson: { try Customer.fromJson($0) },
         toJson: { ($0 as! Customer).toJson() }),
+    "Appointment": Model(
+        fromStore: { try Appointment.fromStore($0) },
+        toStore: { try ($0 as! Appointment).toStore() },
+        fromJson: { try Appointment.fromJson($0) },
+        toJson: { ($0 as! Appointment).toJson() }),
     "Counter": Model(
         fromStore: { try Counter.fromStore($0) },
         toStore: { try ($0 as! Counter).toStore() },

@@ -2,9 +2,9 @@ import json
 import os
 import unittest
 
-from generated import Counter, Customer
+from generated import Appointment, Counter, Customer
 
-MODELS = {"Customer": Customer, "Counter": Counter}
+MODELS = {"Customer": Customer, "Counter": Counter, "Appointment": Appointment}
 
 with open(os.environ.get("FIXTURES", "../fixtures/store_cases.json"), encoding="utf-8") as file:
     TABLE = json.load(file)

@@ -58,3 +58,16 @@ type Place implements Located { lat: Float! lng: Float! label: String }
 type Node { value: Int! children: [Node!]! }
 
 type Counter @glEntity { key: String! @glId count: Long! }
+
+type Appointment @glEntity(name: "appointments") {
+  id: ID! @glId
+  title: String!
+  room: Room! @glField(storage: COLUMNS)
+  doctor: Staff @glField(storage: COLUMNS, prefix: "dr_")
+}
+
+type Room { code: String! @glField(name: "c") floor: Int wing: Wing @glField(storage: COLUMNS) }
+
+type Staff { name: String! rank: String joined: DateTime }
+
+type Wing { name: String! side: String }

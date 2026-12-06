@@ -78,6 +78,7 @@ Never put values from that database in the repo, logs or answers.
 
 ### Missing features
 
+- Storage layout, decided 2026-12-06: `@glField(storage: DOCUMENT | COLUMNS | JSON | ...)`; an entity-typed field needs `@glResolved` or `storage` (the guard stays); `COLUMNS` works on MongoDB too, so `toStore` / `fromStore` and every query path come from a per-entity layout computed in the IR. See "Storage layout" in `data-layer-mongo.md`. Not built. Steps: `data-layer-storage-layout.md`.
 - Target entity, decided 2026-12-06: every data operation names its entity with `@glData(entity:)` on the root block or the field (field wins, as `@glServiceName`); insert inputs are plain inputs shaped like the entity; `@glMapsTo` has no data-layer role. See "Target entity" in `data-layer-mongo.md`. IR built; see the plan.
 - Aggregations: discussed 2026-12-05, not decided. Proposal: an `@glAggregate(entity:)` result type with group-by and count/sum/avg/min/max field directives, the existing filter as `$match`, sort and limit; `HAVING`, date grouping, `$unwind` and `$lookup` left to native queries. Concern: more directives.
 - Batches (several data fields in one operation) are skipped with a warning; other left-out cases should become errors.

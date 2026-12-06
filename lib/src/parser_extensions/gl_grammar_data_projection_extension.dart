@@ -10,6 +10,7 @@ import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 
 /// One root field of a client-style operation on data fields: its selection is what the store returns.
@@ -194,11 +195,15 @@ extension GLGrammarDataProjectionExtension on GLParser {
     final origin = type.derivedFromType ?? type;
     final paths = <String>[];
     for (final field in storedFieldsOf(type)) {
+      final declaredField = origin.getFieldByName(field.name.token)!;
       final path = '$prefix${storedNameOf(field)}';
-      final declared = origin.getFieldByName(field.name.token)!.type.firstType.token;
+      final declared = declaredField.type.firstType.token;
       final selected = field.type.firstType.token;
+      final inner = '$prefix${nestedStoredPrefixOf(declaredField)}';
       if (types.containsKey(declared) && selected != declared) {
-        paths.addAll(_storedPathsOf(projectedTypes[selected]!, '$path.'));
+        paths.addAll(_storedPathsOf(projectedTypes[selected]!, inner));
+      } else if (isColumns(declaredField)) {
+        paths.addAll(storedKeysOf(types[declared]!).keys.map((key) => '$inner$key'));
       } else {
         paths.add(path);
       }

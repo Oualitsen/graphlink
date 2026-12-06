@@ -2,6 +2,7 @@ package dev.graphlink.data
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import dev.graphlink.data.generated.types.Appointment
 import dev.graphlink.data.generated.types.Counter
 import dev.graphlink.data.generated.types.Customer
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -38,6 +39,7 @@ private val mapper = ObjectMapper()
 
 private val models: Map<String, Model<*>> = mapOf(
     "Customer" to Model({ Customer.fromStore(it) }, { it.toStore() }, { Customer.fromJson(it) }, { it.toJson() }),
+    "Appointment" to Model({ Appointment.fromStore(it) }, { it.toStore() }, { Appointment.fromJson(it) }, { it.toJson() }),
     "Counter" to Model({ Counter.fromStore(it) }, { it.toStore() }, { Counter.fromJson(it) }, { it.toJson() }),
 )
 

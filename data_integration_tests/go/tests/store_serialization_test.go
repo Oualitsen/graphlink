@@ -28,8 +28,9 @@ func decoder[T value](from func(doc) (T, error)) func(doc) (value, error) {
 }
 
 var models = map[string]model{
-	"Customer": {decoder(generated.CustomerFromStore), decoder(generated.CustomerFromJson)},
-	"Counter":  {decoder(generated.CounterFromStore), decoder(generated.CounterFromJson)},
+	"Customer":    {decoder(generated.CustomerFromStore), decoder(generated.CustomerFromJson)},
+	"Appointment": {decoder(generated.AppointmentFromStore), decoder(generated.AppointmentFromJson)},
+	"Counter":     {decoder(generated.CounterFromStore), decoder(generated.CounterFromJson)},
 }
 
 type testCase struct {
