@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:data_store_tests/generated/types/appointment.dart';
 import 'package:data_store_tests/generated/types/counter.dart';
 import 'package:data_store_tests/generated/types/customer.dart';
 import 'package:test/test.dart';
@@ -29,6 +30,7 @@ class Model<T> {
 
 final models = <String, Model>{
   'Customer': Model<Customer>(Customer.fromStore, (v) => v.toStore(), Customer.fromJson, (v) => v.toJson()),
+  'Appointment': Model<Appointment>(Appointment.fromStore, (v) => v.toStore(), Appointment.fromJson, (v) => v.toJson()),
   'Counter': Model<Counter>(Counter.fromStore, (v) => v.toStore(), Counter.fromJson, (v) => v.toJson()),
 };
 

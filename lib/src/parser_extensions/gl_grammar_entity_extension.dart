@@ -4,6 +4,7 @@ import 'package:graphlink/src/model/gl_field.dart';
 import 'package:graphlink/src/model/gl_type_definition.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 
 const mongoIdName = '_id';
@@ -102,6 +103,15 @@ extension GLGrammarEntityExtension on GLParser {
       if (target != null && isEntity(target)) {
         throw ParseException("$path: '${target.token}' is an entity, store its id or mark the field $glResolved", info: field.name);
       }
+      validateStorage(type, field);
+      final columnsPrefix = columnsPrefixOf(field);
+      if (columnsPrefix != null) {
+        if (!_validStoredName.hasMatch(columnsPrefix)) {
+          throw ParseException("$path: column prefix '$columnsPrefix' is not allowed: it cannot be empty or contain . \$ \\ quotes or control characters",
+              info: field.name);
+        }
+        continue;
+      }
       final storedName = storedNameOf(field);
       if (!_validStoredName.hasMatch(storedName)) {
         throw ParseException(
@@ -115,6 +125,7 @@ extension GLGrammarEntityExtension on GLParser {
       }
       storedNames[storedName] = field;
     }
+    if (hasColumns(type)) storedKeysOf(type);
     _rejectOverwrittenNames(type, storedNames);
   }
 

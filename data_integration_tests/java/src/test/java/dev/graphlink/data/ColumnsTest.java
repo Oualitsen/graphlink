@@ -1,0 +1,125 @@
+package dev.graphlink.data;
+
+import com.mongodb.client.MongoClient;
+import com.mongodb.client.MongoClients;
+import com.mongodb.client.MongoDatabase;
+import dev.graphlink.data.complex.adapters.GLMongoAdapter;
+import dev.graphlink.data.complex.client.GraphLinkDataClient;
+import dev.graphlink.data.complex.enums.GlBookingSortField;
+import dev.graphlink.data.complex.enums.GlSortDirection;
+import dev.graphlink.data.complex.inputs.*;
+import dev.graphlink.data.complex.types.Booking;
+import org.bson.Document;
+import org.bson.types.ObjectId;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.stream.Collectors;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** Fields stored as columns (`@glField(storage: COLUMNS)`) against a real MongoDB. */
+class ColumnsTest {
+    private static MongoClient mongo;
+    private static MongoDatabase database;
+    private static GraphLinkDataClient client;
+
+    @BeforeAll
+    static void connect() {
+        mongo = MongoClients.create(System.getenv().getOrDefault("MONGO_URI", "mongodb://127.0.0.1:27917"));
+        database = mongo.getDatabase("graphlink_columns");
+        client = new GraphLinkDataClient(new GLMongoAdapter(database));
+    }
+
+    @AfterAll
+    static void close() {
+        mongo.close();
+    }
+
+    @BeforeEach
+    void clean() {
+        database.drop();
+    }
+
+    private static BookingInput booking(String label, String code, Integer floor, Integer bed, NurseInput nurse) {
+        return BookingInput.builder().label(label)
+                .ward(WardInput.builder().code(code).floor(floor).bed(bed == null ? null : BedInput.builder().number(bed).build()).build())
+                .nurse(nurse).build();
+    }
+
+    private Document stored(String id) {
+        return database.getCollection("bookings").find(new Document("_id", new ObjectId(id))).first();
+    }
+
+    @Test
+    void insertWritesTheColumnsOfTheParent() {
+        String id = client.mutations.createBooking(booking("a", "W1", 2, 7, NurseInput.builder().name("Ann").shift("night").build()));
+        Document document = stored(id);
+        assertEquals("W1", document.get("ward_c"));
+        assertEquals(2, document.get("ward_floor"));
+        assertEquals(7, document.get("ward_bed_number"));
+        assertEquals("Ann", document.get("rn_name"));
+        assertEquals("night", document.get("rn_shift"));
+        assertFalse(document.containsKey("ward"));
+        assertFalse(document.containsKey("nurse"));
+    }
+
+    @Test
+    void anAbsentOptionalObjectWritesNothing() {
+        String id = client.mutations.createBooking(booking("a", "W1", null, null, null));
+        Document document = stored(id);
+        assertTrue(document.keySet().stream().noneMatch(key -> key.startsWith("rn_")));
+        assertFalse(document.containsKey("ward_bed_number"));
+        Booking read = client.queries.findBookings(new BookingFilter().id(id)).get(0);
+        assertNull(read.getNurse());
+        assertNull(read.getWard().getBed());
+        assertEquals("W1", read.getWard().getCode());
+    }
+
+    @Test
+    void readsTheColumnsBack() {
+        String id = client.mutations.createBooking(booking("a", "W1", 2, 7, NurseInput.builder().name("Ann").build()));
+        Booking read = client.queries.findBookings(new BookingFilter().id(id)).get(0);
+        assertEquals(Integer.valueOf(2), read.getWard().getFloor());
+        assertEquals(7, read.getWard().getBed().getNumber());
+        assertEquals("Ann", read.getNurse().getName());
+        assertNull(read.getNurse().getShift());
+    }
+
+    @Test
+    void filtersOnTheColumns() {
+        client.mutations.createBooking(booking("a", "W1", 2, 7, NurseInput.builder().name("Ann").build()));
+        client.mutations.createBooking(booking("b", "W2", 3, 8, null));
+        assertEquals(1, client.queries.findBookings(new BookingFilter().ward(new WardFilter().code("W2"))).size());
+        assertEquals("a", client.queries.findBookings(new BookingFilter().nurse(new NurseFilter().name("Ann"))).get(0).getLabel());
+        assertEquals("b", client.queries.findBookings(new BookingFilter().ward(new WardFilter().bed(new BedFilter().number(8)))).get(0).getLabel());
+    }
+
+    @Test
+    void patchesTheColumns() {
+        String id = client.mutations.createBooking(booking("a", "W1", 2, 7, null));
+        client.mutations.updateBookings(new BookingFilter().id(id),
+                new BookingPatch().ward(new WardPatch().floor(5).bed(new BedPatch().number(9))).nurse(new NursePatch().shift("day")));
+        Document document = stored(id);
+        assertEquals(5, document.get("ward_floor"));
+        assertEquals(9, document.get("ward_bed_number"));
+        assertEquals("day", document.get("rn_shift"));
+        assertEquals("W1", document.get("ward_c"));
+    }
+
+    @Test
+    void sortsOnTheColumns() {
+        client.mutations.createBooking(booking("a", "W2", 1, null, null));
+        client.mutations.createBooking(booking("b", "W1", 1, null, null));
+        List<String> labels = client.queries.findBookings(null,
+                new GLFindBookingsOptions().sort(GlBookingSortField.WARD_CODE, GlSortDirection.ASC))
+                .stream().map(Booking::getLabel).collect(Collectors.toList());
+        assertEquals(java.util.Arrays.asList("b", "a"), labels);
+    }
+}

@@ -5,6 +5,29 @@ library;
 
 String dartStoreRuntime = r'''
 class GLStore {
+  static Map<String, dynamic> flat(Map<String, dynamic> map) {
+    final out = <String, dynamic>{};
+    map.forEach((key, value) {
+      if (!key.startsWith('.columns.')) {
+        out[key] = value;
+      } else if (value is Map) {
+        final prefix = key.substring(9);
+        value.forEach((inner, innerValue) => out['$prefix$inner'] = innerValue);
+      }
+    });
+    return out;
+  }
+
+  static Map<String, dynamic> columns(Map<String, dynamic> map, String prefix) => {
+        for (final entry in map.entries)
+          if (entry.key.startsWith(prefix)) entry.key.substring(prefix.length): entry.value,
+      };
+
+  static Map<String, dynamic>? columnsOrNull(Map<String, dynamic> map, String prefix) {
+    final found = columns(map, prefix);
+    return found.values.any((value) => value != null) ? found : null;
+  }
+
   static Map<String, dynamic>? oid(Object? value) => _tag(r'$oid', value);
 
   static Map<String, dynamic>? date(Object? value) => _tag(r'$date', value);
@@ -42,6 +65,42 @@ class GLStore {
 String javaStoreRuntime = r'''
 public final class GLStore {
     private GLStore() {
+    }
+
+    public static Map<String, Object> flat(Map<String, Object> map) {
+        Map<String, Object> out = new HashMap<>();
+        for (Map.Entry<String, Object> entry : map.entrySet()) {
+            String key = entry.getKey();
+            if (!key.startsWith(".columns.")) {
+                out.put(key, entry.getValue());
+            } else if (entry.getValue() instanceof Map) {
+                String prefix = key.substring(9);
+                for (Map.Entry<?, ?> inner : ((Map<?, ?>) entry.getValue()).entrySet()) {
+                    out.put(prefix + inner.getKey(), inner.getValue());
+                }
+            }
+        }
+        return out;
+    }
+
+    public static Map<String, Object> columns(Map<String, Object> map, String prefix) {
+        Map<String, Object> out = new HashMap<>();
+        for (Map.Entry<String, Object> entry : map.entrySet()) {
+            if (entry.getKey().startsWith(prefix)) {
+                out.put(entry.getKey().substring(prefix.length()), entry.getValue());
+            }
+        }
+        return out;
+    }
+
+    public static Map<String, Object> columnsOrNull(Map<String, Object> map, String prefix) {
+        Map<String, Object> found = columns(map, prefix);
+        for (Object value : found.values()) {
+            if (value != null) {
+                return found;
+            }
+        }
+        return null;
     }
 
     public static <T> T element(T value) {
@@ -116,6 +175,25 @@ public final class GLStore {
 
 String kotlinStoreRuntime = r'''
 object GLStore {
+    fun flat(map: Map<String, Any?>): Map<String, Any?> {
+        val out = LinkedHashMap<String, Any?>()
+        for ((key, value) in map) {
+            if (!key.startsWith(".columns.")) {
+                out[key] = value
+            } else if (value is Map<*, *>) {
+                val prefix = key.substring(9)
+                for ((inner, innerValue) in value) out[prefix + inner] = innerValue
+            }
+        }
+        return out
+    }
+
+    fun columns(map: Map<String, Any?>, prefix: String): Map<String, Any?> =
+        map.filterKeys { it.startsWith(prefix) }.mapKeys { it.key.substring(prefix.length) }
+
+    fun columnsOrNull(map: Map<String, Any?>, prefix: String): Map<String, Any?>? =
+        columns(map, prefix).takeIf { found -> found.values.any { it != null } }
+
     fun oid(value: Any?): Map<String, Any?>? = tag("\$oid", value)
 
     fun date(value: Any?): Map<String, Any?>? = tag("\$date", value)
@@ -164,6 +242,29 @@ function read(name: string, value: unknown): string | null {
 }
 
 export const GLStore = {
+  flat: (map: Record<string, unknown>): Record<string, unknown> => {
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(map)) {
+      if (!key.startsWith('.columns.')) {
+        out[key] = value;
+      } else if (value !== null && typeof value === 'object') {
+        const prefix = key.substring(9);
+        for (const [inner, innerValue] of Object.entries(value as Record<string, unknown>)) out[prefix + inner] = innerValue;
+      }
+    }
+    return out;
+  },
+  columns: (map: Record<string, any>, prefix: string): Record<string, any> => {
+    const out: Record<string, any> = {};
+    for (const [key, value] of Object.entries(map)) {
+      if (key.startsWith(prefix)) out[key.substring(prefix.length)] = value;
+    }
+    return out;
+  },
+  columnsOrNull: (map: Record<string, any>, prefix: string): Record<string, any> | null => {
+    const found = GLStore.columns(map, prefix);
+    return Object.values(found).some((value) => value !== null && value !== undefined) ? found : null;
+  },
   oid: (value: unknown) => tag('$oid', value),
   date: (value: unknown) => tag('$date', value),
   decimal: (value: unknown) => tag('$numberDecimal', value),
@@ -185,6 +286,27 @@ from typing import Any, Dict, Optional
 
 
 class GLStore:
+    @staticmethod
+    def flat(value: Dict[str, Any]) -> Dict[str, Any]:
+        out: Dict[str, Any] = {}
+        for key, item in value.items():
+            if not key.startswith(".columns."):
+                out[key] = item
+            elif isinstance(item, dict):
+                prefix = key[9:]
+                for inner, inner_value in item.items():
+                    out[prefix + inner] = inner_value
+        return out
+
+    @staticmethod
+    def columns(value: Dict[str, Any], prefix: str) -> Dict[str, Any]:
+        return {key[len(prefix):]: item for key, item in value.items() if key.startswith(prefix)}
+
+    @staticmethod
+    def columns_or_null(value: Dict[str, Any], prefix: str) -> Optional[Dict[str, Any]]:
+        found = GLStore.columns(value, prefix)
+        return found if any(item is not None for item in found.values()) else None
+
     @staticmethod
     def oid(value: Any) -> Optional[Dict[str, Any]]:
         return GLStore._tag("$oid", value)
@@ -237,6 +359,32 @@ class GLStore:
 
 String swiftStoreRuntime = r'''
 public enum GLStore {
+    public static func flat(_ map: [String: Any?]) -> [String: Any?] {
+        var out: [String: Any?] = [:]
+        for (key, value) in map {
+            if !key.hasPrefix(".columns.") {
+                out.updateValue(value, forKey: key)
+            } else if let inner = glPresent(value) as? [String: Any?] {
+                let prefix = String(key.dropFirst(9))
+                for (innerKey, innerValue) in inner { out.updateValue(innerValue, forKey: prefix + innerKey) }
+            }
+        }
+        return out
+    }
+
+    public static func columns(_ map: [String: Any?], _ prefix: String) -> [String: Any?] {
+        var out: [String: Any?] = [:]
+        for (key, value) in map where key.hasPrefix(prefix) {
+            out.updateValue(value, forKey: String(key.dropFirst(prefix.count)))
+        }
+        return out
+    }
+
+    public static func columnsOrNull(_ map: [String: Any?], _ prefix: String) -> [String: Any?]? {
+        let found = columns(map, prefix)
+        return found.values.contains { glPresent($0) != nil } ? found : nil
+    }
+
     public static func oid(_ value: Any??) -> [String: Any?]? { tag("$oid", value) }
 
     public static func date(_ value: Any??) -> [String: Any?]? { tag("$date", value) }
@@ -274,6 +422,36 @@ public enum GLStore {
 ''';
 
 String goStoreRuntime = r'''
+func GLStoreSetColumns(m *JsonObject, prefix string, value any) {
+	object, ok := value.(JsonObject)
+	if !ok {
+		return
+	}
+	for _, key := range object.Keys() {
+		m.Set(prefix+key, object.Get(key))
+	}
+}
+
+func GLStoreColumns(m map[string]any, prefix string) any {
+	found := map[string]any{}
+	for key, value := range m {
+		if strings.HasPrefix(key, prefix) {
+			found[key[len(prefix):]] = value
+		}
+	}
+	return found
+}
+
+func GLStoreColumnsOrNull(m map[string]any, prefix string) any {
+	found := GLStoreColumns(m, prefix).(map[string]any)
+	for _, value := range found {
+		if value != nil {
+			return found
+		}
+	}
+	return nil
+}
+
 func GLStoreOid(value any) (any, error) { return glTagValue("$oid", value) }
 
 func GLStoreDate(value any) (any, error) { return glTagValue("$date", value) }

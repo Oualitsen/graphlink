@@ -50,12 +50,47 @@ type Address { city: String! zip: String }
 
 - Entity types and every operation touching them are never served, never in the emitted schema, never in API clients.
 - Exactly one `@glId` per entity, on a non-null field.
-- A stored field whose type is an entity is an error ("store the id"); see `@glResolved`.
+- A field whose type is an entity must say how it is stored: `@glResolved` (fetched, not stored) or
+  `@glField(storage:)` (a stored copy). Without one it is an error (the guard against ORM-style relations). See "Storage
+  layout".
 - Fields with arguments are an error on entities and on embedded types.
 - Every field type must have a codec (see Values).
 - `@glField(name: "user_name")` on an entity or embedded field sets its stored name (existing databases). `toStore` /
   `fromStore`, filters, patches and sort use it; code keeps the GraphQL name. Allowed only on entity and embedded types; two
   fields with the same stored name are an error. The directive takes more arguments later.
+
+### Storage layout (decided 2026-12-06, not built)
+
+Implementation steps and review notes: `data-layer-storage-layout.md`.
+
+`@glField(storage: GLStorage)` says how a stored field is laid out. No new directive.
+
+```graphql
+type Patient @glEntity(name: "patients") {
+  id: ID! @glId
+  room: Room @glField(storage: DOCUMENT)             # copy of a Room document, a sub-document
+  doctor: Doctor @glResolved(by: ["doctorId"])       # fetched, not stored
+  doctorId: ID!
+  address: Address @glField(storage: COLUMNS)        # flattened: address_city, address_zip
+}
+```
+
+- `GLStorage { DOCUMENT COLUMNS JSON JSONB XML }`, values added as stores arrive. Which values a store accepts is a
+  dialect capability checked in the IR: MongoDB `DOCUMENT`, `COLUMNS` (and maybe `JSON`, a JSON string field);
+  Postgres `JSON`, `JSONB`, `XML`, `COLUMNS`.
+- An entity-typed field needs `@glResolved` or `storage`; both is an error. Other embedded types default to the store's
+  natural layout (MongoDB `DOCUMENT`).
+- A stored entity copy is written and read like the entity's own document (`_id` included). Partial copies: open.
+- `COLUMNS` flattens the embedded object into fields of the parent. Consequences:
+  - `toStore` / `fromStore` stop being owned by the embedded type alone: the IR computes the store path of every leaf of
+    an entity (schema path → store path) and the serializers render the parent's methods from that layout.
+  - Filters, patches, sort and projections use the leaf store paths (`address_city` instead of `address.city`).
+    Selecting `address` projects all its columns.
+  - Merge writes leaf columns. It has the same partial-object risk as a sub-document: writing only `address_zip` into
+    a document with no address leaves an object without its required `address_city`. Replace writes every column and unsets the optional ones not given; unset removes every column.
+  - **Proposed, not decided:** default prefix `<stored field name>_` with `@glField(prefix:)` to override; an optional
+    `COLUMNS` object is null when all its columns are missing, and needs at least one required field to tell "null" from
+    "all fields null" (else an error); `COLUMNS` on a list is an error; nested `COLUMNS` chain their prefixes.
 
 ## Serialization: `toStore` / `fromStore`
 

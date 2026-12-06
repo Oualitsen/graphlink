@@ -12,6 +12,7 @@ import 'package:graphlink/src/parser_extensions/gl_grammar_data_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_sort_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 
 enum GLOperationKind {
@@ -84,6 +85,9 @@ class GLDocumentShape {
   final List<GLDocumentMember> members;
 
   const GLDocumentShape(this.target, this.members);
+
+  /// Some member is stored as columns, so the document is flattened once it is built.
+  bool get hasColumns => members.any((m) => m.storedName.startsWith(columnsKeyMarker));
 }
 
 /// The generated, never declared, options class of a data field: a sort (pairs of a value of [sortFields] and a
@@ -302,7 +306,7 @@ extension GLGrammarOperationExtension on GLParser {
       if (isResolved(stored)) s.fail('$path: ${target.token}.$name is resolved, so it cannot be inserted');
       _checkDocumentValue(s, path, field.type, stored.type, '${target.token}.$name', visited);
       if (!field.type.nullable) set.add(stored);
-      members.add(GLDocumentMember(field, stored, storedNameOf(stored)));
+      members.add(GLDocumentMember(field, stored, storedKeyOf(stored)));
     }
     _addDocumentShape(s, input, GLDocumentShape(target, members));
     for (final field in storedFieldsOf(target)) {

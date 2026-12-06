@@ -8,6 +8,7 @@ import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/model/token_info.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
 
 enum GLSortOrder { ascending, descending }
 
@@ -39,7 +40,7 @@ extension GLGrammarSortExtension on GLParser {
     for (final entity in entityTypes.toList()) {
       final keys = <String, _SortKey>{};
       final name = sortFieldEnumName(entity);
-      for (final key in _sortKeys(entity, const [], const [], {entity})) {
+      for (final key in _sortKeys(entity, const [], '', {entity})) {
         final other = keys[key.valueName];
         if (other != null) {
           throw ParseException(
@@ -58,16 +59,17 @@ extension GLGrammarSortExtension on GLParser {
   }
 
   Iterable<_SortKey> _sortKeys(
-      GLTypeDefinition type, List<String> fieldPath, List<String> storedPath, Set<GLTypeDefinition> visited) sync* {
+      GLTypeDefinition type, List<String> fieldPath, String storedPrefix, Set<GLTypeDefinition> visited) sync* {
     for (final field in storedFieldsOf(type)) {
       if (field.type.isList) continue;
       final names = [...fieldPath, field.name.token];
-      final stored = [...storedPath, storedNameOf(field)];
       final embedded = types[field.type.token];
       if (embedded != null) {
-        if (!visited.contains(embedded)) yield* _sortKeys(embedded, names, stored, {...visited, embedded});
+        if (!visited.contains(embedded)) {
+          yield* _sortKeys(embedded, names, '$storedPrefix${nestedStoredPrefixOf(field)}', {...visited, embedded});
+        }
       } else if (_isSortable(field)) {
-        yield _SortKey(names.map((n) => n.toScreamingSnakeCase()).join('_'), names.join('.'), stored.join('.'));
+        yield _SortKey(names.map((n) => n.toScreamingSnakeCase()).join('_'), names.join('.'), '$storedPrefix${storedNameOf(field)}');
       }
     }
   }

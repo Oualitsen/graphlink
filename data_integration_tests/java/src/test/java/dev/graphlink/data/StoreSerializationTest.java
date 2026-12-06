@@ -2,6 +2,7 @@ package dev.graphlink.data;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.graphlink.data.generated.types.Appointment;
 import dev.graphlink.data.generated.types.Counter;
 import dev.graphlink.data.generated.types.Customer;
 import org.junit.jupiter.api.DynamicTest;
@@ -44,6 +45,7 @@ class StoreSerializationTest {
 
     static {
         MODELS.put("Customer", new Model(Customer::fromStore, Customer::toStore, Customer::fromJson, Customer::toJson));
+        MODELS.put("Appointment", new Model(Appointment::fromStore, Appointment::toStore, Appointment::fromJson, Appointment::toJson));
         MODELS.put("Counter", new Model(Counter::fromStore, Counter::toStore, Counter::fromJson, Counter::toJson));
     }
 

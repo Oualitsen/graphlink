@@ -1,3 +1,4 @@
+import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/serializers/code_generation_mode.dart';
 import 'package:graphlink/src/model/scalar_codec.dart';
@@ -372,7 +373,7 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
   }
 
   List<String> _storeMethods(GLTypeDefinition def, List<GLField> fields) {
-    if (grammar.storeTagsOf(def).isNotEmpty) def.addImport("import { GLStore } from '../client/graph-link-store.js';");
+    if (grammar.storeTagsOf(def).isNotEmpty || grammar.hasColumns(def)) def.addImport("import { GLStore } from '../client/graph-link-store.js';");
     return inStoreForm(() => [
           _generateTypeToJson(def.codeName, fields),
           _generateTypeFromJson(def.codeName, fields, def,
@@ -533,7 +534,7 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
       statements: [
         omitNulls
             ? 'return Object.fromEntries(Object.entries(${codeGenUtils.block(entries)}).filter(([, v]) => v != null));'
-            : 'return ${codeGenUtils.block(entries)};'
+            : 'return ${flattenColumns(codeGenUtils.block(entries), fields)};'
       ],
     );
     return 'export function $func';
@@ -543,7 +544,7 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
     if (token == null || (!storing && !grammar.restReachableTypeNames.contains(token))) return const [];
     return [
       for (final field in fields)
-        if (!field.type.nullable && field.initialValue == null)
+        if (!field.type.nullable && field.initialValue == null && !storesColumns(field))
           codeGenUtils.ifStatement(
             condition: 'json["${wireKeyOf(field)}"] == null',
             ifBlockStatements: ["throw new Error('$token.${field.name.token} is missing or null in the ${storing ? 'stored document' : 'response'}');"],
@@ -677,7 +678,8 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
 
   String _fieldFromJsonExpr(GLField field, String typeName, GLImportSink context) {
     _checkSink = context;
-    final expr = forField(field, () => checkedFromJsonExpr(field.type, 'json["${wireKeyOf(field)}"]', '$typeName.${field.name.token}'));
+    final expr = forField(field, () => checkedFromJsonExpr(
+        field.type, storedValueOf(field, 'json', (key) => 'json["$key"]'), '$typeName.${field.name.token}'));
     _checkSink = null;
     return '${field.codeName}: $expr';
   }

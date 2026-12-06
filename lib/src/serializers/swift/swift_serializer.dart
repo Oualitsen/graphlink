@@ -479,7 +479,8 @@ class SwiftSerializer extends GLSerializer with JsonExpressions {
       if (typeName != null) '"__typename": "$typeName"',
       ...fields.map((f) => forField(f, () => '"${wireKeyOf(f)}": ${toJsonExpr(f.type, f.codeName)}')),
     ].join(',\n').ident();
-    final map = '[\n$entries,\n]${context is GLInputDefinition && context.isOneOf ? '.filter { \$0.value != nil }' : ''}';
+    final literal = '[\n$entries,\n]${context is GLInputDefinition && context.isOneOf ? '.filter { \$0.value != nil }' : ''}';
+    final map = flattenColumns(literal, fields);
     if (!storing) return codeGenUtils.method(returnType: '[String: Any?]', methodName: 'toJson', statements: ['return $map']);
     return codeGenUtils.createMethod(
       returnType: '[String: Any?]',
@@ -588,7 +589,7 @@ class SwiftSerializer extends GLSerializer with JsonExpressions {
 
   String _generateFromJson(List<GLField> fields, String token, GLToken context) {
     final args = fields
-        .map((f) => forField(f, () => '${f.codeName}: ${checkedFromJsonExpr(f.type, 'map["${wireKeyOf(f)}"]', '$token.${f.name}')}'))
+        .map((f) => forField(f, () => '${f.codeName}: ${checkedFromJsonExpr(f.type, storedValueOf(f, 'map', (key) => 'map["$key"]'), '$token.${f.name}')}'))
         .join(',\n')
         .ident();
     return codeGenUtils.createMethod(

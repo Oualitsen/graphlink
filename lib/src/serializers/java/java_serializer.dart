@@ -482,7 +482,7 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
     if (!storing && !grammar.restReachableTypeNames.contains(token)) return const [];
     return [
       for (final field in fields)
-        if (!field.type.nullable && field.initialValue == null)
+        if (!field.type.nullable && field.initialValue == null && !storesColumns(field))
           codeGenUtils.ifStatement(
             condition: 'json.get("${wireKeyOf(field)}") == null',
             ifBlockStatements: ['throw new IllegalArgumentException("$token.${field.name.token} is missing or null in the ${storing ? 'stored document' : 'response'}");'],
@@ -505,7 +505,9 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
           var statement = storing && grammar.isResolved(field)
               ? '(${serializeType(field.type)})json.get("${field.name.token}")'
               : forField(field,
-                  () => checkedFromJsonExpr(field.type, 'json.get("${wireKeyOf(field)}")', '$token.${field.name.token}', context: context));
+                  () => checkedFromJsonExpr(
+                  field.type, storedValueOf(field, 'json', (key) => 'json.get("$key")'), '$token.${field.name.token}',
+                  context: context));
           if (field != fields.last) {
             return "${statement},";
           }
@@ -539,7 +541,7 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
               ? codeGenUtils.ifStatement(condition: '${field.codeName} != null', ifBlockStatements: [put])
               : put;
         }),
-        'return glMap__;'
+        'return ${flattenColumns('glMap__', fields)};'
       ]),
     );
 

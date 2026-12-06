@@ -220,7 +220,7 @@ input ProfileInput { first: String! last: String! born: Birthday contact: Contac
 input PointInput { x: Int! y: Int! }
 input NodeInput { label: String! children: [NodeInput!] }
 
-input CustomerInput {
+input CustomerInput @glMapsTo(type: "Customer") {
   fullName: String! @glMapField(to: "name")
   default: Boolean
   class: String
@@ -271,6 +271,33 @@ input OrderInput { customerId: ID! createdAt: DateTime! state: OrderState! lines
 input CounterInput { id: Int! hits: Long! }
 input DocumentInput { list: [String!]! map: String }
 
+
+type Booking @glEntity(name: "bookings") {
+  id: ID! @glId
+  label: String!
+  ward: Ward! @glField(storage: COLUMNS)
+  nurse: Nurse @glField(storage: COLUMNS, prefix: "rn_")
+}
+
+type Ward { code: String! @glField(name: "c") floor: Int bed: Bed @glField(storage: COLUMNS) }
+
+type Nurse { name: String! shift: String }
+
+type Bed { number: Int! }
+
+input BookingInput { label: String! ward: WardInput! nurse: NurseInput }
+input WardInput { code: String! floor: Int bed: BedInput }
+input NurseInput { name: String! shift: String }
+input BedInput { number: Int! }
+input BookingFilter @glFilter(entity: "Booking") { id: ID label: String ward: WardFilter nurse: NurseFilter }
+input WardFilter @glFilter(entity: "Ward") { code: String floor: Int bed: BedFilter }
+input NurseFilter @glFilter(entity: "Nurse") { name: String }
+input BedFilter @glFilter(entity: "Bed") { number: Int }
+input BookingPatch @glPatch(entity: "Booking") { label: String ward: WardPatch nurse: NursePatch }
+input WardPatch @glPatch(entity: "Ward") { floor: Int bed: BedPatch }
+input NursePatch @glPatch(entity: "Nurse") { shift: String }
+input BedPatch @glPatch(entity: "Bed") { number: Int }
+
 extend type Query {
   findCustomers(filter: CustomerFilter): [Customer!]! @glData(entity: "Customer")
   findCustomer(filter: CustomerFilter!): Customer @glData(entity: "Customer")
@@ -281,6 +308,7 @@ extend type Query {
   findOrders(filter: OrderFilter): [Order!]! @glData(entity: "Order")
   findCounter(filter: CounterFilter!): Counter @glData(entity: "Counter")
   findDocuments(filter: DocumentFilter): [Document!]! @glData(entity: "Document")
+  findBookings(filter: BookingFilter): [Booking!]! @glData(entity: "Booking")
 }
 
 extend type Mutation {
@@ -301,4 +329,6 @@ extend type Mutation {
   createDocument(document: DocumentInput!): ID! @glData(entity: "Document")
   updateDocument(filter: DocumentFilter!, patch: DocumentPatch!): Document @glData(entity: "Document")
   deleteDocuments(filter: DocumentFilter!): GLDeleteResult! @glData(entity: "Document")
+  createBooking(booking: BookingInput!): ID! @glData(entity: "Booking")
+  updateBookings(filter: BookingFilter!, patch: BookingPatch!): GLUpdateResult! @glData(entity: "Booking")
 }

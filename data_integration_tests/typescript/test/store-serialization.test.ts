@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
+import { Appointment } from '../lib/generated/types/appointment.js';
 import { Counter } from '../lib/generated/types/counter.js';
 import { Customer } from '../lib/generated/types/customer.js';
 
@@ -20,7 +21,7 @@ interface Model<T> {
   toJson(value: T): Doc;
 }
 
-const models: Record<string, Model<any>> = { Customer, Counter };
+const models: Record<string, Model<any>> = { Customer, Counter, Appointment };
 
 const table: { cases: Case[]; invalid: Case[]; unwritable: Case[] } = JSON.parse(
   readFileSync(process.env.FIXTURES ?? '../fixtures/store_cases.json', 'utf8'),
