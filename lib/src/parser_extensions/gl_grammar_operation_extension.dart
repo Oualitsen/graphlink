@@ -4,7 +4,6 @@ import 'package:graphlink/src/model/gl_argument.dart';
 import 'package:graphlink/src/model/gl_enum_definition.dart';
 import 'package:graphlink/src/model/gl_field.dart';
 import 'package:graphlink/src/model/gl_input_definition.dart';
-import 'package:graphlink/src/model/gl_input_mapping.dart';
 import 'package:graphlink/src/model/gl_queries.dart';
 import 'package:graphlink/src/model/gl_type.dart';
 import 'package:graphlink/src/model/gl_type_definition.dart';
@@ -118,9 +117,10 @@ class _Argument {
 class _Signature {
   final GLField field;
   final String path;
+  final GLTypeDefinition entity;
   final Map<_Role, _Argument> arguments;
 
-  const _Signature(this.field, this.path, this.arguments);
+  const _Signature(this.field, this.path, this.entity, this.arguments);
 
   _Argument? get filter => arguments[_Role.filter];
   _Argument? get patch => arguments[_Role.patch];
@@ -167,23 +167,29 @@ extension GLGrammarOperationExtension on GLParser {
     return type != null && isEntity(type);
   }
 
-  List<String> _entityTargetsOf(GLInputDefinition input) =>
-      [for (final m in input.mapsTo) if (_isEntityName(m.targetName)) m.targetName];
+  GLTypeDefinition _targetOf(String path, GLField field) {
+    final name = field.getDirectiveByName(glData)?.getArgValueAsString(glDataEntityArg);
+    final info = field.name;
+    if (name == null) throw ParseException('$path: $glData needs the entity it targets: $glData(entity: "...")', info: info);
+    if (!_isEntityName(name)) throw ParseException("$path: $glData(entity: \"$name\") is not an entity", info: info);
+    return types[name]!;
+  }
 
   _Signature _signatureOf(String root, GLField field) {
     final path = '$root.${field.name.token}';
+    final entity = _targetOf(path, field);
     final arguments = <_Role, _Argument>{};
     for (final definition in field.arguments) {
-      final argument = _argumentOf(path, field, definition);
+      final argument = _argumentOf(path, field, entity, definition);
       if (arguments.containsKey(argument.role)) {
         throw ParseException('$path: only one ${argument.role.name} argument is allowed', info: definition.tokenInfo);
       }
       arguments[argument.role] = argument;
     }
-    return _Signature(field, path, arguments);
+    return _Signature(field, path, entity, arguments);
   }
 
-  _Argument _argumentOf(String path, GLField field, GLArgumentDefinition definition) {
+  _Argument _argumentOf(String path, GLField field, GLTypeDefinition target, GLArgumentDefinition definition) {
     Never fail(String message) =>
         throw ParseException('$path(${definition.token.replaceFirst(r'$', '')}): $message', info: definition.tokenInfo);
 
@@ -196,14 +202,12 @@ extension GLGrammarOperationExtension on GLParser {
       if (!_isEntityName(name)) fail("'${input.token}' targets '$name', which is not an entity");
       return _Argument(definition, role, types[name]!);
     }
-    final targets = input == null ? const <String>[] : _entityTargetsOf(input);
-    if (targets.isEmpty) {
-      fail('a data operation takes only $glFilter, $glPatch and $glMapsTo inputs, not ${definition.type.firstType.token}');
+    if (input == null) {
+      fail('a data operation takes only $glFilter, $glPatch and document inputs, not ${definition.type.firstType.token}');
     }
-    if (targets.length > 1) fail("'${input!.token}' maps to several entities: ${targets.join(', ')}");
     final type = definition.type;
     if (type is GLListType && type.type is GLListType) fail('documents cannot be nested lists');
-    return _Argument(definition, _Role.document, types[targets.single]!);
+    return _Argument(definition, _Role.document, target);
   }
 
   GLDataOperation _query(_Signature s) {
@@ -212,9 +216,9 @@ extension GLGrammarOperationExtension on GLParser {
     final returned = type.firstType.token;
     if (glWriteResultTypes.contains(returned)) s.fail('$returned is the result of a mutation');
     final filter = s.filter;
-    if (_isEntityName(returned)) {
-      final entity = types[returned]!;
-      _requireSameEntity(s, filter, entity);
+    final entity = s.entity;
+    _requireSameEntity(s, filter, entity);
+    if (returned == entity.token) {
       if (type is GLListType) {
         if (type.type is GLListType) s.fail('a query cannot return nested lists');
         return GLDataOperation(s.field, GLOperationKind.findMany, entity, filter: filter?.definition);
@@ -222,13 +226,12 @@ extension GLGrammarOperationExtension on GLParser {
       if (!type.nullable) s.fail('$returned must be nullable: null means nothing matched');
       return GLDataOperation(s.field, GLOperationKind.findOne, entity, filter: filter?.definition);
     }
-    if (filter == null) s.fail('a data query returns an entity or takes a $glFilter input');
     final kind = const {'Int': GLOperationKind.count, 'Long': GLOperationKind.count, 'Boolean': GLOperationKind.exists}[
         returned];
     if (kind == null || type.isList) {
-      s.fail('a query with a filter returns [${filter.entity.token}!]!, ${filter.entity.token}, Int, Long or Boolean');
+      s.fail('a data query on ${entity.token} returns [${entity.token}!]!, ${entity.token}, Int, Long or Boolean');
     }
-    return GLDataOperation(s.field, kind, filter.entity, filter: filter.definition);
+    return GLDataOperation(s.field, kind, entity, filter: filter?.definition);
   }
 
   GLDataOperation _mutation(_Signature s) {
@@ -238,7 +241,8 @@ extension GLGrammarOperationExtension on GLParser {
     if (filter == null) {
       s.fail(patch == null ? 'a data mutation needs an input' : 'a $glPatch input needs a $glFilter input');
     }
-    final entity = filter.entity;
+    final entity = s.entity;
+    _requireSameEntity(s, filter, entity);
     _requireSameEntity(s, patch, entity);
     final returned = s.field.type.firstType.token;
     if (s.field.type.isList) s.fail('a mutation with a filter cannot return a list');
@@ -249,7 +253,7 @@ extension GLGrammarOperationExtension on GLParser {
     } else if (patch == null) {
       if (returned != glDeleteResult) {
         s.fail('a mutation with only a filter deletes: return $glDeleteResult (every match) or ${entity.token} (one). '
-            'To insert, take an input with $glMapsTo(type: "${entity.token}")');
+            'To insert, take an input shaped like ${entity.token}');
       }
       kind = GLOperationKind.deleteMany;
     } else if (returned == glUpdateResult) {
@@ -274,7 +278,7 @@ extension GLGrammarOperationExtension on GLParser {
   GLDataOperation _insert(_Signature s) {
     final document = s.document!;
     if (s.arguments.length > 1) s.fail('an insert takes only its document input');
-    final entity = document.entity;
+    final entity = s.entity;
     final many = document.definition.type.isList;
     final id = entity.fields.firstWhere((f) => f.hasDirective(glId)).type.token;
     final returned = s.field.type;
@@ -338,9 +342,7 @@ extension GLGrammarOperationExtension on GLParser {
       return;
     }
     final nested = inputs[given.token];
-    if (nested == null || !nested.mapsToTarget(embedded.token)) {
-      s.fail('$path: needs an input with $glMapsTo(type: "${embedded.token}")');
-    }
+    if (nested == null) s.fail('$path: needs an input shaped like ${embedded.token}');
     _checkDocument(s, nested, embedded, visited);
   }
 

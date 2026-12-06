@@ -192,7 +192,7 @@ enum Mood { GOOD BAD }
 type Stats { mood: Mood visits: Int }
 type Query { a: String }
 input F @glFilter(entity: "User") { id: ID }
-extend type Query @glData { findUsers: [User!]! countUsers(filter: F): Int! }
+extend type Query @glData(entity: "User") { findUsers: [User!]! countUsers(filter: F): Int! }
 query totals { findUsers { orders { total user { name } } } }
 query brief { findUsers { password stats { visits } } }
 '''));

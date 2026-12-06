@@ -20,17 +20,17 @@ type Account { id: ID! shared: Shared }
 
 input UserFilter @glFilter(entity: "User") { id: ID }
 input UserPatch @glPatch(entity: "User") { status: Status }
-input AddressInput @glMapsTo(type: "Address") { city: String }
-input UserInput @glMapsTo(type: "User") { address: AddressInput }
+input AddressInput { city: String }
+input UserInput { address: AddressInput }
 input SignUp @glMapsTo(type: "User") { name: String! @glMapField(to: "id") }
 
 type Query { account: Account }
-type Mutation @glData {
+type Mutation @glData(entity: "User") {
   insertUser(user: UserInput!): ID!
   banUsers(filter: UserFilter!, patch: UserPatch!): GLUpdateResult!
 }
 extend type Mutation { signUp(input: SignUp!): Account! }
-extend type Query @glData { findUsers(filter: UserFilter): [User!]! }
+extend type Query @glData(entity: "User") { findUsers(filter: UserFilter): [User!]! }
 ''';
 
 const operations = r'''
@@ -115,7 +115,7 @@ void main() {
 
   test('a root type with only data fields is removed', () {
     final parser = parse('type User @glEntity { id: ID! @glId } type Query { a: String } '
-        'type Mutation @glData { drop(f: F!): GLDeleteResult! } input F @glFilter(entity: "User") { id: ID }');
+        'type Mutation @glData(entity: "User") { drop(f: F!): GLDeleteResult! } input F @glFilter(entity: "User") { id: ID }');
     expect(parser.types.keys, isNot(contains('Mutation')));
   });
 
@@ -141,7 +141,7 @@ void main() {
     const dataOnly = r'''
 type User @glEntity { id: ID! @glId }
 type Account { id: ID! }
-type Query @glData { findUsers: [User!]! }
+type Query @glData(entity: "User") { findUsers: [User!]! }
 type Mutation { touch(id: ID!): Account! }
 ''';
 

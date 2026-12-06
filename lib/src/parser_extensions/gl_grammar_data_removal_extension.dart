@@ -3,6 +3,7 @@ import 'package:graphlink/src/exceptions/parse_exception.dart';
 import 'package:graphlink/src/model/built_in_dirctive_definitions.dart';
 import 'package:graphlink/src/model/gl_directive.dart';
 import 'package:graphlink/src/model/gl_directives_mixin.dart';
+import 'package:graphlink/src/model/gl_field.dart';
 import 'package:graphlink/src/model/gl_input_definition.dart';
 import 'package:graphlink/src/model/gl_input_mapping.dart';
 import 'package:graphlink/src/model/gl_queries.dart';
@@ -18,8 +19,9 @@ extension GLGrammarDataRemovalExtension on GLParser {
     final data = dataTypeNames;
     if (!_hasDataDeclarations(data)) return;
     _rejectServerWithoutQueries();
+    final documentInputs = _documentInputsOfDataOperations();
     _removeDataOperations();
-    final removedInputs = _dataOnlyInputs(data);
+    final removedInputs = _dataOnlyInputs(data, documentInputs);
     final dataEnums = _enumsUsedBy([
       ...types.values.where((t) => data.contains(t.token)),
       ...interfaces.values.where((i) => data.contains(i.token)),
@@ -69,10 +71,32 @@ extension GLGrammarDataRemovalExtension on GLParser {
     }
   }
 
-  /// Filters and patches, and the inputs mapped to data types only that nothing left in the schema takes.
-  Set<GLInputDefinition> _dataOnlyInputs(Set<String> data) {
-    bool mappedToData(GLInputDefinition input) =>
-        input.mapsTo.isNotEmpty && input.mapsTo.every((m) => data.contains(m.targetName));
+  /// The inputs, other than filters and patches, that data operations take, and the inputs nested in them.
+  Set<GLInputDefinition> _documentInputsOfDataOperations() {
+    final found = <GLInputDefinition>{};
+    final pending = <GLInputDefinition>[];
+    void add(String name) {
+      final input = inputs[name];
+      if (input != null && !_isFilterOrPatch(input) && found.add(input)) pending.add(input);
+    }
+
+    for (final queryType in GLQueryType.values) {
+      final root = types[schema.getByQueryType(queryType)];
+      for (final field in root?.fields.where((f) => f.hasDirective(glData)) ?? const <GLField>[]) {
+        for (final argument in field.arguments) {
+          add(argument.type.firstType.token);
+        }
+      }
+    }
+    while (pending.isNotEmpty) {
+      pending.removeLast().fields.forEach((f) => add(f.type.firstType.token));
+    }
+    return found;
+  }
+
+  /// Filters and patches, and the document inputs only data operations take, that nothing left in the schema takes.
+  Set<GLInputDefinition> _dataOnlyInputs(Set<String> data, Set<GLInputDefinition> documents) {
+    bool mappedToData(GLInputDefinition input) => documents.contains(input);
     final used = <GLInputDefinition>{};
     final pending = <GLInputDefinition>[];
     void use(String name) {

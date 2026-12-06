@@ -16,14 +16,14 @@ const model = r'''
 type User @glEntity(name: "users") { id: ID! @glId name: String! @glField(name: "user_name") age: Int }
 input UserFilter @glFilter(entity: "User") { name: String }
 input UserPatch @glPatch(entity: "User") { age: Int }
-input UserInput @glMapsTo(type: "User") { name: String! }
-type Query @glData {
+input UserInput { name: String! }
+type Query @glData(entity: "User") {
   findUsers(filter: UserFilter): [User!]!
   findUser(filter: UserFilter!): User
   countUsers(filter: UserFilter): Long!
   hasUser(filter: UserFilter!): Boolean!
 }
-type Mutation @glData {
+type Mutation @glData(entity: "User") {
   createUser(user: UserInput!): ID!
   createUsers(users: [UserInput!]!): [ID!]!
   banUsers(filter: UserFilter!, patch: UserPatch!): GLUpdateResult!
@@ -132,7 +132,7 @@ void main() {
     expect(
         () => parse('type User @glEntity { id: ID! @glId a: Int } '
             'input F @glFilter(entity: "User") { a: Int } input P @glPatch(entity: "User") { a: Int } '
-            'type Query { v: String } type Mutation @glData { m(f: F!, p: P): GLUpdateResult! } '
+            'type Query { v: String } type Mutation @glData(entity: "User") { m(f: F!, p: P): GLUpdateResult! } '
             r'mutation bad($f: F!) { m(f: $f) { matched modified } }'),
         throwsA(isA<ParseException>().having((e) => e.errorMessage, 'message', contains("'m' needs its argument 'p'"))));
   });
