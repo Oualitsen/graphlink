@@ -1,0 +1,15 @@
+{
+  "schemaPaths": [
+    "../schema/resolved.graphql",
+    "../schema/resolved_operations.graphql"
+  ],
+  "typeMappings": {
+    "DateTime": "String"
+  },
+  "outputDir": "src/main/kotlin/dev/graphlink/data/resolved",
+  "mongodbConfig": {
+    "kotlin": {
+      "packageName": "dev.graphlink.data.resolved"
+    }
+  }
+}

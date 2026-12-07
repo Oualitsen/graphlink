@@ -1,0 +1,38 @@
+{
+  "schemaPaths": [
+    "../schema/complex.graphql",
+    "../schema/complex_operations.graphql"
+  ],
+  "typeMappings": {
+    "DateTime": "String",
+    "BigDecimal": "String",
+    "Date": "String",
+    "Cents": {
+      "type": "Int",
+      "jsonType": "String",
+      "toJson": "{}.toString()",
+      "fromJson": "{}.toInt()",
+      "db": {
+        "store": "decimal"
+      }
+    },
+    "Birthday": {
+      "type": "String",
+      "db": {
+        "store": "date"
+      }
+    },
+    "Ref": {
+      "type": "String",
+      "db": {
+        "store": "objectId"
+      }
+    }
+  },
+  "outputDir": "src/main/kotlin/dev/graphlink/data/complex",
+  "mongodbConfig": {
+    "kotlin": {
+      "packageName": "dev.graphlink.data.complex"
+    }
+  }
+}

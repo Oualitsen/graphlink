@@ -1,0 +1,15 @@
+{
+  "schemaPaths": [
+    "../schema/users.graphql",
+    "../schema/users_operations.graphql"
+  ],
+  "typeMappings": {
+    "DateTime": "String"
+  },
+  "outputDir": "src/main/kotlin/dev/graphlink/data/users",
+  "mongodbConfig": {
+    "kotlin": {
+      "packageName": "dev.graphlink.data.users"
+    }
+  }
+}

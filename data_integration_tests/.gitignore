@@ -14,3 +14,12 @@ java/src/main/java/dev/graphlink/data/complex/
 
 # Generated from schema/resolved.graphql
 java/src/main/java/dev/graphlink/data/resolved/
+
+# Generated from schema/native.graphql
+java/src/main/java/dev/graphlink/data/nativeq/
+
+# Generated clients of the Kotlin harness
+kotlin/src/main/kotlin/dev/graphlink/data/users/
+kotlin/src/main/kotlin/dev/graphlink/data/complex/
+kotlin/src/main/kotlin/dev/graphlink/data/resolved/
+kotlin/src/main/kotlin/dev/graphlink/data/nativeq/

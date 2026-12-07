@@ -4,7 +4,7 @@ export MONGO_URI = mongodb://127.0.0.1:$(MONGO_PORT)
 LANGUAGES = java kotlin dart typescript python swift go
 FROM_MONGO = $(CURDIR)/fixtures/.from_mongo.json
 
-.PHONY: mongo-start mongo-stop test-java java ci store store-mongo test-store-mongo $(LANGUAGES:%=store-%)
+.PHONY: mongo-start mongo-stop test-java java kotlin test-kotlin ci store store-mongo test-store-mongo $(LANGUAGES:%=store-%)
 
 mongo-start:
 	./scripts/mongo.sh start $(MONGO_PORT)
@@ -20,6 +20,13 @@ java: mongo-start
 
 java-generate:
 	$(MAKE) -C java generate
+
+# The generated Kotlin client (coroutine driver) against MongoDB.
+kotlin: mongo-start
+	status=0; $(MAKE) test-kotlin || status=$$?; $(MAKE) mongo-stop; exit $$status
+
+test-kotlin:
+	$(MAKE) -C kotlin generate client
 
 # toStore / fromStore on the hand-written documents; no database needed.
 store: $(LANGUAGES:%=store-%)
@@ -38,4 +45,4 @@ test-store-mongo:
 	./scripts/export_from_mongo.sh
 	$(MAKE) store FIXTURES=$(FROM_MONGO)
 
-ci: java store-mongo
+ci: java kotlin store-mongo

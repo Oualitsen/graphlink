@@ -7,7 +7,8 @@ make store          # toStore / fromStore in all seven languages on fixtures/sto
 make store-mongo    # the same on those documents as a real MongoDB returns them
 make store-go       # one language (java, kotlin, dart, typescript, python, swift, go)
 make java           # the command contract against MongoDB, plus the Java store suite
-make ci             # java and store-mongo
+make kotlin         # the generated Kotlin client (coroutine driver) against MongoDB
+make ci             # java, kotlin and store-mongo
 ```
 
 CI runs them in `.github/workflows/data-layer.yml` (Swift on macOS, without MongoDB). `DART` (default `fvm dart`)
