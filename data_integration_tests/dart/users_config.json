@@ -1,0 +1,15 @@
+{
+  "schemaPaths": [
+    "../schema/users.graphql",
+    "../schema/users_operations.graphql"
+  ],
+  "typeMappings": {
+    "DateTime": "String"
+  },
+  "outputDir": "lib/clients/users",
+  "mongodbConfig": {
+    "dart": {
+      "packageName": "data_store_tests"
+    }
+  }
+}

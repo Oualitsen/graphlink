@@ -4,7 +4,7 @@ export MONGO_URI = mongodb://127.0.0.1:$(MONGO_PORT)
 LANGUAGES = java kotlin dart typescript python swift go
 FROM_MONGO = $(CURDIR)/fixtures/.from_mongo.json
 
-.PHONY: mongo-start mongo-stop test-java java kotlin test-kotlin typescript test-typescript python test-python go test-go ci store store-mongo test-store-mongo $(LANGUAGES:%=store-%)
+.PHONY: mongo-start mongo-stop test-java java kotlin test-kotlin typescript test-typescript python test-python go test-go dart test-dart ci store store-mongo test-store-mongo $(LANGUAGES:%=store-%)
 
 mongo-start:
 	./scripts/mongo.sh start $(MONGO_PORT)
@@ -49,6 +49,13 @@ go: mongo-start
 test-go:
 	$(MAKE) -C go generate client
 
+# The generated Dart client (mongo_dart, a community driver) against MongoDB.
+dart: mongo-start
+	status=0; $(MAKE) test-dart || status=$$?; $(MAKE) mongo-stop; exit $$status
+
+test-dart:
+	$(MAKE) -C dart generate install client
+
 # toStore / fromStore on the hand-written documents; no database needed.
 store: $(LANGUAGES:%=store-%)
 
@@ -66,4 +73,4 @@ test-store-mongo:
 	./scripts/export_from_mongo.sh
 	$(MAKE) store FIXTURES=$(FROM_MONGO)
 
-ci: java kotlin typescript python go store-mongo
+ci: java kotlin typescript python go dart store-mongo
