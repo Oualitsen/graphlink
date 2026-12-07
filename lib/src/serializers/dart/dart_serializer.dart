@@ -1,4 +1,6 @@
+import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
+import 'package:graphlink/src/serializers/dart/dart_data_serializer.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/serializers/gl_mapping_serializer.dart';
 import 'package:graphlink/src/graphql_string_literal.dart';
@@ -215,6 +217,7 @@ class DartSerializer extends GLSerializer with JsonExpressions {
           arguments: fields.map((e) => toConstructorDeclaration(e)).toList()),
       generateToJson(fields, omitNulls: def.isOneOf),
       generateFromJson(fields, def.codeName),
+      ...DartDataSerializer(this).documentMethods(def),
       ...mappingMethods,
     ]);
 
@@ -292,7 +295,7 @@ class DartSerializer extends GLSerializer with JsonExpressions {
     if (!storing && !grammar.restReachableTypeNames.contains(token)) return const [];
     return [
       for (final field in fields)
-        if (!field.type.nullable && field.initialValue == null && !storesColumns(field))
+        if (!field.type.nullable && field.initialValue == null && !storesColumns(field) && !(storing && grammar.isResolved(field)))
           codeGenUtils.inlineIfStatement(
             condition: "json['${wireKeyOf(field)}'] == null",
             statement: "throw FormatException('$token.${field.name} is missing or null in the ${storing ? 'stored document' : 'response'}');",
@@ -319,8 +322,9 @@ class DartSerializer extends GLSerializer with JsonExpressions {
 
   String fieldToJson(GLField field) => "'${wireKeyOf(field)}': ${toJsonExpr(field.type, field.codeName)}";
 
-  String fieldFromJson(GLField field) =>
-      "${field.codeName}: ${fromJsonExpr(field.type, storedValueOf(field, 'json', (key) => "json['$key']"))}";
+  String fieldFromJson(GLField field) => storing && grammar.isResolved(field)
+      ? "${field.codeName}: json['${field.name.token}'] as ${serializeType(field.type)}"
+      : "${field.codeName}: ${fromJsonExpr(field.type, storedValueOf(field, 'json', (key) => "json['$key']"))}";
 
   @override
   String listToJson(GLType list, String value, String element, String body, GLImportSink? context) =>
@@ -420,7 +424,10 @@ class DartSerializer extends GLSerializer with JsonExpressions {
 
   List<String> _storeMethods(GLTypeDefinition def, List<GLField> fields) {
     if (grammar.storeTagsOf(def).isNotEmpty || grammar.hasColumns(def)) def.addImport('$importPrefix/client/graph_link_store.dart');
-    return inStoreForm(() => [generateToJson(fields), generateFromJson(fields, def.codeName)]);
+    return inStoreForm(() => [
+          generateToJson(fields.where((f) => !grammar.isResolved(f)).toList()),
+          generateFromJson(fields, def.codeName),
+        ]);
   }
 
   String serializeErrorDefinition(GLErrorDefinition def) {

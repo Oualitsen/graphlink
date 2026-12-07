@@ -30,3 +30,4 @@ typescript/lib/clients/
 # Generated clients of the Python harness
 python/clients/
 go/clients/
+dart/lib/clients/

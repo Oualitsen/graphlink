@@ -1,0 +1,431 @@
+/// `client/graph_link_data.dart`: the runtime of the Dart database client. `GLQuery` writes MongoDB filters.
+const dartDataRuntime = r'''
+/// Runs a command and returns its result. Values that JSON lacks are Extended JSON tags, such as {"$oid": "..."}.
+/// A command written in the schema arrives as {"native": <command>} (find, aggregate, distinct or count in MongoDB's own
+/// words) and returns {"documents": [...]}, {"values": [...]} or {"n": ...}; an adapter you write must handle it too.
+abstract class GLDbAdapter {
+  Future<Map<String, dynamic>> execute(Map<String, dynamic> command);
+}
+
+/// A command that cannot run: an empty filter where one is required, a patch that changes nothing, too many matches.
+class GLDbException implements Exception {
+  final String message;
+
+  const GLDbException(this.message);
+
+  @override
+  String toString() => 'GLDbException: $message';
+}
+
+const _slot = r'$gl';
+
+/// Fills the slots of a command template. A slot bound to null removes its key, and a parent left empty with it.
+class GLDbBinder {
+  static Map<String, dynamic> bind(Map<String, dynamic> template, Map<String, dynamic> variables) {
+    final command = <String, dynamic>{};
+    template.forEach((key, value) {
+      final resolved = _resolve(value, variables);
+      if (resolved != null) command[key] = resolved;
+    });
+    return command;
+  }
+
+  static Map<String, dynamic>? document(Map<String, dynamic> result) => result['document'] as Map<String, dynamic>?;
+
+  static List<Map<String, dynamic>> documents(Map<String, dynamic> result) =>
+      (result['documents'] as List<dynamic>).cast<Map<String, dynamic>>();
+
+  static Object? _resolve(Object? value, Map<String, dynamic> variables) {
+    if (value is Map<String, dynamic>) {
+      if (value.containsKey(_slot)) return _lookup(variables, value[_slot] as String);
+      final bound = bind(value, variables);
+      return bound.isEmpty && value.isNotEmpty ? null : bound;
+    }
+    if (value is List) {
+      final bound = [for (final item in value) _resolve(item, variables)].where((item) => item != null).toList();
+      return bound.isEmpty && value.isNotEmpty ? null : bound;
+    }
+    return value;
+  }
+
+  static Object? _lookup(Map<String, dynamic> variables, String path) {
+    Object? value = variables;
+    for (final part in path.split('.')) {
+      if (value == null) return null;
+      value = (value as Map<String, dynamic>)[part];
+    }
+    return value;
+  }
+}
+
+/// Collects the conditions of a filter.
+class GLQuery {
+  final _conditions = <String, dynamic>{};
+  final _all = <Map<String, dynamic>>[];
+  final _nor = <Map<String, dynamic>>[];
+
+  static List<Object?> list<T>(List<T> values, Object? Function(T value) encode) => [
+        for (final value in values)
+          if (value == null) throw const GLDbException('A filter list cannot hold null') else encode(value),
+      ];
+
+  /// An equality, operators on the same field, or both, which are AND-ed.
+  void field(String key, Object? equal, Map<String, dynamic>? operators) {
+    if (operators == null) {
+      if (equal != null) _put(key, equal);
+      return;
+    }
+    if (equal == null) {
+      _put(key, operators);
+      return;
+    }
+    if (operators.containsKey(r'$eq')) {
+      _put(key, operators);
+      _all.add({key: equal});
+      return;
+    }
+    _put(key, {r'$eq': equal, ...operators});
+  }
+
+  void elementMatch(String key, String operator, Map<String, dynamic> filter) {
+    if (filter.isNotEmpty) _put(key, {operator: filter});
+  }
+
+  void and(List<Map<String, dynamic>> filters) {
+    for (final filter in filters) {
+      if (filter.isNotEmpty) _all.add(filter);
+    }
+  }
+
+  /// No alternative matches nothing; an alternative without conditions matches everything, so nothing is added.
+  void or(List<Map<String, dynamic>> filters) {
+    if (filters.any((filter) => filter.isEmpty)) return;
+    _all.add(filters.isEmpty
+        ? {
+            '_id': {r'$in': <Object?>[]}
+          }
+        : {r'$or': filters});
+  }
+
+  void not(Map<String, dynamic> filter) => _nor.add(filter);
+
+  /// True when the conditions alone show that every document matches: none at all, or such as {"$nin": []}.
+  static bool matchesAll(Map<String, dynamic> filter) => filter.entries.every((e) => _alwaysTrue(e.key, e.value));
+
+  void _put(String key, Object? value) {
+    if (_conditions.containsKey(key)) {
+      _all.add({key: value});
+    } else {
+      _conditions[key] = value;
+    }
+  }
+
+  Map<String, dynamic> toMap() {
+    final query = <String, dynamic>{..._conditions};
+    final rest = <Map<String, dynamic>>[];
+    for (final condition in _all) {
+      if (condition.length == 1 && condition.containsKey(r'$or') && !query.containsKey(r'$or')) {
+        query[r'$or'] = condition[r'$or'];
+      } else {
+        rest.add(condition);
+      }
+    }
+    if (rest.isNotEmpty) query[r'$and'] = rest;
+    if (_nor.isNotEmpty) query[r'$nor'] = [..._nor];
+    return query;
+  }
+
+  static bool _matchesNone(Map<String, dynamic> filter) => filter.entries.any((e) => _alwaysFalse(e.key, e.value));
+
+  static List<Map<String, dynamic>> _filters(Object? value) => (value as List).cast<Map<String, dynamic>>();
+
+  static bool _alwaysTrue(String key, Object? value) {
+    switch (key) {
+      case r'$and':
+        return _filters(value).every(matchesAll);
+      case r'$or':
+        return _filters(value).any(matchesAll);
+      case r'$nor':
+        return _filters(value).every(_matchesNone);
+      default:
+        return value is Map &&
+            value.isNotEmpty &&
+            value.entries.every((e) => e.key == r'$nin' && _isEmptyList(e.value));
+    }
+  }
+
+  static bool _alwaysFalse(String key, Object? value) {
+    switch (key) {
+      case r'$and':
+        return _filters(value).any(_matchesNone);
+      case r'$or':
+        return _filters(value).every(_matchesNone);
+      case r'$nor':
+        return _filters(value).any(matchesAll);
+      default:
+        return value is Map && (_isEmptyList(value[r'$in']) || _isEmptyList(value[r'$all']));
+    }
+  }
+
+  static bool _isEmptyList(Object? value) => value is List && value.isEmpty;
+}
+
+/// Collects the changes of a patch. One patch changes a field once.
+class GLUpdate {
+  final _operators = <String, Map<String, dynamic>>{};
+  final _paths = <String>{};
+
+  void add(String operator, String path, Object? value) {
+    if (!_paths.add(path)) throw GLDbException("The patch changes '$path' twice");
+    (_operators[operator] ??= <String, dynamic>{})[path] = value;
+  }
+
+  /// Writes the columns of an object: the ones the document holds are set, the others are removed.
+  void replace(String set, String unset, String prefix, Map<String, dynamic> document, List<String> columns) {
+    for (final column in columns) {
+      if (document.containsKey(column)) {
+        add(set, prefix + column, document[column]);
+      } else {
+        add(unset, prefix + column, '');
+      }
+    }
+  }
+
+  void addEach(String operator, String path, List<Object?> values) => add(operator, path, {r'$each': values});
+
+  Map<String, dynamic> toMap() {
+    if (_operators.isEmpty) throw const GLDbException('The patch changes nothing');
+    return {..._operators};
+  }
+}
+''';
+
+/// `client/graph_link_resolving.dart`: written only when the client calls resolvers.
+const dartResolverRuntime = r'''
+/// The selected paths, each with its stored path: null for what is not stored with the target.
+class GLSelection {
+  final Map<String, String?> _selected;
+
+  const GLSelection(this._selected);
+
+  List<String> paths() => _selected.keys.toList();
+
+  List<String> storePaths() => _selected.values.whereType<String>().toList();
+
+  String? storeName(String path) => _selected[path];
+
+  bool contains(String path) => _selected.containsKey(path);
+}
+
+/// What a resolver gets besides the keys: the client that runs the operation, and what is selected under the field.
+class GLDbContext {
+  final GraphLinkDataClient client;
+  final GLSelection selection;
+
+  const GLDbContext(this.client, this.selection);
+}
+
+/// A resolver returned nothing for a field that cannot be null.
+class GLResolveException implements Exception {
+  final String message;
+
+  const GLResolveException(this.message);
+
+  @override
+  String toString() => 'GLResolveException: $message';
+}
+
+/// Fills a resolved field on stored documents, asking for each key once. Keys are compared with `==`.
+class GLResolving {
+  static List<Map<String, dynamic>> copies(List<Map<String, dynamic>> documents) =>
+      [for (final document in documents) {...document}];
+
+  static Future<void> resolve<K, V>(
+    List<Map<String, dynamic>> documents,
+    String field,
+    K? Function(Map<String, dynamic> document) key,
+    Future<Map<K, V?>> Function(List<K> keys) resolver,
+    V Function(K? key) missing,
+  ) async {
+    final keys = [for (final document in documents) key(document)];
+    final distinct = <K>{for (final value in keys) if (value != null) value};
+    final found = distinct.isEmpty ? <K, V?>{} : await resolver(distinct.toList());
+    for (var i = 0; i < documents.length; i++) {
+      final value = keys[i];
+      final resolved = value == null ? null : found[value];
+      documents[i][field] = resolved ?? missing(value);
+    }
+  }
+
+  /// One call per key.
+  static Future<Map<K, V?>> each<K, V>(List<K> keys, Future<V?> Function(K key) resolver) async =>
+      {for (final key in keys) key: await resolver(key)};
+
+  static V Function(K? key) required<K, V>(String field) =>
+      (key) => throw GLResolveException(key == null ? '$field has a null key' : '$field has no value for $key');
+}
+''';
+
+/// `adapters/gl_mongo_adapter.dart`: the adapter on `mongo_dart`, the community driver; MongoDB has no official one for
+/// Dart.
+const dartMongoAdapter = r'''
+import 'package:decimal/decimal.dart';
+import 'package:fixnum/fixnum.dart';
+import 'package:mongo_dart/mongo_dart.dart';
+
+/// Runs the commands with `mongo_dart`.
+class GLMongoAdapter implements GLDbAdapter {
+  final Db database;
+
+  GLMongoAdapter(this.database);
+
+  @override
+  Future<Map<String, dynamic>> execute(Map<String, dynamic> command) async {
+    if (command.containsKey('native')) return _native(command['native'] as Map<String, dynamic>);
+    if (command.containsKey('find')) {
+      final found = _collection(command, 'find').modernFind(
+          filter: _filter(command),
+          sort: _sort(command),
+          projection: _projection(command),
+          limit: _int(command['limit']),
+          skip: _int(command['skip']));
+      return {'documents': _rows(await found.toList())};
+    }
+    if (command.containsKey('count')) {
+      return {'n': (await _collection(command, 'count').modernCount(filter: _filter(command))).count};
+    }
+    if (command.containsKey('insertOne')) {
+      final document = _withId(_toBson(command['document']) as Map<String, dynamic>);
+      _check(await _collection(command, 'insertOne').insertOne(document));
+      return {'insertedId': _fromBson(document['_id'])};
+    }
+    if (command.containsKey('insertMany')) {
+      final documents = [
+        for (final document in command['documents'] as List<dynamic>) _withId(_toBson(document) as Map<String, dynamic>)
+      ];
+      final written = await _collection(command, 'insertMany').insertMany(documents);
+      if (written.hasWriteErrors) throw GLDbException('insertMany failed: ${written.writeErrors}');
+      return {
+        'insertedIds': [for (final document in documents) _fromBson(document['_id'])]
+      };
+    }
+    if (command.containsKey('updateMany')) {
+      final updated = _check(await _collection(command, 'updateMany')
+          .updateMany(_filter(command), _update(command), upsert: command['upsert'] == true));
+      // mongo_dart reads `matched` from the server's `n`, which counts an upserted document too.
+      final result = <String, dynamic>{'matched': updated.nMatched - updated.nUpserted, 'modified': updated.nModified};
+      final upserted = updated.serverResponses.isEmpty ? null : updated.serverResponses.first['upserted'];
+      if (upserted is List && upserted.isNotEmpty) result['upsertedId'] = _fromBson((upserted.first as Map)['_id']);
+      return result;
+    }
+    if (command.containsKey('deleteMany')) {
+      return {'deleted': _check(await _collection(command, 'deleteMany').deleteMany(_filter(command))).nRemoved};
+    }
+    if (command.containsKey('findOneAndUpdate')) {
+      final found = await _collection(command, 'findOneAndUpdate').modernFindAndModify(
+          query: _filter(command),
+          update: _update(command),
+          sort: _sort(command),
+          fields: _projection(command),
+          returnNew: true);
+      return {'document': found.value == null ? null : _row(found.value!)};
+    }
+    if (command.containsKey('findOneAndDelete')) {
+      final found = await _collection(command, 'findOneAndDelete').modernFindAndModify(
+          query: _filter(command), sort: _sort(command), fields: _projection(command), remove: true);
+      return {'document': found.value == null ? null : _row(found.value!)};
+    }
+    throw GLDbException('Unknown command: ${command.keys}');
+  }
+
+  Future<Map<String, dynamic>> _native(Map<String, dynamic> command) async {
+    if (command.containsKey('find')) {
+      final found = _collection(command, 'find').modernFind(
+          filter: _filter(command),
+          sort: command['sort'] == null ? null : (_toBson(command['sort']) as Map<String, dynamic>).cast<String, Object>(),
+          projection: _projection(command),
+          limit: _int(command['limit']),
+          skip: _int(command['skip']));
+      return {'documents': _rows(await found.toList())};
+    }
+    if (command.containsKey('aggregate')) {
+      final pipeline = [
+        for (final stage in command['pipeline'] as List<dynamic>) (_toBson(stage) as Map<String, dynamic>).cast<String, Object>()
+      ];
+      final aggregated = _collection(command, 'aggregate')
+          .modernAggregate(pipeline, aggregateOptions: AggregateOptions(allowDiskUse: command['allowDiskUse'] == true));
+      return {'documents': _rows(await aggregated.toList())};
+    }
+    if (command.containsKey('distinct')) {
+      final values = await _collection(command, 'distinct').modernDistinct(command['key'] as String, query: _query(command));
+      return {
+        'values': [for (final value in values.values) _fromBson(value)]
+      };
+    }
+    if (command.containsKey('count')) {
+      final counted = await _collection(command, 'count')
+          .modernCount(filter: _query(command), limit: _int(command['limit']), skip: _int(command['skip']));
+      return {'n': counted.count};
+    }
+    throw GLDbException('Unknown native command: ${command.keys}');
+  }
+
+  DbCollection _collection(Map<String, dynamic> command, String name) => database.collection(command[name] as String);
+}
+
+T _check<T extends WriteResult>(T result) {
+  if (result.hasWriteErrors) throw GLDbException('Write failed: ${result.writeError?.errmsg}');
+  return result;
+}
+
+Map<String, dynamic> _withId(Map<String, dynamic> document) {
+  document.putIfAbsent('_id', ObjectId.new);
+  return document;
+}
+
+int? _int(Object? value) => value == null ? null : (value as num).toInt();
+
+Map<String, dynamic> _filter(Map<String, dynamic> command) =>
+    command['filter'] == null ? <String, dynamic>{} : _toBson(command['filter']) as Map<String, dynamic>;
+
+Map<String, dynamic> _query(Map<String, dynamic> command) =>
+    command['query'] == null ? <String, dynamic>{} : _toBson(command['query']) as Map<String, dynamic>;
+
+Map<String, dynamic> _update(Map<String, dynamic> command) => _toBson(command['update']) as Map<String, dynamic>;
+
+Map<String, Object>? _projection(Map<String, dynamic> command) =>
+    command['projection'] == null ? null : (_toBson(command['projection']) as Map<String, dynamic>).cast<String, Object>();
+
+Map<String, Object>? _sort(Map<String, dynamic> command) {
+  final pairs = command['sort'] as List<dynamic>?;
+  if (pairs == null) return null;
+  return {for (final pair in pairs) (pair as List<dynamic>)[0] as String: pair[1] as Object};
+}
+
+Object? _toBson(Object? value) {
+  if (value is List) return [for (final item in value) _toBson(item)];
+  if (value is! Map) return value;
+  if (value.length == 1) {
+    final tag = value.keys.first;
+    final content = value.values.first;
+    if (tag == r'$oid') return ObjectId.fromHexString(content as String);
+    if (tag == r'$date') return DateTime.parse(content as String).toUtc();
+    if (tag == r'$numberDecimal') return Decimal.parse(content as String);
+  }
+  return <String, dynamic>{for (final entry in value.entries) entry.key as String: _toBson(entry.value)};
+}
+
+Object? _fromBson(Object? value) {
+  if (value is ObjectId) return {r'$oid': value.oid};
+  if (value is DateTime) return {r'$date': value.toUtc().toIso8601String().replaceFirst('.000Z', 'Z')};
+  if (value is Decimal) return {r'$numberDecimal': value.toString()};
+  if (value is Int64) return value.toInt();
+  if (value is List) return [for (final item in value) _fromBson(item)];
+  if (value is Map) return <String, dynamic>{for (final entry in value.entries) entry.key as String: _fromBson(entry.value)};
+  return value;
+}
+
+Map<String, dynamic> _row(Map<String, dynamic> document) => _fromBson(document) as Map<String, dynamic>;
+
+List<Map<String, dynamic>> _rows(List<Map<String, dynamic>> documents) => [for (final document in documents) _row(document)];
+''';

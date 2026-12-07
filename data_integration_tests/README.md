@@ -11,7 +11,8 @@ make kotlin         # the generated Kotlin client (coroutine driver) against Mon
 make typescript     # the generated TypeScript client (mongodb driver) against MongoDB
 make python         # the generated Python client (pymongo) against MongoDB
 make go             # the generated Go client (mongo-go-driver v2) against MongoDB
-make ci             # java, kotlin, typescript, python, go and store-mongo
+make dart           # the generated Dart client (mongo_dart, a community driver) against MongoDB
+make ci             # java, kotlin, typescript, python, go, dart and store-mongo
 ```
 
 CI runs them in `.github/workflows/data-layer.yml` (Swift on macOS, without MongoDB). `DART` (default `fvm dart`)

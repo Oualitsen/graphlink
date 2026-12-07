@@ -1,0 +1,762 @@
+import 'package:graphlink/src/dart_code_gen_utils.dart';
+import 'package:graphlink/src/extensions.dart';
+import 'package:graphlink/src/model/gl_argument.dart';
+import 'package:graphlink/src/model/gl_enum_definition.dart';
+import 'package:graphlink/src/model/gl_field.dart';
+import 'package:graphlink/src/model/gl_input_definition.dart';
+import 'package:graphlink/src/model/gl_store_dialect.dart';
+import 'package:graphlink/src/model/gl_type.dart';
+import 'package:graphlink/src/model/gl_type_definition.dart';
+import 'package:graphlink/src/model/new_parser/gl_parser.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_data_projection_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_native_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_patch_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_sort_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
+import 'package:graphlink/src/serializers/dart/dart_serializer.dart';
+
+const _doc = 'Map<String, dynamic>';
+const _tagFunction = 'Object? Function(Object?)';
+
+/// The runtime classes and the file of the client that declares each.
+const _runtime = {
+  'GLDbAdapter': 'graph_link_data.dart',
+  'GLDbBinder': 'graph_link_data.dart',
+  'GLDbException': 'graph_link_data.dart',
+  'GLQuery': 'graph_link_data.dart',
+  'GLUpdate': 'graph_link_data.dart',
+  'GLStore': 'graph_link_store.dart',
+  'GLSelection': 'graph_link_resolving.dart',
+  'GLDbContext': 'graph_link_resolving.dart',
+  'GLResolving': 'graph_link_resolving.dart',
+  'GLResolveException': 'graph_link_resolving.dart',
+  'GraphLinkDataClient': 'graph_link_data_client.dart',
+  'GraphLinkDataQueries': 'graph_link_data_queries.dart',
+  'GraphLinkDataMutations': 'graph_link_data_mutations.dart',
+};
+
+/// The Dart of the database client: the same members and commands as the TypeScript one, with `async` methods and
+/// named parameters. Inputs are immutable classes with `toStore` / `writeTo` methods.
+class DartDataSerializer {
+  final DartSerializer serializer;
+
+  DartDataSerializer(this.serializer);
+
+  GLParser get grammar => serializer.grammar;
+
+  DartCodeGenUtils get _utils => serializer.codeGenUtils;
+
+  String _literal(String value) => serializer.stringLiteral(value);
+
+  static String fileName(String name) => '${name.toSnakeCase()}.dart';
+
+  /// The file of every name the client generates, for the imports of its files.
+  late final Map<String, String> _files = {
+    for (final entry in _runtime.entries) entry.key: 'client/${entry.value}',
+    for (final type in [...grammar.storeTypes, ...grammar.projectedStoreTypes, ...grammar.writeResultTypes, ...grammar.resolvedOnlyTypes])
+      type.codeName: 'types/${serializer.getFileNameFor(type)}',
+    for (final definition in grammar.enums.values) definition.codeName: 'enums/${serializer.getFileNameFor(definition)}',
+    for (final input in [
+      ...grammar.filterInputs,
+      ...grammar.generatedComparisonTypes,
+      ...grammar.patchInputs,
+      ...grammar.generatedUpdateTypes.keys,
+      ...grammar.documentShapes.keys,
+    ])
+      input.codeName: 'inputs/${serializer.getFileNameFor(input)}',
+    for (final options in grammar.optionsTypes.values) options.name: 'inputs/${fileName(options.name)}',
+    for (final entity in grammar.resolverInterfaces.keys)
+      grammar.resolverInterfaceName(entity): 'resolvers/${fileName(grammar.resolverInterfaceName(entity))}',
+    for (final calls in grammar.resolverInterfaces.values)
+      for (final call in calls)
+        if (call.resolver.keyClassName != null) call.resolver.keyClassName!: 'resolvers/${fileName(call.resolver.keyClassName!)}',
+  };
+
+  /// [body] with the imports of the generated names it mentions, besides [own].
+  String _withImports(String body, {String? own}) {
+    final files = {
+      for (final entry in _files.entries)
+        if (entry.key != own && RegExp('\\b${RegExp.escape(entry.key)}\\b').hasMatch(body)) entry.value,
+    };
+    return [for (final file in files) serializer.serializeImport('${serializer.importPrefix}/$file'), '', body].join('\n');
+  }
+
+  /// The imports of the runtime file [fileName] for what it mentions of the client.
+  String runtimeFile(String fileName, String body) => _withImports(body, own: _runtime.entries
+      .firstWhere((e) => e.value == fileName, orElse: () => const MapEntry('', ''))
+      .key)
+      .replaceAll(RegExp("import '[^']*/client/$fileName';\n"), '');
+
+  String _class(GLInputDefinition input, List<String> methods) {
+    final fields = input.fields;
+    return _withImports(
+        _utils.createClass(className: input.codeName, statements: [
+          for (final f in fields) serializer.serializeField(f, true, false),
+          _utils.createMethod(
+              methodName: input.codeName,
+              isConst: true,
+              arguments: fields.isEmpty ? null : [for (final f in fields) serializer.toConstructorDeclaration(f)]),
+          ...methods,
+        ]),
+        own: input.codeName);
+  }
+
+  String _method(String returnType, String name, List<String> arguments, List<String> statements) =>
+      _utils.createMethod(returnType: returnType, methodName: name, arguments: arguments, namedArguments: false, statements: statements);
+
+  GLType _nonNull(GLType type) {
+    if (!type.nullable) return type;
+    if (type is GLListType) return GLListType(type.type, false, wrapper: type.wrapper, wrapperImport: type.wrapperImport);
+    return GLType(type.tokenInfo, false, wrapper: type.wrapper, wrapperImport: type.wrapperImport, externalImport: type.externalImport);
+  }
+
+  /// Through `this`, so a member named like a parameter or a local (`prefix`, `document`) is still the member.
+  String _member(GLField field) => 'this.${field.codeName}';
+
+  /// [name] once it is known not to be null.
+  String _present(GLField field) => field.type.nullable ? '${_member(field)}!' : _member(field);
+
+  String serializeFilter(GLInputDefinition input) {
+    if (grammar.generatedComparisonTypes.contains(input)) {
+      return _class(input, [
+        _method('$_doc?', 'toStore', ['$_tagFunction tag'], [
+          'final operators = <String, dynamic>{};',
+          for (final f in input.fields) _operator(input, f),
+          'return operators.isEmpty ? null : operators;',
+        ]),
+      ]);
+    }
+    return _class(input, [
+      _method(_doc, 'toStore', ["[String prefix = '']"], [
+        'final query = GLQuery();',
+        'writeTo(query, prefix);',
+        'return query.toMap();',
+      ]),
+      _method('void', 'writeTo', ['GLQuery query', 'String prefix'], [
+        for (final f in input.fields)
+          if (grammar.filterMemberOf(f)!.kind != GLFilterMemberKind.operators) _write(input, f),
+      ]),
+    ]);
+  }
+
+  String _write(GLInputDefinition input, GLField field) {
+    final member = grammar.filterMemberOf(field)!;
+    final name = _member(field);
+    final key = 'prefix + ${_literal(member.storedName ?? '')}';
+    switch (member.kind) {
+      case GLFilterMemberKind.equality:
+        final operators = input.fields.where((f) =>
+            grammar.filterMemberOf(f)!.kind == GLFilterMemberKind.operators &&
+            grammar.filterMemberOf(f)!.entityField == member.entityField);
+        final value = _stored(input, member.entityField!, field.type, name);
+        if (operators.isEmpty) return 'query.field($key, $value, null);';
+        final other = operators.single;
+        return 'query.field($key, $value, ${_member(other)}?.toStore(${_tagger(member.entityField!)}));';
+      case GLFilterMemberKind.nested:
+        final nested = member.elementMatch
+            ? 'query.elementMatch($key, ${_literal(grammar.store.dialect.elementMatch)}, ${_present(field)}.toStore());'
+            : '${_present(field)}.writeTo(query, prefix + ${_literal(grammar.nestedStoredPrefixOf(member.entityField!))});';
+        return _utils.ifStatement(condition: '$name != null', ifBlockStatements: [nested]);
+      case GLFilterMemberKind.and:
+      case GLFilterMemberKind.or:
+        final method = member.kind == GLFilterMemberKind.and ? 'and' : 'or';
+        return _utils.ifStatement(
+            condition: '$name != null',
+            ifBlockStatements: ['query.$method([for (final filter in ${_present(field)}) filter.toStore(prefix)]);']);
+      case GLFilterMemberKind.not:
+        return _utils.ifStatement(condition: '$name != null', ifBlockStatements: ['query.not(${_present(field)}.toStore(prefix));']);
+      case GLFilterMemberKind.operators:
+        throw StateError('written with its equality member');
+    }
+  }
+
+  String _tagged(GLInputDefinition input, GLType of, String source) =>
+      'tag(${serializer.inStoreForm(() => serializer.toJsonExpr(_nonNull(of), source, context: input))})';
+
+  String _encodedList(GLListType type, String name, String Function(GLType of, String source) encode) =>
+      'GLQuery.list($name, (element) => ${encode(type.type, 'element')})';
+
+  String _operator(GLInputDefinition input, GLField field) {
+    final operator = grammar.filterOperatorOf(field)!;
+    final name = _present(field);
+    final type = field.type;
+    final String value;
+    switch (operator) {
+      case GLFilterOperator.exists:
+      case GLFilterOperator.size:
+      case GLFilterOperator.regex:
+      case GLFilterOperator.regexOptions:
+        value = name;
+        break;
+      default:
+        String tagged(GLType of, String source) => _tagged(input, of, source);
+        value = type is GLListType ? _encodedList(type, name, tagged) : tagged(type, name);
+    }
+    return _utils.ifStatement(
+        condition: '${_member(field)} != null',
+        ifBlockStatements: ['operators[${_literal(grammar.store.dialect.filterOperator(operator))}] = $value;']);
+  }
+
+  /// `toStore` of an input an insert takes; empty for the other inputs. A null member is left out of the document.
+  List<String> documentMethods(GLInputDefinition input) {
+    final shape = grammar.documentShapes[input];
+    if (shape == null) return const [];
+    if (shape.hasColumns || shape.members.any((m) => grammar.storeTagOf(m.target) != null)) {
+      input.addImport('${serializer.importPrefix}/client/graph_link_store.dart');
+    }
+    return [
+      _method(_doc, 'toStore', [], [
+        'final document = <String, dynamic>{};',
+        for (final member in shape.members) _documentMember(input, member),
+        'return ${shape.hasColumns ? 'GLStore.flat(document)' : 'document'};',
+      ]),
+    ];
+  }
+
+  String _documentMember(GLInputDefinition input, GLDocumentMember member) {
+    final name = _member(member.field);
+    final put = 'document[${_literal(member.storedName)}] = ${_stored(input, member.target, member.field.type, name)};';
+    if (!member.field.type.nullable) return put;
+    return _utils.ifStatement(condition: '$name != null', ifBlockStatements: [put]);
+  }
+
+  /// [value], of type [type], as [entityField] stores it.
+  String _stored(GLInputDefinition? context, GLField entityField, GLType type, String value) => serializer.inStoreForm(
+      () => serializer.forField(entityField, () => serializer.toJsonExpr(type, value, context: context)));
+
+  String _tagger(GLField entityField) {
+    final tag = grammar.storeTagOf(entityField);
+    return tag == null ? '(value) => value' : 'GLStore.${tag.write}';
+  }
+
+  String serializePatch(GLInputDefinition input) {
+    if (grammar.generatedUpdateTypes.containsKey(input)) {
+      return _class(input, [
+        _method('void', 'writeTo', ['GLUpdate update', 'String key', '$_tagFunction tag'],
+            [for (final f in input.fields) _updateOperator(input, f)]),
+      ]);
+    }
+    return _class(input, [
+      _method(_doc, 'toStore', [], [
+        'final update = GLUpdate();',
+        "writeTo(update, '');",
+        'return update.toMap();',
+      ]),
+      _method('void', 'writeTo', ['GLUpdate update', 'String prefix'], [for (final f in input.fields) _patchMember(input, f)]),
+    ]);
+  }
+
+  String _patchMember(GLInputDefinition input, GLField field) {
+    final member = grammar.patchMemberOf(field)!;
+    final name = _member(field);
+    final present = _present(field);
+    final key = 'prefix + ${_literal(member.storedName)}';
+    final set = _literal(grammar.store.dialect.setOperator);
+    final nested = 'prefix + ${_literal(grammar.nestedStoredPrefixOf(member.entityField))}';
+    final String statement;
+    switch (member.kind) {
+      case GLPatchMemberKind.set:
+        statement = 'update.add($set, $key, ${_stored(input, member.entityField, _nonNull(field.type), present)});';
+        break;
+      case GLPatchMemberKind.update:
+        statement = '$present.writeTo(update, $key, ${_tagger(member.entityField)});';
+        break;
+      case GLPatchMemberKind.nested:
+        statement = '$present.writeTo(update, $nested);';
+        break;
+      case GLPatchMemberKind.replace:
+        statement = member.columnKeys.isEmpty
+            ? 'update.add($set, $key, ${_stored(input, member.entityField, _nonNull(field.type), present)});'
+            : 'update.replace($set, ${_literal(_unsetOperator())}, $nested, $present.toStore(), ${_keys(member)});';
+        break;
+      case GLPatchMemberKind.unset:
+        statement = member.columnKeys.isEmpty
+            ? '$present.writeTo(update, $key, ${_tagger(member.entityField)});'
+            : _utils.forEachLoop(
+                variable: 'column',
+                iterable: _keys(member),
+                statements: ['$present.writeTo(update, $nested + column, ${_tagger(member.entityField)});']);
+        break;
+    }
+    if (!field.type.nullable) return statement;
+    return _utils.ifStatement(condition: '$name != null', ifBlockStatements: [statement]);
+  }
+
+  String _unsetOperator() => grammar.store.dialect.updateTerm(GLPatchOperator.unset).name;
+
+  String _keys(GLPatchMember member) => '[${member.columnKeys.map(_literal).join(', ')}]';
+
+  String _updateOperator(GLInputDefinition input, GLField field) {
+    final operator = grammar.patchOperatorOf(field)!;
+    final term = grammar.store.dialect.updateTerm(operator);
+    final name = _member(field);
+    final present = _present(field);
+    final type = field.type;
+    var condition = '$name != null';
+    final String value;
+    switch (operator) {
+      case GLPatchOperator.unset:
+        condition = '$name == true';
+        value = "''";
+        break;
+      case GLPatchOperator.pop:
+        value = '$present.store';
+        break;
+      default:
+        final document = grammar.inputs.containsKey(type.firstType.token);
+        String stored(GLType of, String source) => document ? 'tag($source.toStore())' : _tagged(input, of, source);
+        value = type is GLListType ? _encodedList(type, present, stored) : stored(type, present);
+    }
+    final method = term.each ? 'addEach' : 'add';
+    return _utils.ifStatement(condition: condition, ifBlockStatements: ['update.$method(${_literal(term.name)}, key, $value);']);
+  }
+
+  /// The sort field enums hold their stored path, the sort direction and pop position enums the value of the store.
+  String serializeStoreEnum(GLEnumDefinition definition) {
+    final dialect = grammar.store.dialect;
+    final sortField = definition.token != sortDirectionEnumName && definition.token != popPositionEnumName;
+    String literal(GLEnumValue value) {
+      if (sortField) return _literal(grammar.sortPathOf(value)!);
+      final order = grammar.sortOrderOf(value);
+      return '${order != null ? dialect.sortDirection(order) : dialect.popValue(grammar.popPositionOf(value)!)}';
+    }
+
+    return _utils.createEnum(
+      enumName: definition.codeName,
+      enumValues: [for (final value in definition.values) '${value.codeName}(${literal(value)})'],
+      methods: [
+        _utils.createMethod(
+            methodName: definition.codeName, isConst: true, namedArguments: false, positionalArguments: ['this.store']),
+        '',
+        'final ${sortField ? 'String' : 'int'} store;',
+      ],
+    );
+  }
+
+  String serializeOptions(GLOptionsType options) {
+    final name = options.name;
+    final direction = grammar.enums[sortDirectionEnumName]!.codeName;
+    String setter(String method, List<String> arguments, List<String> statements) =>
+        _method(name, method, arguments, [...statements, 'return this;']);
+    return _withImports(
+        _utils.createClass(className: name, statements: [
+          'final _sorts = <List<Object>>[];',
+          if (options.paging) ...['int? _limit;', 'int? _skip;'],
+          '',
+          setter('sort', ['${options.sortFields.codeName} field', '$direction direction'], ['_sorts.add([field.store, direction.store]);']),
+          if (options.paging)
+            for (final paging in ['limit', 'skip']) setter(paging, ['int? $paging'], ['_$paging = $paging;']),
+          _method(_doc, 'toStore', [], [
+            'return ${_utils.block([
+                  "'sort': _sorts.isEmpty ? null : [..._sorts],",
+                  if (options.paging) ...["'limit': _limit,", "'skip': _skip,"],
+                ])};',
+          ]),
+        ]),
+        own: name);
+  }
+
+  // ── Operations ──────────────────────────────────────────────────────────────
+
+  /// The entities whose resolvers [operations] call.
+  List<GLTypeDefinition> resolvedEntitiesOf(List<GLDataProjection> operations) => {
+        for (final operation in operations)
+          for (final call in grammar.resolvedCallsOf(operation)) call.resolver.entity
+      }.toList();
+
+  String _resolverVariable(GLTypeDefinition entity) => grammar.resolverInterfaceName(entity).firstLow;
+
+  /// A Dart literal of a command template or a selection; `$` is escaped.
+  String _dartLiteral(Object? value) {
+    if (value == null) return 'null';
+    if (value is String) return _literal(value);
+    if (value is Map) {
+      return '<String, dynamic>{${value.entries.map((e) => '${_literal(e.key as String)}: ${_dartLiteral(e.value)}').join(', ')}}';
+    }
+    if (value is List) return '<dynamic>[${value.map(_dartLiteral).join(', ')}]';
+    return '$value';
+  }
+
+  /// The class of the client methods for the operations of one root: queries or mutations.
+  String serializeOperations(String className, List<GLDataProjection> operations) {
+    final entities = resolvedEntitiesOf(operations);
+    final fields = [
+      'GLDbAdapter _adapter',
+      if (entities.isNotEmpty) ...[
+        'GraphLinkDataClient _client',
+        for (final entity in entities) '${grammar.resolverInterfaceName(entity)} _${_resolverVariable(entity)}',
+      ],
+    ];
+    final body = [
+      for (final operation in operations)
+        'const $_doc ${_constantName(operation)} = ${_dartLiteral(grammar.commandOf(operation))};',
+      for (final operation in operations)
+        for (final call in grammar.resolvedCallsOf(operation))
+          'const ${_selectionName(operation, call)} = GLSelection(<String, String?>{'
+              '${call.selection.entries.map((e) => '${_literal(e.key)}: ${e.value == null ? 'null' : _literal(e.value!)}').join(', ')}});',
+      '',
+      _utils.createClass(className: className, statements: [
+        for (final field in fields) 'final $field;',
+        '',
+        _utils.createMethod(
+            methodName: className,
+            namedArguments: false,
+            positionalArguments: [for (final field in fields) 'this.${field.split(' ').last}']),
+        for (final operation in operations) ...[_operationMethod(operation), ..._resolveMethods(operation)],
+      ]),
+    ].join('\n');
+    return _withImports(body, own: className);
+  }
+
+  /// [classes] maps each field of the client to the class of its operations and what they call.
+  String serializeClient(Map<String, MapEntry<String, List<GLDataProjection>>> classes) {
+    final entities = resolvedEntitiesOf([for (final operations in classes.values) ...operations.value]);
+    String construct(MapEntry<String, List<GLDataProjection>> operations) {
+      final used = resolvedEntitiesOf(operations.value);
+      final arguments = ['adapter', if (used.isNotEmpty) ...['this', ...used.map(_resolverVariable)]];
+      return '${operations.key}(${arguments.join(', ')})';
+    }
+
+    return _withImports(
+        _utils.createClass(className: 'GraphLinkDataClient', statements: [
+          'final GLDbAdapter adapter;',
+          for (final entity in entities) 'final ${grammar.resolverInterfaceName(entity)} ${_resolverVariable(entity)};',
+          for (final entry in classes.entries) 'late final ${entry.value.key} ${entry.key} = ${construct(entry.value)};',
+          '',
+          _utils.createMethod(
+              methodName: 'GraphLinkDataClient',
+              namedArguments: false,
+              positionalArguments: ['this.adapter', if (entities.isNotEmpty) '{${entities.map((e) => 'required this.${_resolverVariable(e)}').join(', ')}}']),
+        ]),
+        own: 'GraphLinkDataClient');
+  }
+
+  String methodName(GLDataProjection projection) => projection.query.tokenInfo.token;
+
+  String _constantName(GLDataProjection projection) => '_gl${methodName(projection).firstUp}';
+
+  String _parameter(GLDataProjection projection, GLArgumentDefinition argument) {
+    if (projection.operation.native != null) return argument.token.replaceFirst(r'$', '');
+    if (argument == projection.operation.filter) return 'filter';
+    if (argument == projection.operation.patch) return 'patch';
+    return projection.operation.kind == GLOperationKind.insertMany ? glDocumentsSlot : glDocumentSlot;
+  }
+
+  String _returnType(GLDataProjection projection) {
+    final field = projection.operation.field;
+    final result = projection.resultType?.codeName;
+    switch (projection.operation.kind) {
+      case GLOperationKind.findMany:
+        return 'List<$result>';
+      case GLOperationKind.findOne:
+      case GLOperationKind.updateOne:
+      case GLOperationKind.deleteOne:
+        return '$result?';
+      case GLOperationKind.count:
+        return 'int';
+      case GLOperationKind.exists:
+        return 'bool';
+      case GLOperationKind.insertOne:
+      case GLOperationKind.insertMany:
+        return serializer.serializeType(field.type);
+      case GLOperationKind.updateMany:
+      case GLOperationKind.upsert:
+      case GLOperationKind.deleteMany:
+        return grammar.types[field.type.token]!.codeName;
+      case GLOperationKind.native:
+        final native = projection.operation.native!;
+        if (native.returnsDocuments) return field.type.isList ? 'List<$result>' : '$result?';
+        if (native.command == GLNativeCommand.count) return 'int';
+        return serializer.serializeType(field.type);
+    }
+  }
+
+  /// Named parameters: required unless nullable.
+  List<String> _arguments(GLDataProjection projection) {
+    final options = grammar.optionsTypeOf(projection.operation);
+    return [
+      for (final argument in grammar.parametersOf(projection))
+        '${argument.type.nullable ? '' : 'required '}${serializer.serializeType(argument.type)} ${_parameter(projection, argument)}',
+      if (options != null) '${options.name}? options',
+    ];
+  }
+
+  String _operationMethod(GLDataProjection projection) {
+    final native = projection.operation.native != null;
+    final command = 'GLDbBinder.bind(${_constantName(projection)}, variables)';
+    final arguments = _arguments(projection);
+    return _utils.createMethod(
+        async: true,
+        methodName: methodName(projection),
+        arguments: arguments.isEmpty ? [] : arguments,
+        returnType: 'Future<${_returnType(projection)}>',
+        statements: [
+          'final variables = <String, dynamic>{};',
+          if (native)
+            ..._bindNative(projection)
+          else ...[
+            ..._bindFilter(projection),
+            ..._bindPatch(projection),
+            ..._bindDocument(projection),
+            ..._bindOptions(projection),
+          ],
+          'final result = await _adapter.execute(${native ? "{'native': $command}" : command});',
+          ..._decode(projection),
+        ]);
+  }
+
+  String _throwIf(String condition, String message) =>
+      _utils.ifStatement(condition: condition, ifBlockStatements: ['throw GLDbException(${_literal(message)});']);
+
+  List<String> _bindFilter(GLDataProjection projection) {
+    final operation = projection.operation;
+    final filter = operation.filter;
+    final passed = projection.passes(filter);
+    if (!passed && !operation.rejectsEmptyFilter) return const [];
+    return [
+      'final $_doc? where = ${passed ? (filter!.type.nullable ? 'filter?.toStore()' : 'filter.toStore()') : 'null'};',
+      if (operation.rejectsEmptyFilter)
+        _throwIf('where == null || GLQuery.matchesAll(where)', '${methodName(projection)}: the filter is empty or matches every document'),
+      "variables['filter'] = where;",
+    ];
+  }
+
+  String _nativeValue(GLDataProjection projection, GLArgumentDefinition argument, String name) {
+    final field = argument.type.firstType.token == 'ID'
+        ? grammar.idFieldOf(projection.operation.entity)
+        : GLField(name: argument.tokenInfo, type: argument.type, arguments: [], directives: []);
+    return serializer.inStoreForm(() => serializer.forField(field, () => serializer.toJsonExpr(argument.type, name, context: null)));
+  }
+
+  List<String> _bindNative(GLDataProjection projection) => [
+        for (final argument in grammar.parametersOf(projection))
+          'variables[${_literal(_parameter(projection, argument))}] = ${_nativeValue(projection, argument, _parameter(projection, argument))};'
+      ];
+
+  List<String> _bindPatch(GLDataProjection projection) {
+    final operation = projection.operation;
+    if (operation.patch == null) return const [];
+    final setOnInsert = grammar.store.dialect.updateTerm(GLPatchOperator.setOnInsert).name;
+    return [
+      'final changes = patch.toStore();',
+      if (operation.rejectsSetOnInsert)
+        _throwIf('changes.containsKey(${_literal(setOnInsert)})', '${methodName(projection)}: setOnInsert only applies to an upsert'),
+      "variables['patch'] = changes;",
+    ];
+  }
+
+  List<String> _bindDocument(GLDataProjection projection) {
+    final document = projection.operation.document;
+    if (document == null) return const [];
+    final name = _parameter(projection, document);
+    if (projection.operation.kind == GLOperationKind.insertOne) {
+      return ["variables['$glDocumentSlot'] = $name.toStore();"];
+    }
+    return [
+      _utils.ifStatement(condition: '$name.isEmpty', ifBlockStatements: ['return [];']),
+      "variables['$glDocumentsSlot'] = [for (final item in $name) item.toStore()];",
+    ];
+  }
+
+  List<String> _bindOptions(GLDataProjection projection) {
+    if (grammar.optionsTypeOf(projection.operation) == null) return const [];
+    return [
+      'final store = options?.toStore();',
+      "variables['options'] = store;",
+      if (projection.operation.kind == GLOperationKind.findOne)
+        "variables['$glMatchLimitSlot'] = store != null && store['sort'] != null ? 1 : 2;",
+    ];
+  }
+
+  String _readId(GLDataProjection projection, String stored) {
+    final id = grammar.idFieldOf(projection.operation.entity);
+    return serializer.inStoreForm(() => serializer.forField(id, () => serializer.fromJsonExpr(id.type, stored)));
+  }
+
+  String _decodeAll(String type, String documents) => 'return [for (final document in $documents) $type.fromStore(document)];';
+
+  List<String> _decodeFirst(GLDataProjection projection, String type, String documents, String tooMany) => [
+        'final documents = GLDbBinder.documents(result);',
+        _throwIf('documents.length > 1', '${methodName(projection)}: $tooMany'),
+        'return ${_utils.ternaryOp(condition: 'documents.isEmpty', positiveStatement: 'null', negativeStatement: '$type.fromStore($documents.first)')};',
+      ];
+
+  List<String> _decode(GLDataProjection projection) {
+    final operation = projection.operation;
+    final field = operation.field;
+    final resolves = grammar.resolvedCallsOf(projection).isNotEmpty;
+    String resolved(String documents) => resolves ? '(await ${resolveMethodName(projection)}($documents))' : documents;
+    final type = projection.resultType?.codeName;
+    switch (operation.kind) {
+      case GLOperationKind.findMany:
+        return [_decodeAll(type!, resolved('GLDbBinder.documents(result)'))];
+      case GLOperationKind.findOne:
+        return _decodeFirst(projection, type!, resolved('documents'), 'more than one match');
+      case GLOperationKind.updateOne:
+      case GLOperationKind.deleteOne:
+        final one = resolves ? '${resolved('[document]')}.first' : 'document';
+        return [
+          'final document = GLDbBinder.document(result);',
+          'return ${_utils.ternaryOp(condition: 'document == null', positiveStatement: 'null', negativeStatement: '$type.fromStore($one)')};',
+        ];
+      case GLOperationKind.count:
+        return ["return (result['n'] as num).toInt();"];
+      case GLOperationKind.exists:
+        return ['return GLDbBinder.documents(result).isNotEmpty;'];
+      case GLOperationKind.insertOne:
+        return ["return ${_readId(projection, "result['insertedId']")};"];
+      case GLOperationKind.insertMany:
+        return ["return [for (final id in result['insertedIds'] as List<dynamic>) ${_readId(projection, 'id')}];"];
+      case GLOperationKind.updateMany:
+      case GLOperationKind.deleteMany:
+        return ['return ${_returnType(projection)}.fromJson(result);'];
+      case GLOperationKind.upsert:
+        final tag = grammar.storeTagOf(grammar.idFieldOf(operation.entity));
+        const upsertedId = "result['upsertedId']";
+        final read = tag == null ? upsertedId : serializer.readTagged(tag, upsertedId);
+        return [
+          'final upsertedId = $read;',
+          "return ${_returnType(projection)}.fromJson({...result, 'upsertedId': upsertedId?.toString()});",
+        ];
+      case GLOperationKind.native:
+        final native = operation.native!;
+        if (native.command == GLNativeCommand.count) return ["return (result['n'] as num).toInt();"];
+        if (native.returnsDocuments) {
+          if (field.type.isList) return [_decodeAll(type!, resolved('GLDbBinder.documents(result)'))];
+          return _decodeFirst(projection, type!, resolved('documents'), 'more than one result');
+        }
+        final element = field.type is GLListType ? (field.type as GLListType).type : field.type;
+        final context = field.type.token == 'ID'
+            ? grammar.idFieldOf(operation.entity)
+            : GLField(name: field.name, type: element, arguments: [], directives: []);
+        final read = serializer.inStoreForm(() => serializer.forField(context, () => serializer.fromJsonExpr(element, 'value')));
+        return ["return [for (final value in result['values'] as List<dynamic>) $read];"];
+    }
+  }
+
+  // ── @glResolved ─────────────────────────────────────────────────────────────
+
+  String _keyType(GLResolver resolver) =>
+      resolver.keyClassName ?? serializer.serializeType(_nonNull(resolver.keyFields.single.type));
+
+  String _valueType(GLResolvedCall call) => serializer.serializeType(call.resultField.type);
+
+  String _nullable(String type) => type.endsWith('?') ? type : '$type?';
+
+  String serializeResolverInterface(GLTypeDefinition entity, List<GLResolvedCall> calls) {
+    final name = grammar.resolverInterfaceName(entity);
+    String signature(GLResolvedCall call) {
+      final key = _keyType(call.resolver);
+      final batch = call.resolver.batch;
+      return _utils.createMethod(
+          returnType: 'Future<${batch ? 'Map<$key, ${_nullable(_valueType(call))}>' : _nullable(_valueType(call))}>',
+          methodName: call.method,
+          namedArguments: false,
+          arguments: ['GLDbContext context', batch ? 'List<$key> keys' : '$key key']);
+    }
+
+    return _withImports('abstract ${_utils.createClass(className: name, statements: calls.map(signature).toList())}', own: name);
+  }
+
+  String serializeKeyClass(GLResolver resolver) {
+    final name = resolver.keyClassName!;
+    final fields = resolver.keyFields;
+    String typeOf(GLField field) => serializer.serializeType(_nonNull(field.type));
+    final body = _utils.createClass(className: name, statements: [
+      for (final f in fields) 'final ${typeOf(f)} ${f.codeName};',
+      '',
+      _utils.createMethod(methodName: name, isConst: true, arguments: [for (final f in fields) 'required this.${f.codeName}']),
+      '',
+      '/// Null when a part of the key is null.',
+      _method('static $name?', 'of', [for (final f in fields) '${typeOf(f)}? ${f.codeName}'], [
+        'return ${_utils.ternaryOp(
+          condition: fields.map((f) => '${f.codeName} == null').join(' || '),
+          positiveStatement: 'null',
+          negativeStatement: '$name(${fields.map((f) => '${f.codeName}: ${f.codeName}').join(', ')})',
+        )};',
+      ]),
+      '',
+      _utils.createMethod(
+          override: true,
+          returnType: 'bool',
+          methodName: 'operator ==',
+          namedArguments: false,
+          arguments: ['Object other'],
+          statements: ['return other is $name && ${fields.map((f) => '${f.codeName} == other.${f.codeName}').join(' && ')};']),
+      '',
+      '@override',
+      'int get hashCode => Object.hashAll([${fields.map((f) => f.codeName).join(', ')}]);',
+      '',
+      '@override',
+      "String toString() => '$name(${fields.map((f) => '${f.codeName}: \$${f.codeName}').join(', ')})';",
+    ]);
+    return _withImports(body, own: name);
+  }
+
+  String _key(GLResolver resolver) {
+    final parts = [
+      for (final field in resolver.keyFields)
+        _utils.ternaryOp(
+            condition: "document['${grammar.storedNameOf(field)}'] == null",
+            positiveStatement: 'null',
+            negativeStatement: serializer.inStoreForm(() => serializer.forField(
+                field, () => serializer.fromJsonExpr(_nonNull(field.type), "document['${grammar.storedNameOf(field)}']")))),
+    ];
+    return resolver.keyClassName == null ? parts.single : '${resolver.keyClassName}.of(${parts.join(', ')})';
+  }
+
+  String _selectionName(GLDataProjection projection, GLResolvedCall call) =>
+      '_gl${methodName(projection).firstUp}${call.resultField.codeName.firstUp}';
+
+  String resolveMethodName(GLDataProjection projection) => '_resolve${methodName(projection).firstUp}';
+
+  List<String> _resolveMethods(GLDataProjection projection) {
+    final calls = grammar.resolvedCallsOf(projection);
+    if (calls.isEmpty) return const [];
+    return [
+      _utils.createMethod(
+        async: true,
+        methodName: resolveMethodName(projection),
+        namedArguments: false,
+        arguments: ['List<$_doc> documents'],
+        returnType: 'Future<List<$_doc>>',
+        statements: [
+          'final resolved = GLResolving.copies(documents);',
+          for (final call in calls) _call(projection, call),
+          'return resolved;',
+        ],
+      ),
+    ];
+  }
+
+  String _call(GLDataProjection projection, GLResolvedCall call) {
+    final resolver = call.resolver;
+    final path = '${resolver.entity.token}.${resolver.field.name.token}';
+    final target = '_${_resolverVariable(resolver.entity)}.${call.method}';
+    final context = 'GLDbContext(_client, ${_selectionName(projection, call)})';
+    final invoke = resolver.batch ? '$target($context, keys)' : 'GLResolving.each(keys, (key) => $target($context, key))';
+    final String missing;
+    switch (resolver.onMissing) {
+      case GLMissingResult.nullValue:
+        missing = '(_) => null';
+        break;
+      case GLMissingResult.emptyList:
+        missing = '(_) => []';
+        break;
+      case GLMissingResult.error:
+        missing = 'GLResolving.required(${_literal(path)})';
+        break;
+    }
+    return 'await GLResolving.resolve<${_keyType(resolver)}, ${_valueType(call)}>(resolved, ${_literal(resolver.field.name.token)},'
+        '\n${[
+      '(document) => ${_key(resolver)}',
+      '(keys) => $invoke',
+      missing,
+    ].join(',\n').ident()});';
+  }
+}

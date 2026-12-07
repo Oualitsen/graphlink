@@ -230,17 +230,17 @@ query brief { findUsers { password stats { visits } } }
     });
   });
 
-  test('only Java generates resolved fields', () async {
+  test('Swift does not generate resolved fields', () async {
     final directory = Directory.systemTemp.createTempSync('resolved');
     addTearDown(() => directory.deleteSync(recursive: true));
-    final dart = GeneratorConfig.fromJson({
+    final swift = GeneratorConfig.fromJson({
       'outputDir': directory.path,
       'mongodbConfig': {
-        'dart': {'packageName': 'example'}
+        'swift': {'moduleName': 'Example'}
       },
     });
-    await expectLater(generateDatabaseClasses(parser, dart, DateTime.now()),
-        rejects('User.password: @glResolved fields are only generated for Java, Kotlin, TypeScript, Python and Go so far'));
+    await expectLater(generateDatabaseClasses(parser, swift, DateTime.now()),
+        rejects('User.password: @glResolved fields are only generated for Java, Kotlin, TypeScript, Python, Go and Dart so far'));
     expect(directory.listSync(), isEmpty);
   });
 }
