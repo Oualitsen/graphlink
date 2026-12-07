@@ -1,0 +1,17 @@
+{
+  "schemaPaths": [
+    "../schema/users.graphql",
+    "../schema/users_operations.graphql"
+  ],
+  "typeMappings": {
+    "DateTime": "string",
+    "ID": "string",
+    "Long": "int64"
+  },
+  "outputDir": "clients/users",
+  "mongodbConfig": {
+    "go": {
+      "packageName": "users"
+    }
+  }
+}

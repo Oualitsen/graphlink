@@ -1,0 +1,1036 @@
+/// `graph_link_data.go`: the runtime of the Go database client. `GLQuery` writes MongoDB filters.
+const goDataRuntime = r'''
+import (
+	"context"
+	"errors"
+	"fmt"
+	"reflect"
+	"strings"
+)
+
+// GLDbAdapter runs a command and returns its result. Values that JSON lacks are Extended JSON tags, such as
+// {"$oid": "..."}. A command written in the schema arrives as {"native": <command>} (find, aggregate, distinct or
+// count in MongoDB's own words) and returns {"documents": [...]}, {"values": [...]} or {"n": ...}.
+type GLDbAdapter interface {
+	Execute(ctx context.Context, command map[string]any) (map[string]any, error)
+}
+
+const glDbSlot = "$gl"
+
+// GLDbBind fills the slots of a command template. A slot bound to nil removes its key, and a parent left empty with it.
+func GLDbBind(template map[string]any, variables map[string]any) map[string]any {
+	command := map[string]any{}
+	for key, value := range template {
+		if resolved := glDbResolveSlot(value, variables); resolved != nil {
+			command[key] = resolved
+		}
+	}
+	return command
+}
+
+func glDbResolveSlot(value any, variables map[string]any) any {
+	switch v := value.(type) {
+	case map[string]any:
+		if path, ok := v[glDbSlot].(string); ok {
+			return glDbLookup(variables, path)
+		}
+		bound := GLDbBind(v, variables)
+		if len(bound) == 0 && len(v) > 0 {
+			return nil
+		}
+		return bound
+	case []any:
+		items := []any{}
+		for _, item := range v {
+			if resolved := glDbResolveSlot(item, variables); resolved != nil {
+				items = append(items, resolved)
+			}
+		}
+		if len(items) == 0 && len(v) > 0 {
+			return nil
+		}
+		return items
+	}
+	return value
+}
+
+func glDbLookup(variables map[string]any, path string) any {
+	var value any = variables
+	for _, part := range strings.Split(path, ".") {
+		m, ok := GLDbPlain(value).(map[string]any)
+		if !ok {
+			return nil
+		}
+		value = m[part]
+	}
+	return GLDbPlain(value)
+}
+
+// GLDbPlain is value without its pointers; nil for a nil pointer, slice or map.
+func GLDbPlain(value any) any {
+	if value == nil {
+		return nil
+	}
+	v := reflect.ValueOf(value)
+	for v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface {
+		if v.IsNil() {
+			return nil
+		}
+		v = v.Elem()
+	}
+	switch v.Kind() {
+	case reflect.Slice, reflect.Map:
+		if v.IsNil() {
+			return nil
+		}
+	}
+	return v.Interface()
+}
+
+func GLDbDocument(result map[string]any) map[string]any {
+	document, _ := result["document"].(map[string]any)
+	return document
+}
+
+func GLDbDocuments(result map[string]any) []map[string]any {
+	switch documents := result["documents"].(type) {
+	case []map[string]any:
+		return documents
+	case []any:
+		out := make([]map[string]any, 0, len(documents))
+		for _, document := range documents {
+			if m, ok := document.(map[string]any); ok {
+				out = append(out, m)
+			}
+		}
+		return out
+	}
+	return nil
+}
+
+func GLDbDecodeAll[T any](documents []map[string]any, decode func(map[string]any) (T, error)) ([]T, error) {
+	out := make([]T, len(documents))
+	for i, document := range documents {
+		value, err := decode(document)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = value
+	}
+	return out, nil
+}
+
+// GLDbDecodeOne decodes the only document; nil when there is none, an error with tooMany when there are several.
+func GLDbDecodeOne[T any](documents []map[string]any, decode func(map[string]any) (T, error), tooMany string) (*T, error) {
+	if len(documents) > 1 {
+		return nil, errors.New(tooMany)
+	}
+	if len(documents) == 0 {
+		return nil, nil
+	}
+	value, err := decode(documents[0])
+	if err != nil {
+		return nil, err
+	}
+	return &value, nil
+}
+
+// GLDbFlat writes the columns of the objects stored as columns into the document itself.
+func GLDbFlat(m JsonObject) JsonObject {
+	out := NewJsonObject()
+	for _, key := range m.Keys() {
+		if !strings.HasPrefix(key, ".columns.") {
+			out.Set(key, m.Get(key))
+			continue
+		}
+		GLStoreSetColumns(&out, key[len(".columns."):], m.Get(key))
+	}
+	return out
+}
+
+func glDbEncFilter[T interface{ ToStore() (map[string]any, error) }](v T) (any, error) {
+	m, err := v.ToStore()
+	if err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+// GLDbFilters is the stored form of each filter of an and or an or.
+func GLDbFilters[T interface{ ToStoreAt(string) (map[string]any, error) }](query *GLQuery, filters []T, prefix string) []map[string]any {
+	out := make([]map[string]any, len(filters))
+	for i, filter := range filters {
+		out[i] = query.Doc(filter.ToStoreAt(prefix))
+	}
+	return out
+}
+
+// GLQuery collects the conditions of a filter, and the first error met while encoding them.
+type GLQuery struct {
+	conditions map[string]any
+	keys       []string
+	all        []map[string]any
+	nor        []map[string]any
+	err        error
+}
+
+func NewGLQuery() *GLQuery {
+	return &GLQuery{conditions: map[string]any{}}
+}
+
+// Value keeps value, or the error that encoding it returned.
+func (q *GLQuery) Value(value any, err error) any {
+	if err != nil && q.err == nil {
+		q.err = err
+	}
+	return GLDbPlain(value)
+}
+
+// Doc keeps a stored filter, or the error that building it returned.
+func (q *GLQuery) Doc(value map[string]any, err error) map[string]any {
+	if err != nil && q.err == nil {
+		q.err = err
+	}
+	return value
+}
+
+// Field adds an equality, operators on the same field, or both, which are AND-ed.
+func (q *GLQuery) Field(key string, equal any, operators map[string]any) {
+	if operators == nil {
+		if equal != nil {
+			q.put(key, equal)
+		}
+		return
+	}
+	if equal == nil {
+		q.put(key, operators)
+		return
+	}
+	if _, found := operators["$eq"]; found {
+		q.put(key, operators)
+		q.all = append(q.all, map[string]any{key: equal})
+		return
+	}
+	combined := map[string]any{"$eq": equal}
+	for operator, operand := range operators {
+		combined[operator] = operand
+	}
+	q.put(key, combined)
+}
+
+func (q *GLQuery) ElementMatch(key, operator string, filter map[string]any) {
+	if len(filter) > 0 {
+		q.put(key, map[string]any{operator: filter})
+	}
+}
+
+func (q *GLQuery) And(filters []map[string]any) {
+	for _, filter := range filters {
+		if len(filter) > 0 {
+			q.all = append(q.all, filter)
+		}
+	}
+}
+
+// Or with no alternative matches nothing; an alternative without conditions matches everything, so nothing is added.
+func (q *GLQuery) Or(filters []map[string]any) {
+	for _, filter := range filters {
+		if len(filter) == 0 {
+			return
+		}
+	}
+	if len(filters) == 0 {
+		q.all = append(q.all, map[string]any{"_id": map[string]any{"$in": []any{}}})
+		return
+	}
+	alternatives := make([]any, len(filters))
+	for i, filter := range filters {
+		alternatives[i] = filter
+	}
+	q.all = append(q.all, map[string]any{"$or": alternatives})
+}
+
+func (q *GLQuery) Not(filter map[string]any) {
+	q.nor = append(q.nor, filter)
+}
+
+func (q *GLQuery) put(key string, value any) {
+	if _, found := q.conditions[key]; found {
+		q.all = append(q.all, map[string]any{key: value})
+		return
+	}
+	q.conditions[key] = value
+	q.keys = append(q.keys, key)
+}
+
+func (q *GLQuery) ToMap() (map[string]any, error) {
+	if q.err != nil {
+		return nil, q.err
+	}
+	query := map[string]any{}
+	for key, value := range q.conditions {
+		query[key] = value
+	}
+	rest := []any{}
+	for _, condition := range q.all {
+		if or, found := condition["$or"]; found && len(condition) == 1 && query["$or"] == nil {
+			query["$or"] = or
+		} else {
+			rest = append(rest, condition)
+		}
+	}
+	if len(rest) > 0 {
+		query["$and"] = rest
+	}
+	if len(q.nor) > 0 {
+		nor := make([]any, len(q.nor))
+		for i, filter := range q.nor {
+			nor[i] = filter
+		}
+		query["$nor"] = nor
+	}
+	return query, nil
+}
+
+// GLQueryMatchesAll is true when the conditions alone show that every document matches: none at all, or such as
+// {"$nin": []}.
+func GLQueryMatchesAll(filter map[string]any) bool {
+	for key, value := range filter {
+		if !glDbAlwaysTrue(key, value) {
+			return false
+		}
+	}
+	return true
+}
+
+func glDbFilterList(value any) []map[string]any {
+	items, _ := value.([]any)
+	out := make([]map[string]any, 0, len(items))
+	for _, item := range items {
+		if m, ok := item.(map[string]any); ok {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func glDbMatchesNone(filter map[string]any) bool {
+	for key, value := range filter {
+		if glDbAlwaysFalse(key, value) {
+			return true
+		}
+	}
+	return false
+}
+
+func glDbAlwaysTrue(key string, value any) bool {
+	switch key {
+	case "$and":
+		for _, filter := range glDbFilterList(value) {
+			if !GLQueryMatchesAll(filter) {
+				return false
+			}
+		}
+		return true
+	case "$or":
+		for _, filter := range glDbFilterList(value) {
+			if GLQueryMatchesAll(filter) {
+				return true
+			}
+		}
+		return false
+	case "$nor":
+		for _, filter := range glDbFilterList(value) {
+			if !glDbMatchesNone(filter) {
+				return false
+			}
+		}
+		return true
+	}
+	operators, ok := value.(map[string]any)
+	if !ok || len(operators) == 0 {
+		return false
+	}
+	for operator, operand := range operators {
+		if operator != "$nin" || !glDbIsEmptyList(operand) {
+			return false
+		}
+	}
+	return true
+}
+
+func glDbAlwaysFalse(key string, value any) bool {
+	switch key {
+	case "$and":
+		for _, filter := range glDbFilterList(value) {
+			if glDbMatchesNone(filter) {
+				return true
+			}
+		}
+		return false
+	case "$or":
+		for _, filter := range glDbFilterList(value) {
+			if !glDbMatchesNone(filter) {
+				return false
+			}
+		}
+		return true
+	case "$nor":
+		for _, filter := range glDbFilterList(value) {
+			if GLQueryMatchesAll(filter) {
+				return true
+			}
+		}
+		return false
+	}
+	operators, ok := value.(map[string]any)
+	if !ok {
+		return false
+	}
+	return glDbIsEmptyList(operators["$in"]) || glDbIsEmptyList(operators["$all"])
+}
+
+func glDbIsEmptyList(value any) bool {
+	value = GLDbPlain(value)
+	if value == nil {
+		return false
+	}
+	v := reflect.ValueOf(value)
+	return v.Kind() == reflect.Slice && v.Len() == 0
+}
+
+// GLUpdate collects the changes of a patch. One patch changes a field once.
+type GLUpdate struct {
+	operators map[string]map[string]any
+	paths     map[string]bool
+	err       error
+}
+
+func NewGLUpdate() *GLUpdate {
+	return &GLUpdate{operators: map[string]map[string]any{}, paths: map[string]bool{}}
+}
+
+// Value keeps value, or the error that encoding it returned.
+func (u *GLUpdate) Value(value any, err error) any {
+	if err != nil && u.err == nil {
+		u.err = err
+	}
+	return GLDbPlain(value)
+}
+
+func (u *GLUpdate) Add(operator, path string, value any) {
+	if u.paths[path] {
+		if u.err == nil {
+			u.err = fmt.Errorf("the patch changes '%s' twice", path)
+		}
+		return
+	}
+	u.paths[path] = true
+	if u.operators[operator] == nil {
+		u.operators[operator] = map[string]any{}
+	}
+	u.operators[operator][path] = value
+}
+
+// Replace writes the columns of an object: the ones the document holds are set, the others are removed.
+func (u *GLUpdate) Replace(set, unset, prefix string, document any, columns []string) {
+	stored, _ := document.(JsonObject)
+	present := map[string]bool{}
+	for _, key := range stored.Keys() {
+		present[key] = true
+	}
+	for _, column := range columns {
+		if present[column] {
+			u.Add(set, prefix+column, stored.Get(column))
+		} else {
+			u.Add(unset, prefix+column, "")
+		}
+	}
+}
+
+func (u *GLUpdate) AddEach(operator, path string, values any) {
+	u.Add(operator, path, map[string]any{"$each": values})
+}
+
+func (u *GLUpdate) ToMap() (map[string]any, error) {
+	if u.err != nil {
+		return nil, u.err
+	}
+	if len(u.operators) == 0 {
+		return nil, errors.New("the patch changes nothing")
+	}
+	out := map[string]any{}
+	for operator, fields := range u.operators {
+		out[operator] = fields
+	}
+	return out, nil
+}
+
+// glDbResolved reads a value a resolver put on a stored document.
+func glDbResolved[T any](value any) (T, error) {
+	var zero T
+	if value == nil {
+		return zero, nil
+	}
+	typed, ok := value.(T)
+	if !ok {
+		return zero, fmt.Errorf("expected a resolved %T, got %T", zero, value)
+	}
+	return typed, nil
+}
+''';
+
+/// `graph_link_resolving.go`: written only when the client calls resolvers.
+const goResolverRuntime = r'''
+import (
+	"fmt"
+	"reflect"
+)
+
+// GLSelection holds the selected paths, each with its stored path: nil for what is not stored with the target.
+type GLSelection struct {
+	paths  []string
+	stored map[string]any
+}
+
+func NewGLSelection(paths []string, stored map[string]any) GLSelection {
+	return GLSelection{paths: paths, stored: stored}
+}
+
+func (s GLSelection) Paths() []string {
+	return append([]string(nil), s.paths...)
+}
+
+func (s GLSelection) StorePaths() []string {
+	out := []string{}
+	for _, path := range s.paths {
+		if name, ok := s.stored[path].(string); ok {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+func (s GLSelection) StoreName(path string) (string, bool) {
+	name, ok := s.stored[path].(string)
+	return name, ok
+}
+
+func (s GLSelection) Contains(path string) bool {
+	_, found := s.stored[path]
+	return found
+}
+
+// GLDbContext is what a resolver gets besides the keys: the client that runs the operation, and what is selected
+// under the field.
+type GLDbContext struct {
+	Client    *GraphLinkDataClient
+	Selection GLSelection
+}
+
+// GLResolveError reports a resolver that returned nothing for a field that cannot be null.
+type GLResolveError struct {
+	Message string
+}
+
+func (e *GLResolveError) Error() string { return e.Message }
+
+func GLResolvingCopies(documents []map[string]any) []map[string]any {
+	out := make([]map[string]any, len(documents))
+	for i, document := range documents {
+		copied := make(map[string]any, len(document))
+		for key, value := range document {
+			copied[key] = value
+		}
+		out[i] = copied
+	}
+	return out
+}
+
+// GLDbKey reads a key stored under name; not found when it is null.
+func GLDbKey[K comparable](name string, decode func(any) (K, error)) func(map[string]any) (K, bool, error) {
+	return func(document map[string]any) (K, bool, error) {
+		return GLDbKeyPart(document, name, decode)
+	}
+}
+
+func GLDbKeyPart[K any](document map[string]any, name string, decode func(any) (K, error)) (K, bool, error) {
+	var zero K
+	if document[name] == nil {
+		return zero, false, nil
+	}
+	value, err := decode(document[name])
+	return value, err == nil, err
+}
+
+// GLResolve fills a resolved field on stored documents, asking for each key once.
+func GLResolve[K comparable, V any](
+	documents []map[string]any,
+	field string,
+	key func(map[string]any) (K, bool, error),
+	resolver func([]K) (map[K]V, error),
+	missing func(found bool, key any) (any, error),
+) error {
+	keys := make([]K, len(documents))
+	present := make([]bool, len(documents))
+	distinct := []K{}
+	seen := map[K]bool{}
+	for i, document := range documents {
+		value, found, err := key(document)
+		if err != nil {
+			return err
+		}
+		keys[i], present[i] = value, found
+		if found && !seen[value] {
+			seen[value] = true
+			distinct = append(distinct, value)
+		}
+	}
+	found := map[K]V{}
+	if len(distinct) > 0 {
+		var err error
+		if found, err = resolver(distinct); err != nil {
+			return err
+		}
+	}
+	for i, document := range documents {
+		if present[i] {
+			if value, ok := found[keys[i]]; ok && !glDbIsNil(value) {
+				document[field] = value
+				continue
+			}
+		}
+		value, err := missing(present[i], keys[i])
+		if err != nil {
+			return err
+		}
+		document[field] = value
+	}
+	return nil
+}
+
+// GLResolveEach calls a resolver of one key per key.
+func GLResolveEach[K comparable, V any](keys []K, resolver func(K) (V, bool, error)) (map[K]V, error) {
+	found := map[K]V{}
+	for _, key := range keys {
+		value, ok, err := resolver(key)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			found[key] = value
+		}
+	}
+	return found, nil
+}
+
+func GLResolveNull(bool, any) (any, error) { return nil, nil }
+
+func GLResolveEmpty(empty any) func(bool, any) (any, error) {
+	return func(bool, any) (any, error) { return empty, nil }
+}
+
+func GLResolveRequired(field string) func(bool, any) (any, error) {
+	return func(found bool, key any) (any, error) {
+		if !found {
+			return nil, &GLResolveError{Message: field + " has a null key"}
+		}
+		return nil, &GLResolveError{Message: fmt.Sprintf("%s has no value for %v", field, key)}
+	}
+}
+
+func glDbIsNil(value any) bool {
+	if value == nil {
+		return true
+	}
+	v := reflect.ValueOf(value)
+	switch v.Kind() {
+	case reflect.Pointer, reflect.Map, reflect.Slice, reflect.Interface:
+		return v.IsNil()
+	}
+	return false
+}
+''';
+
+/// `gl_mongo_adapter.go`: the adapter on the official driver (`go.mongodb.org/mongo-driver/v2`).
+const goMongoAdapter = r'''
+import (
+	"context"
+	"errors"
+	"fmt"
+	"reflect"
+	"sort"
+	"time"
+
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+)
+
+// GLMongoAdapter runs the commands with the official driver.
+type GLMongoAdapter struct {
+	database *mongo.Database
+}
+
+func NewGLMongoAdapter(database *mongo.Database) *GLMongoAdapter {
+	return &GLMongoAdapter{database: database}
+}
+
+func (a *GLMongoAdapter) Execute(ctx context.Context, command map[string]any) (map[string]any, error) {
+	if native, ok := command["native"].(map[string]any); ok {
+		return a.native(ctx, native)
+	}
+	switch {
+	case command["find"] != nil:
+		find := options.Find()
+		if projection := command["projection"]; projection != nil {
+			find.SetProjection(glMongoBson(projection))
+		}
+		if sort := glMongoSort(command["sort"]); sort != nil {
+			find.SetSort(sort)
+		}
+		if limit, ok := glMongoInt(command["limit"]); ok {
+			find.SetLimit(limit)
+		}
+		if skip, ok := glMongoInt(command["skip"]); ok {
+			find.SetSkip(skip)
+		}
+		cursor, err := a.collection(command, "find").Find(ctx, glMongoFilter(command["filter"]), find)
+		if err != nil {
+			return nil, err
+		}
+		return glMongoRows(ctx, cursor)
+	case command["count"] != nil:
+		n, err := a.collection(command, "count").CountDocuments(ctx, glMongoFilter(command["filter"]))
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"n": n}, nil
+	case command["insertOne"] != nil:
+		inserted, err := a.collection(command, "insertOne").InsertOne(ctx, glMongoBson(command["document"]))
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"insertedId": glMongoPlain(inserted.InsertedID)}, nil
+	case command["insertMany"] != nil:
+		documents, _ := GLDbPlain(command["documents"]).([]any)
+		items := make([]any, len(documents))
+		for i, document := range documents {
+			items[i] = glMongoBson(document)
+		}
+		inserted, err := a.collection(command, "insertMany").InsertMany(ctx, items)
+		if err != nil {
+			return nil, err
+		}
+		ids := make([]any, len(inserted.InsertedIDs))
+		for i, id := range inserted.InsertedIDs {
+			ids[i] = glMongoPlain(id)
+		}
+		return map[string]any{"insertedIds": ids}, nil
+	case command["updateMany"] != nil:
+		upsert := command["upsert"] == true
+		updated, err := a.collection(command, "updateMany").UpdateMany(ctx, glMongoFilter(command["filter"]),
+			glMongoBson(command["update"]), options.UpdateMany().SetUpsert(upsert))
+		if err != nil {
+			return nil, err
+		}
+		result := map[string]any{"matched": updated.MatchedCount, "modified": updated.ModifiedCount}
+		if updated.UpsertedID != nil {
+			result["upsertedId"] = glMongoPlain(updated.UpsertedID)
+		}
+		return result, nil
+	case command["deleteMany"] != nil:
+		deleted, err := a.collection(command, "deleteMany").DeleteMany(ctx, glMongoFilter(command["filter"]))
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"deleted": deleted.DeletedCount}, nil
+	case command["findOneAndUpdate"] != nil:
+		update := options.FindOneAndUpdate().SetReturnDocument(options.After)
+		if projection := command["projection"]; projection != nil {
+			update.SetProjection(glMongoBson(projection))
+		}
+		if sort := glMongoSort(command["sort"]); sort != nil {
+			update.SetSort(sort)
+		}
+		found := a.collection(command, "findOneAndUpdate").FindOneAndUpdate(ctx, glMongoFilter(command["filter"]),
+			glMongoBson(command["update"]), update)
+		return glMongoOne(found)
+	case command["findOneAndDelete"] != nil:
+		remove := options.FindOneAndDelete()
+		if projection := command["projection"]; projection != nil {
+			remove.SetProjection(glMongoBson(projection))
+		}
+		if sort := glMongoSort(command["sort"]); sort != nil {
+			remove.SetSort(sort)
+		}
+		return glMongoOne(a.collection(command, "findOneAndDelete").FindOneAndDelete(ctx, glMongoFilter(command["filter"]), remove))
+	}
+	return nil, fmt.Errorf("unknown command: %v", command)
+}
+
+func (a *GLMongoAdapter) native(ctx context.Context, command map[string]any) (map[string]any, error) {
+	switch {
+	case command["find"] != nil:
+		find := options.Find()
+		if projection := command["projection"]; projection != nil {
+			find.SetProjection(glMongoBson(projection))
+		}
+		if sort := command["sort"]; sort != nil {
+			find.SetSort(glMongoBson(sort))
+		}
+		if limit, ok := glMongoInt(command["limit"]); ok {
+			find.SetLimit(limit)
+		}
+		if skip, ok := glMongoInt(command["skip"]); ok {
+			find.SetSkip(skip)
+		}
+		cursor, err := a.collection(command, "find").Find(ctx, glMongoFilter(command["filter"]), find)
+		if err != nil {
+			return nil, err
+		}
+		return glMongoRows(ctx, cursor)
+	case command["aggregate"] != nil:
+		stages, _ := GLDbPlain(command["pipeline"]).([]any)
+		pipeline := bson.A{}
+		for _, stage := range stages {
+			pipeline = append(pipeline, glMongoBson(stage))
+		}
+		aggregate := options.Aggregate()
+		if command["allowDiskUse"] == true {
+			aggregate.SetAllowDiskUse(true)
+		}
+		cursor, err := a.collection(command, "aggregate").Aggregate(ctx, pipeline, aggregate)
+		if err != nil {
+			return nil, err
+		}
+		return glMongoRows(ctx, cursor)
+	case command["distinct"] != nil:
+		key, _ := command["key"].(string)
+		distinct := a.collection(command, "distinct").Distinct(ctx, key, glMongoFilter(command["query"]))
+		if err := distinct.Err(); err != nil {
+			return nil, err
+		}
+		raw, err := distinct.Raw()
+		if err != nil {
+			return nil, err
+		}
+		elements, err := raw.Values()
+		if err != nil {
+			return nil, err
+		}
+		values := make([]any, len(elements))
+		for i, element := range elements {
+			var value any
+			if err := element.Unmarshal(&value); err != nil {
+				return nil, err
+			}
+			values[i] = glMongoPlain(value)
+		}
+		return map[string]any{"values": values}, nil
+	case command["count"] != nil:
+		count := options.Count()
+		if limit, ok := glMongoInt(command["limit"]); ok {
+			count.SetLimit(limit)
+		}
+		if skip, ok := glMongoInt(command["skip"]); ok {
+			count.SetSkip(skip)
+		}
+		n, err := a.collection(command, "count").CountDocuments(ctx, glMongoFilter(command["query"]), count)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"n": n}, nil
+	}
+	return nil, fmt.Errorf("unknown native command: %v", command)
+}
+
+func (a *GLMongoAdapter) collection(command map[string]any, name string) *mongo.Collection {
+	collection, _ := command[name].(string)
+	return a.database.Collection(collection)
+}
+
+func glMongoOne(found *mongo.SingleResult) (map[string]any, error) {
+	var document bson.D
+	if err := found.Decode(&document); err != nil {
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return map[string]any{"document": nil}, nil
+		}
+		return nil, err
+	}
+	return map[string]any{"document": glMongoPlain(document)}, nil
+}
+
+func glMongoRows(ctx context.Context, cursor *mongo.Cursor) (map[string]any, error) {
+	var documents []bson.D
+	if err := cursor.All(ctx, &documents); err != nil {
+		return nil, err
+	}
+	rows := make([]any, len(documents))
+	for i, document := range documents {
+		rows[i] = glMongoPlain(document)
+	}
+	return map[string]any{"documents": rows}, nil
+}
+
+func glMongoInt(value any) (int64, bool) {
+	switch n := GLDbPlain(value).(type) {
+	case int:
+		return int64(n), true
+	case int32:
+		return int64(n), true
+	case int64:
+		return n, true
+	case float64:
+		return int64(n), true
+	}
+	return 0, false
+}
+
+func glMongoFilter(value any) any {
+	if GLDbPlain(value) == nil {
+		return bson.D{}
+	}
+	return glMongoBson(value)
+}
+
+func glMongoSort(value any) any {
+	pairs, ok := GLDbPlain(value).([]any)
+	if !ok || len(pairs) == 0 {
+		return nil
+	}
+	sorted := bson.D{}
+	for _, pair := range pairs {
+		items, _ := GLDbPlain(pair).([]any)
+		if len(items) != 2 {
+			continue
+		}
+		key, _ := items[0].(string)
+		direction, _ := glMongoInt(items[1])
+		sorted = append(sorted, bson.E{Key: key, Value: direction})
+	}
+	return sorted
+}
+
+// glMongoBson turns the values of a command into BSON: tags into their types, objects into documents.
+func glMongoBson(value any) any {
+	value = GLDbPlain(value)
+	switch v := value.(type) {
+	case nil:
+		return nil
+	case JsonObject:
+		out := bson.D{}
+		for _, key := range v.Keys() {
+			out = append(out, bson.E{Key: key, Value: glMongoBson(v.Get(key))})
+		}
+		return out
+	case map[string]any:
+		if len(v) == 1 {
+			for tag, content := range v {
+				if text, ok := content.(string); ok {
+					switch tag {
+					case "$oid":
+						if id, err := bson.ObjectIDFromHex(text); err == nil {
+							return id
+						}
+					case "$date":
+						if date, err := time.Parse(time.RFC3339Nano, text); err == nil {
+							return bson.NewDateTimeFromTime(date)
+						}
+					case "$numberDecimal":
+						if decimal, err := bson.ParseDecimal128(text); err == nil {
+							return decimal
+						}
+					}
+				}
+			}
+		}
+		keys := make([]string, 0, len(v))
+		for key := range v {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		out := bson.D{}
+		for _, key := range keys {
+			out = append(out, bson.E{Key: key, Value: glMongoBson(v[key])})
+		}
+		return out
+	case []any:
+		out := bson.A{}
+		for _, item := range v {
+			out = append(out, glMongoBson(item))
+		}
+		return out
+	case string, bool, int, int32, int64, float64:
+		return v
+	}
+	reflected := reflect.ValueOf(value)
+	switch reflected.Kind() {
+	case reflect.Slice, reflect.Array:
+		out := bson.A{}
+		for i := 0; i < reflected.Len(); i++ {
+			out = append(out, glMongoBson(reflected.Index(i).Interface()))
+		}
+		return out
+	case reflect.String:
+		return reflected.String()
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return reflected.Int()
+	}
+	return value
+}
+
+// glMongoPlain turns what the driver returns into maps, lists and Extended JSON tags.
+func glMongoPlain(value any) any {
+	switch v := value.(type) {
+	case bson.D:
+		out := make(map[string]any, len(v))
+		for _, element := range v {
+			out[element.Key] = glMongoPlain(element.Value)
+		}
+		return out
+	case bson.M:
+		out := make(map[string]any, len(v))
+		for key, item := range v {
+			out[key] = glMongoPlain(item)
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for key, item := range v {
+			out[key] = glMongoPlain(item)
+		}
+		return out
+	case bson.A:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = glMongoPlain(item)
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = glMongoPlain(item)
+		}
+		return out
+	case bson.ObjectID:
+		return map[string]any{"$oid": v.Hex()}
+	case bson.DateTime:
+		return map[string]any{"$date": glMongoIso(v.Time())}
+	case bson.Decimal128:
+		return map[string]any{"$numberDecimal": v.String()}
+	case int32:
+		return int64(v)
+	}
+	return value
+}
+
+// glMongoIso writes UTC with milliseconds only when there are some.
+func glMongoIso(date time.Time) string {
+	date = date.UTC()
+	if date.Nanosecond()/int(time.Millisecond) == 0 {
+		return date.Format("2006-01-02T15:04:05Z")
+	}
+	return date.Format("2006-01-02T15:04:05.000Z")
+}
+''';

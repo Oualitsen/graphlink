@@ -1,3 +1,5 @@
+import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
+import 'package:graphlink/src/serializers/go/go_data_serializer.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/serializers/gl_mapping_serializer.dart';
@@ -286,6 +288,7 @@ class GoSerializer extends GLSerializer {
       codeGenUtils.structDecl(def.codeName, [_fieldLines(fields)]),
       if (withDefaults.isNotEmpty) _constructorWithDefaults(def.codeName, withDefaults),
       ..._jsonBlocks(def.token, def.codeName, fields, omitUnset: def.isOneOf),
+      ...GoDataSerializer(this).documentMethods(def),
       ...generateMappingMethods(def),
     ].join('\n\n');
   }
@@ -343,7 +346,7 @@ class GoSerializer extends GLSerializer {
     if (!shouldSkipJsonMethods(def)) {
       blocks.addAll(_jsonBlocks(def.token, name, fields, typename: def.jsonTypeName));
     }
-    if (grammar.isStoreType(def)) blocks.addAll(_storeBlocks(def.token, name, fields));
+    if (grammar.isStoreType(def)) blocks.addAll(_storeBlocks(def.token, name, fields.where((f) => !grammar.isResolved(f)).toList(), fields));
     final identity = def.getIdentityFields(grammar);
     if (identity.isNotEmpty) blocks.add(_equals(name, fields, identity));
     blocks.addAll(generateMappingMethods(def));
@@ -447,10 +450,10 @@ class GoSerializer extends GLSerializer {
   bool _storing = false;
   GLStoreTag? _tag;
 
-  List<String> _storeBlocks(String owner, String name, List<GLField> fields) {
+  List<String> _storeBlocks(String owner, String name, List<GLField> stored, List<GLField> fields) {
     _storing = true;
     try {
-      return [_toJsonMethod(owner, name, fields), _fromJsonFunction(owner, name, fields)];
+      return [_toJsonMethod(owner, name, stored), _fromJsonFunction(owner, name, fields)];
     } finally {
       _storing = false;
     }
@@ -557,7 +560,7 @@ class GoSerializer extends GLSerializer {
     final statements = <String>[];
     for (final f in fields) {
       final key = stringLiteral(_wireKeyOf(f));
-      var decoder = _forField(f, () => _decoder(f.type));
+      var decoder = _storing && grammar.isResolved(f) ? 'glDbResolved[${serializeType(f.type)}]' : _forField(f, () => _decoder(f.type));
       if (f.initialValue != null && !f.type.nullable) decoder = 'glNilable($decoder)';
       final source = _storesColumns(f) ? 'GLStoreColumns${f.type.nullable ? 'OrNull' : ''}(m, $key)' : 'm[$key]';
       statements.add(codeGenUtils.ifStatement(
@@ -640,6 +643,21 @@ class GoSerializer extends GLSerializer {
 
   @override
   String fromJsonExpr(GLType type, String json, {int depth = 0, GLImportSink? context}) => '${_decoder(type)}($json)';
+
+  /// The encoder of [type] in store form, with the tag of [field]; null when the value is stored as it is.
+  String? storeEncoder(GLType type, {GLField? field}) => _inStore(field, () => _encoder(type));
+
+  /// The decoder of [type] in store form, with the tag of [field].
+  String storeDecoder(GLType type, {GLField? field}) => _inStore(field, () => _decoder(type));
+
+  T _inStore<T>(GLField? field, T Function() build) {
+    _storing = true;
+    try {
+      return field == null ? build() : _forField(field, build);
+    } finally {
+      _storing = false;
+    }
+  }
 
   String? _encoder(GLType type) {
     if (type is GLMapType) return null;

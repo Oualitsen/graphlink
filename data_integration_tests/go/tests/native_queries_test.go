@@ -1,0 +1,91 @@
+package tests
+
+import (
+	"testing"
+	"time"
+
+	"go.mongodb.org/mongo-driver/v2/bson"
+
+	db "graphlink.dev/storetests/clients/native"
+)
+
+func nativeClient(t *testing.T) (*db.GraphLinkDataClient, bson.ObjectID) {
+	database := connect(t, "graphlink_go_native")
+	first := bson.NewObjectID()
+	order := func(id bson.ObjectID, customer, status string, amount float64, paidAt string) bson.M {
+		var paid any
+		if paidAt != "" {
+			at, _ := time.Parse(time.RFC3339, paidAt)
+			paid = bson.NewDateTimeFromTime(at)
+		}
+		return bson.M{"_id": id, "customerId": customer, "status": status, "amount": amount, "paidAt": paid}
+	}
+	_, err := database.Collection("orders").InsertMany(ctx, []any{
+		order(first, "c1", "PAID", 10.5, "2026-01-10T00:00:00Z"),
+		order(bson.NewObjectID(), "c1", "PAID", 30.5, "2026-03-10T00:00:00Z"),
+		order(bson.NewObjectID(), "c1", "NEW", 5.5, ""),
+		order(bson.NewObjectID(), "c2", "SHIPPED", 7.5, "2026-02-10T00:00:00Z"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return db.NewGraphLinkDataClient(db.NewGLMongoAdapter(database)), first
+}
+
+func totals(orders []db.Order) []float64 {
+	out := []float64{}
+	for _, order := range orders {
+		out = append(out, order.Total)
+	}
+	return out
+}
+
+func TestNativeFindsWithArgumentsAndDropsAnEmptySlot(t *testing.T) {
+	client, _ := nativeClient(t)
+	equalSlices(t, []float64{30.5, 10.5}, totals(must[[]db.Order](t)(client.Queries.PaidSince(ctx, "c1", p("2026-01-01T00:00:00Z")))))
+	equalSlices(t, []float64{30.5}, totals(must[[]db.Order](t)(client.Queries.PaidSince(ctx, "c1", p("2026-02-01T00:00:00Z")))))
+	equal(t, 3, len(must[[]db.Order](t)(client.Queries.PaidSince(ctx, "c1", nil))))
+}
+
+func TestNativeProjectsAndAggregates(t *testing.T) {
+	client, _ := nativeClient(t)
+	summaries := must[[]db.OrderSummary](t)(client.Queries.OrderSummaries(ctx, "c2"))
+	equal(t, 1, len(summaries))
+	equal(t, 7.5, summaries[0].Total)
+	revenue := must[[]db.CustomerRevenue](t)(client.Queries.RevenueByCustomer(ctx, "2026-01-01T00:00:00Z"))
+	equal(t, 2, len(revenue))
+	equal(t, db.CustomerRevenue{CustomerId: "c1", Total: 41, Orders: 2}, revenue[0])
+	equal(t, 1, len(must[[]db.CustomerRevenue](t)(client.Queries.RevenueByCustomer(ctx, "2026-03-01T00:00:00Z"))))
+}
+
+func TestNativeDistinctAndCount(t *testing.T) {
+	client, _ := nativeClient(t)
+	statuses := map[db.OrderStatus]bool{}
+	for _, status := range must[[]db.OrderStatus](t)(client.Queries.UsedStatuses(ctx)) {
+		statuses[status] = true
+	}
+	equal(t, 3, len(statuses))
+	equal(t, true, statuses[db.OrderStatusShipped])
+	equal(t, 3, must[int](t)(client.Queries.PaidCount(ctx, "2026-01-01T00:00:00Z")))
+	equal(t, 1, must[int](t)(client.Queries.PaidCount(ctx, "2026-03-01T00:00:00Z")))
+}
+
+func TestNativeSingleResults(t *testing.T) {
+	client, first := nativeClient(t)
+	equal(t, 10.5, must[*db.Order_IdTotal](t)(client.Queries.OrderById(ctx, first.Hex())).Total)
+	if must[*db.Order_IdTotal](t)(client.Queries.OrderById(ctx, bson.NewObjectID().Hex())) != nil {
+		t.Fatal("expected nil")
+	}
+	fails[*db.Order_Id](t, "more than one result")(client.Queries.AnyOrderOf(ctx, "c1"))
+	if must[*db.Order_Id](t)(client.Queries.AnyOrderOf(ctx, "c2")) == nil {
+		t.Fatal("expected an order")
+	}
+}
+
+func TestNativeEnumArgumentsAndEmptyStages(t *testing.T) {
+	client, _ := nativeClient(t)
+	equal(t, 2, len(must[[]db.Order_IdStatus](t)(client.Queries.OrdersWithStatus(ctx, p(db.OrderStatusPaid)))))
+	equal(t, 4, len(must[[]db.Order_IdStatus](t)(client.Queries.OrdersWithStatus(ctx, nil))))
+	equal(t, 3, len(must[[]db.Order_IdStatus](t)(client.Queries.PaidOrNew(ctx, []db.OrderStatus{db.OrderStatusPaid, db.OrderStatusNew}))))
+	equal(t, 4, len(must[[]db.Order_IdStatus](t)(client.Queries.PaidOrNew(ctx, nil))))
+}
