@@ -40,6 +40,7 @@ jobs:
       - run: dart pub get
       - run: make -C data_integration_tests java DART=dart
       - run: make -C data_integration_tests kotlin DART=dart
+      - run: make -C data_integration_tests typescript DART=dart
       - run: make -C data_integration_tests store-mongo DART=dart LANGUAGES="java kotlin dart typescript python go"
 
   # macOS runners have no Docker, so Swift reads the hand-written documents.

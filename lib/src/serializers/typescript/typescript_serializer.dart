@@ -1,3 +1,5 @@
+import 'package:graphlink/src/serializers/typescript/typescript_data_serializer.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/serializers/code_generation_mode.dart';
@@ -233,6 +235,7 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
       statements: [
         _generateTypeToJson(def.codeName, fields, omitNulls: def.isOneOf),
         _generateTypeFromJson(def.codeName, fields, def),
+        ...TypeScriptDataSerializer(this).documentMethods(def),
         ...generateMappingMethods(def),
       ],
     ));
@@ -375,7 +378,7 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
   List<String> _storeMethods(GLTypeDefinition def, List<GLField> fields) {
     if (grammar.storeTagsOf(def).isNotEmpty || grammar.hasColumns(def)) def.addImport("import { GLStore } from '../client/graph-link-store.js';");
     return inStoreForm(() => [
-          _generateTypeToJson(def.codeName, fields),
+          _generateTypeToJson(def.codeName, fields.where((f) => !grammar.isResolved(f)).toList()),
           _generateTypeFromJson(def.codeName, fields, def,
               wireTypeName: wireTypeNameOf(def), requiredChecksFor: def.token),
         ]);
@@ -677,6 +680,7 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
       forField(field, () => '"${wireKeyOf(field)}": ${toJsonExpr(field.type, 'obj.${field.codeName}')}');
 
   String _fieldFromJsonExpr(GLField field, String typeName, GLImportSink context) {
+    if (storing && grammar.isResolved(field)) return '${field.codeName}: json["${field.name.token}"] as ${serializeType(field.type)}';
     _checkSink = context;
     final expr = forField(field, () => checkedFromJsonExpr(
         field.type, storedValueOf(field, 'json', (key) => 'json["$key"]'), '$typeName.${field.name.token}'));

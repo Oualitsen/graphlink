@@ -23,3 +23,6 @@ kotlin/src/main/kotlin/dev/graphlink/data/users/
 kotlin/src/main/kotlin/dev/graphlink/data/complex/
 kotlin/src/main/kotlin/dev/graphlink/data/resolved/
 kotlin/src/main/kotlin/dev/graphlink/data/nativeq/
+
+# Generated clients of the TypeScript harness
+typescript/lib/clients/
