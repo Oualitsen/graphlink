@@ -1,0 +1,394 @@
+/// The static files of the Kotlin database client. `GLQuery` writes MongoDB filters.
+const kotlinDataRuntime = <String, String>{
+  'GLDbAdapter': r'''
+/**
+ * Runs a command and returns its result. Values that JSON lacks are Extended JSON tags, such as {"$oid": "..."}.
+ * A command written in the schema arrives as {"native": <command>} (find, aggregate, distinct or count in MongoDB's own
+ * words) and returns {"documents": [...]}, {"values": [...]} or {"n": ...}; an adapter you write must handle it too.
+ */
+interface GLDbAdapter {
+    suspend fun execute(command: Map<String, Any?>): Map<String, Any?>
+}
+''',
+  'GLDbBinder': r'''
+/** Fills the slots of a command template. A slot bound to null removes its key, and a parent left empty with it. */
+object GLDbBinder {
+    private const val SLOT = "\$gl"
+
+    fun bind(template: Map<String, Any?>, variables: Map<String, Any?>): Map<String, Any?> {
+        val command = LinkedHashMap<String, Any?>()
+        for ((key, value) in template) {
+            val resolved = resolve(value, variables)
+            if (resolved != null) command[key] = resolved
+        }
+        return command
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun resolve(value: Any?, variables: Map<String, Any?>): Any? {
+        if (value is Map<*, *>) {
+            if (value.containsKey(SLOT)) return lookup(variables, value[SLOT] as String)
+            val bound = bind(value as Map<String, Any?>, variables)
+            return if (bound.isEmpty() && value.isNotEmpty()) null else bound
+        }
+        if (value is List<*>) {
+            val bound = value.mapNotNull { resolve(it, variables) }
+            return if (bound.isEmpty() && value.isNotEmpty()) null else bound
+        }
+        return value
+    }
+
+    private fun lookup(variables: Map<String, Any?>, path: String): Any? {
+        var value: Any? = variables
+        for (part in path.split(".")) {
+            if (value == null) return null
+            value = (value as Map<*, *>)[part]
+        }
+        return value
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    fun document(result: Map<String, Any?>): Map<String, Any?>? = result["document"] as Map<String, Any?>?
+
+    @Suppress("UNCHECKED_CAST")
+    fun documents(result: Map<String, Any?>): List<Map<String, Any?>> = result["documents"] as List<Map<String, Any?>>
+}
+''',
+  'GLQuery': r'''
+/** Collects the conditions of a filter. */
+class GLQuery {
+    private val conditions = LinkedHashMap<String, Any?>()
+    private val and = ArrayList<Map<String, Any?>>()
+    private val nor = ArrayList<Map<String, Any?>>()
+
+    /** An equality, operators on the same field, or both, which are AND-ed. */
+    fun field(key: String, equal: Any?, operators: Map<String, Any?>?) {
+        if (operators == null) {
+            if (equal != null) put(key, equal)
+            return
+        }
+        if (equal == null) {
+            put(key, operators)
+            return
+        }
+        if (operators.containsKey("\$eq")) {
+            put(key, operators)
+            and.add(mapOf(key to equal))
+            return
+        }
+        val merged = LinkedHashMap<String, Any?>()
+        merged["\$eq"] = equal
+        merged.putAll(operators)
+        put(key, merged)
+    }
+
+    fun elementMatch(key: String, operator: String, filter: Map<String, Any?>) {
+        if (filter.isNotEmpty()) put(key, mapOf(operator to filter))
+    }
+
+    fun and(filters: List<Map<String, Any?>>) {
+        for (filter in filters) {
+            if (filter.isNotEmpty()) and.add(filter)
+        }
+    }
+
+    /** No alternative matches nothing; an alternative without conditions matches everything, so nothing is added. */
+    fun or(filters: List<Map<String, Any?>>) {
+        if (filters.any { it.isEmpty() }) return
+        and.add(if (filters.isEmpty()) mapOf("_id" to mapOf("\$in" to emptyList<Any?>())) else mapOf("\$or" to filters))
+    }
+
+    fun not(filter: Map<String, Any?>) {
+        nor.add(filter)
+    }
+
+    private fun put(key: String, value: Any?) {
+        if (conditions.containsKey(key)) and.add(mapOf(key to value)) else conditions[key] = value
+    }
+
+    fun toMap(): Map<String, Any?> {
+        val query = LinkedHashMap<String, Any?>(conditions)
+        val rest = ArrayList<Map<String, Any?>>()
+        for (condition in and) {
+            val only = condition.entries.singleOrNull()
+            if (only != null && only.key == "\$or" && !query.containsKey("\$or")) query["\$or"] = only.value else rest.add(condition)
+        }
+        if (rest.isNotEmpty()) query["\$and"] = rest
+        if (nor.isNotEmpty()) query["\$nor"] = ArrayList(nor)
+        return query
+    }
+
+    companion object {
+        fun <T> list(values: List<T>, encode: (T) -> Any?): List<Any?> =
+            values.map { value -> encode(value ?: throw IllegalArgumentException("A filter list cannot hold null")) }
+
+        /** True when the conditions alone show that every document matches: none at all, or such as {"$nin": []}. */
+        fun matchesAll(filter: Map<*, *>): Boolean = filter.entries.all { alwaysTrue(it.key as String, it.value) }
+
+        private fun matchesNone(filter: Map<*, *>): Boolean = filter.entries.any { alwaysFalse(it.key as String, it.value) }
+
+        private fun alwaysTrue(key: String, value: Any?): Boolean = when (key) {
+            "\$and" -> filters(value).all(::matchesAll)
+            "\$or" -> filters(value).any(::matchesAll)
+            "\$nor" -> filters(value).all(::matchesNone)
+            else -> value is Map<*, *> && value.isNotEmpty() && value.entries.all { it.key == "\$nin" && isEmptyList(it.value) }
+        }
+
+        private fun alwaysFalse(key: String, value: Any?): Boolean = when (key) {
+            "\$and" -> filters(value).any(::matchesNone)
+            "\$or" -> filters(value).all(::matchesNone)
+            "\$nor" -> filters(value).any(::matchesAll)
+            else -> value is Map<*, *> && (isEmptyList(value["\$in"]) || isEmptyList(value["\$all"]))
+        }
+
+        private fun filters(value: Any?): List<Map<*, *>> = (value as List<*>).map { it as Map<*, *> }
+
+        private fun isEmptyList(value: Any?): Boolean = value is List<*> && value.isEmpty()
+    }
+}
+''',
+  'GLUpdate': r'''
+/** Collects the changes of a patch. One patch changes a field once. */
+class GLUpdate {
+    private val operators = LinkedHashMap<String, MutableMap<String, Any?>>()
+    private val paths = HashSet<String>()
+
+    fun add(operator: String, path: String, value: Any?) {
+        require(paths.add(path)) { "The patch changes '$path' twice" }
+        operators.getOrPut(operator) { LinkedHashMap() }[path] = value
+    }
+
+    /** Writes the columns of an object: the ones the document holds are set, the others are removed. */
+    fun replace(set: String, unset: String, prefix: String, document: Map<String, Any?>, columns: List<String>) {
+        for (column in columns) {
+            if (document.containsKey(column)) add(set, prefix + column, document[column]) else add(unset, prefix + column, "")
+        }
+    }
+
+    fun addEach(operator: String, path: String, values: List<Any?>) {
+        add(operator, path, mapOf("\$each" to values))
+    }
+
+    fun toMap(): Map<String, Any?> {
+        require(operators.isNotEmpty()) { "The patch changes nothing" }
+        return LinkedHashMap<String, Any?>(operators)
+    }
+}
+''',
+};
+
+/// Written only when the client calls resolvers.
+const kotlinResolverRuntime = <String, String>{
+  'GLDbContext': r'''
+/** What a resolver gets besides the keys: the client that runs the operation, and what is selected under the field. */
+class GLDbContext(val client: GraphLinkDataClient, val selection: GLSelection)
+''',
+  'GLSelection': r'''
+/** The selected paths, each with its stored path: null for what is not stored with the target. */
+class GLSelection(paths: Map<String, Any?>) {
+    private val paths: Map<String, String?> = paths.mapValuesTo(LinkedHashMap()) { it.value as String? }
+
+    fun paths(): Collection<String> = paths.keys.toList()
+
+    fun storePaths(): List<String> = paths.values.filterNotNull()
+
+    fun storeName(path: String): String? = paths[path]
+
+    fun contains(path: String): Boolean = paths.containsKey(path)
+}
+''',
+  'GLResolveException': r'''
+/** A resolver returned nothing for a field that cannot be null. */
+class GLResolveException(message: String) : RuntimeException(message)
+''',
+  'GLResolving': r'''
+/** Fills a resolved field on stored documents, asking for each key once. */
+object GLResolving {
+    fun copies(documents: List<Map<String, Any?>>): List<MutableMap<String, Any?>> = documents.map { LinkedHashMap(it) }
+
+    suspend fun <K : Any, V> resolve(
+        documents: List<MutableMap<String, Any?>>,
+        field: String,
+        key: (Map<String, Any?>) -> K?,
+        resolver: suspend (List<K>) -> Map<K, V?>,
+        missing: (K?) -> V,
+    ) {
+        val keys = documents.map(key)
+        val distinct = keys.filterNotNull().distinct()
+        val found = if (distinct.isEmpty()) emptyMap() else resolver(distinct)
+        for ((i, document) in documents.withIndex()) {
+            val value = keys[i]
+            document[field] = (if (value == null) null else found[value]) ?: missing(value)
+        }
+    }
+
+    /** One call per key. */
+    suspend fun <K, V> each(keys: List<K>, resolver: suspend (K) -> V): Map<K, V> {
+        val found = LinkedHashMap<K, V>()
+        for (key in keys) found[key] = resolver(key)
+        return found
+    }
+
+    fun <K, V> required(field: String): (K?) -> V = { key ->
+        throw GLResolveException(field + if (key == null) " has a null key" else " has no value for $key")
+    }
+}
+''',
+};
+
+const kotlinMongoAdapter = r'''
+import com.mongodb.client.model.CountOptions
+import com.mongodb.client.model.FindOneAndDeleteOptions
+import com.mongodb.client.model.FindOneAndUpdateOptions
+import com.mongodb.client.model.ReturnDocument
+import com.mongodb.client.model.UpdateOptions
+import com.mongodb.kotlin.client.coroutine.MongoCollection
+import com.mongodb.kotlin.client.coroutine.MongoDatabase
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.toList
+import org.bson.BsonDocument
+import org.bson.BsonValue
+import org.bson.Document
+import org.bson.codecs.DecoderContext
+import org.bson.codecs.DocumentCodec
+import org.bson.types.Decimal128
+import org.bson.types.ObjectId
+import java.math.BigDecimal
+import java.time.OffsetDateTime
+import java.util.Date
+
+/** Runs the commands with the official coroutine driver. */
+open class GLMongoAdapter(private val database: MongoDatabase) : GLDbAdapter {
+    @Suppress("UNCHECKED_CAST")
+    override suspend fun execute(command: Map<String, Any?>): Map<String, Any?> {
+        if (command.containsKey("native")) return nativeCommand(command["native"] as Map<String, Any?>)
+        if (command.containsKey("find")) {
+            val found = collection(command, "find").find(filter(command)).sort(sort(command)).projection(projection(command))
+            (command["limit"] as Number?)?.let { found.limit(it.toInt()) }
+            (command["skip"] as Number?)?.let { found.skip(it.toInt()) }
+            return mapOf("documents" to rows(found))
+        }
+        if (command.containsKey("count")) return mapOf("n" to collection(command, "count").countDocuments(filter(command)))
+        if (command.containsKey("insertOne")) {
+            val document = document(command["document"] as Map<*, *>)
+            collection(command, "insertOne").insertOne(document)
+            return mapOf("insertedId" to fromBson(document["_id"]))
+        }
+        if (command.containsKey("insertMany")) {
+            val documents = (command["documents"] as List<*>).map { document(it as Map<*, *>) }
+            collection(command, "insertMany").insertMany(documents)
+            return mapOf("insertedIds" to documents.map { fromBson(it["_id"]) })
+        }
+        if (command.containsKey("updateMany")) {
+            val options = UpdateOptions().upsert(command["upsert"] == true)
+            val updated = collection(command, "updateMany").updateMany(filter(command), update(command), options)
+            val result = linkedMapOf<String, Any?>("matched" to updated.matchedCount, "modified" to updated.modifiedCount)
+            updated.upsertedId?.let { result["upsertedId"] = fromBson(value(it)) }
+            return result
+        }
+        if (command.containsKey("deleteMany")) {
+            return mapOf("deleted" to collection(command, "deleteMany").deleteMany(filter(command)).deletedCount)
+        }
+        if (command.containsKey("findOneAndUpdate")) {
+            val options = FindOneAndUpdateOptions().returnDocument(ReturnDocument.AFTER).sort(sort(command)).projection(projection(command))
+            return one(collection(command, "findOneAndUpdate").findOneAndUpdate(filter(command), update(command), options))
+        }
+        if (command.containsKey("findOneAndDelete")) {
+            val options = FindOneAndDeleteOptions().sort(sort(command)).projection(projection(command))
+            return one(collection(command, "findOneAndDelete").findOneAndDelete(filter(command), options))
+        }
+        throw IllegalArgumentException("Unknown command: ${command.keys}")
+    }
+
+    private suspend fun nativeCommand(command: Map<String, Any?>): Map<String, Any?> {
+        if (command.containsKey("find")) {
+            val found = collection(command, "find").find(filter(command)).projection(projection(command))
+            (command["sort"] as Map<*, *>?)?.let { found.sort(document(it)) }
+            (command["limit"] as Number?)?.let { found.limit(it.toInt()) }
+            (command["skip"] as Number?)?.let { found.skip(it.toInt()) }
+            return mapOf("documents" to rows(found))
+        }
+        if (command.containsKey("aggregate")) {
+            val pipeline = (command["pipeline"] as List<*>).map { document(it as Map<*, *>) }
+            val aggregated = collection(command, "aggregate").aggregate(pipeline)
+            if (command["allowDiskUse"] == true) aggregated.allowDiskUse(true)
+            return mapOf("documents" to rows(aggregated))
+        }
+        if (command.containsKey("distinct")) {
+            val values = collection(command, "distinct")
+                .distinct(command["key"] as String, query(command), BsonValue::class.java)
+                .map { fromBson(value(it)) }
+                .toList()
+            return mapOf("values" to values)
+        }
+        if (command.containsKey("count")) {
+            val options = CountOptions()
+            (command["limit"] as Number?)?.let { options.limit(it.toInt()) }
+            (command["skip"] as Number?)?.let { options.skip(it.toInt()) }
+            return mapOf("n" to collection(command, "count").countDocuments(query(command), options))
+        }
+        throw IllegalArgumentException("Unknown native command: ${command.keys}")
+    }
+
+    private fun collection(command: Map<String, Any?>, name: String): MongoCollection<Document> =
+        database.getCollection(command[name] as String, Document::class.java)
+
+    private suspend fun rows(found: Flow<Document>): List<Any?> = found.map { row(it) }.toList()
+
+    private fun one(found: Document?): Map<String, Any?> = mapOf("document" to found?.let { row(it) })
+
+    private fun filter(command: Map<String, Any?>): Document = (command["filter"] as Map<*, *>?)?.let { document(it) } ?: Document()
+
+    private fun query(command: Map<String, Any?>): Document = (command["query"] as Map<*, *>?)?.let { document(it) } ?: Document()
+
+    private fun update(command: Map<String, Any?>): Document = document(command["update"] as Map<*, *>)
+
+    private fun projection(command: Map<String, Any?>): Document? = (command["projection"] as Map<*, *>?)?.let { document(it) }
+
+    private fun sort(command: Map<String, Any?>): Document? {
+        val sort = command["sort"] as List<*>? ?: return null
+        val ordered = Document()
+        for (entry in sort) {
+            val pair = entry as List<*>
+            ordered.append(pair[0] as String, pair[1])
+        }
+        return ordered
+    }
+
+    private fun value(value: BsonValue): Any? =
+        DocumentCodec().decode(BsonDocument("value", value).asBsonReader(), DecoderContext.builder().build())["value"]
+
+    private fun document(map: Map<*, *>): Document {
+        val document = Document()
+        for ((key, value) in map) document[key as String] = toBson(value)
+        return document
+    }
+
+    private fun toBson(value: Any?): Any? {
+        if (value is Map<*, *>) {
+            val only = value.entries.singleOrNull()
+            when (only?.key) {
+                "\$oid" -> return ObjectId(only.value as String)
+                "\$date" -> return Date.from(OffsetDateTime.parse(only.value as String).toInstant())
+                "\$numberDecimal" -> return Decimal128(BigDecimal(only.value as String))
+            }
+            return document(value)
+        }
+        if (value is List<*>) return value.map { toBson(it) }
+        return value
+    }
+
+    private fun fromBson(value: Any?): Any? = when (value) {
+        is ObjectId -> mapOf("\$oid" to value.toHexString())
+        is Date -> mapOf("\$date" to value.toInstant().toString())
+        is Decimal128 -> mapOf("\$numberDecimal" to value.toString())
+        is Map<*, *> -> value.entries.associateTo(LinkedHashMap<String, Any?>()) { (key, inner) -> key as String to fromBson(inner) }
+        is List<*> -> value.map { fromBson(it) }
+        else -> value
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun row(document: Document): Map<String, Any?> = fromBson(document) as Map<String, Any?>
+}
+''';

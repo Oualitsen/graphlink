@@ -272,9 +272,10 @@ class KotlinCodeGenUtils implements CodeGenUtilsBase {
     required String name,
     required List<String> values,
     List<String>? body,
+    List<String>? params,
   }) {
     final buffer = StringBuffer();
-    buffer.write('enum class $name ');
+    buffer.write('enum class $name${params == null ? '' : parentheses(params)} ');
     final entries = [
       '${values.join(', ')};',
       '',

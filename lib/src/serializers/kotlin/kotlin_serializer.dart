@@ -1,3 +1,5 @@
+import 'package:graphlink/src/serializers/kotlin/kotlin_data_serializer.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/serializers/gl_mapping_serializer.dart';
@@ -223,6 +225,7 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
     instanceMethods.add(_generateToJson(fields, def));
     companionMethods.add(_generateFromJson(fields, def.codeName, def));
 
+    instanceMethods.addAll(KotlinDataSerializer(this).documentMethods(def));
     instanceMethods.addAll(generateMappingMethods(def));
 
     if (!inputsAsDataClass) {
@@ -357,7 +360,7 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
     if (grammar.isStoreType(def)) {
       if (grammar.storeTagsOf(def).isNotEmpty || grammar.hasColumns(def)) def.addImport('$importPrefix.client.GLStore');
       inStoreForm(() {
-        instanceMethods.add(_generateToJson(fields, def));
+        instanceMethods.add(_generateToJson(fields.where((f) => !grammar.isResolved(f)).toList(), def));
         companionMethods.add(_generateFromJson(fields, def.codeName, def));
       });
     }
@@ -615,7 +618,9 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
 
   String _generateFromJson(List<GLField> fields, String token, GLToken context) {
     final assignments = fields
-        .map((f) => forField(f, () => '${f.codeName} = ${fromJsonExpr(f.type, storedValueOf(f, 'map', (key) => 'map["$key"]'))}'))
+        .map((f) => storing && grammar.isResolved(f)
+            ? '${f.codeName} = map["${f.name.token}"] as ${serializeType(f.type)}'
+            : forField(f, () => '${f.codeName} = ${fromJsonExpr(f.type, storedValueOf(f, 'map', (key) => 'map["$key"]'))}'))
         .toList();
     final checks = _requiredFieldChecks(fields, context);
     final name = storing ? 'fromStore' : 'fromJson';

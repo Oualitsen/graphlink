@@ -240,7 +240,7 @@ query brief { findUsers { password stats { visits } } }
       },
     });
     await expectLater(generateDatabaseClasses(parser, dart, DateTime.now()),
-        rejects('User.password: @glResolved fields are only generated for Java so far'));
+        rejects('User.password: @glResolved fields are only generated for Java and Kotlin so far'));
     expect(directory.listSync(), isEmpty);
   });
 }
