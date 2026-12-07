@@ -1,3 +1,5 @@
+import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
+import 'package:graphlink/src/serializers/python/python_data_serializer.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/serializers/gl_mapping_serializer.dart';
 import 'package:graphlink/src/serializers/code_generation_mode.dart';
@@ -220,6 +222,7 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
         '',
         if (fields.isEmpty) 'pass' else ...fields.map(fieldDeclaration),
         ..._jsonMethods(def, fields, omitNulls: def.isOneOf),
+        ...PythonDataSerializer(this).documentMethods(def).expand((m) => ['', m]),
         ...generateMappingMethods(def).expand((m) => ['', m]),
       ],
     );
@@ -251,8 +254,12 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
   @override
   String readTagged(GLStoreTag tag, String json) => 'GLStore.read_${tag.write}($json)';
 
-  List<String> _storeMethods(GLTypeDefinition def, List<GLField> fields) =>
-      inStoreForm(() => _jsonMethods(def, fields));
+  List<String> _storeMethods(GLTypeDefinition def, List<GLField> fields) => inStoreForm(() => [
+        '',
+        _toJsonMethod(fields.where((f) => !grammar.isResolved(f)).toList()),
+        '',
+        _fromJsonMethod(def, fields),
+      ]);
 
   String serializeErrorDefinition(GLErrorDefinition def) {
     final type = def.type;
@@ -489,7 +496,9 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
 
   String _fromJsonMethod(GLTokenWithFields def, List<GLField> fields, {List<String> dispatch = const []}) {
     final args = fields
-        .map((f) => forField(f, () => '${f.codeName}=${checkedFromJsonExpr(f.type, _jsonAccess(f), '${resolveCodeName(def.token)}.${f.name.token}')}'))
+        .map((f) => storing && grammar.isResolved(f)
+            ? '${f.codeName}=json.get(${pythonStringLiteral(f.name.token)})'
+            : forField(f, () => '${f.codeName}=${checkedFromJsonExpr(f.type, _jsonAccess(f), '${resolveCodeName(def.token)}.${f.name.token}')}'))
         .toList();
     return codeGenUtils.createMethod(
       decorators: ['@classmethod'],
@@ -506,7 +515,7 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
   }
 
   List<String> _requiredKeyCheck(GLTokenWithFields def, List<GLField> fields) {
-    final keys = fields.where((f) => f.initialValue == null && !f.type.nullable && !storesColumns(f)).map((f) => pythonStringLiteral(wireKeyOf(f)));
+    final keys = fields.where((f) => f.initialValue == null && !f.type.nullable && !storesColumns(f) && !(storing && grammar.isResolved(f))).map((f) => pythonStringLiteral(wireKeyOf(f)));
     if (keys.isEmpty) return const [];
     return [
       codeGenUtils.forEachLoop(

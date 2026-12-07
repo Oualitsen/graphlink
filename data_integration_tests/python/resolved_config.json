@@ -1,0 +1,15 @@
+{
+  "schemaPaths": [
+    "../schema/resolved.graphql",
+    "../schema/resolved_operations.graphql"
+  ],
+  "typeMappings": {
+    "DateTime": "str",
+    "ID": "str",
+    "Long": "int"
+  },
+  "outputDir": "clients/resolved",
+  "mongodbConfig": {
+    "python": {}
+  }
+}

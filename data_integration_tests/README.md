@@ -9,7 +9,8 @@ make store-go       # one language (java, kotlin, dart, typescript, python, swif
 make java           # the command contract against MongoDB, plus the Java store suite
 make kotlin         # the generated Kotlin client (coroutine driver) against MongoDB
 make typescript     # the generated TypeScript client (mongodb driver) against MongoDB
-make ci             # java, kotlin, typescript and store-mongo
+make python         # the generated Python client (pymongo) against MongoDB
+make ci             # java, kotlin, typescript, python and store-mongo
 ```
 
 CI runs them in `.github/workflows/data-layer.yml` (Swift on macOS, without MongoDB). `DART` (default `fvm dart`)

@@ -26,3 +26,6 @@ kotlin/src/main/kotlin/dev/graphlink/data/nativeq/
 
 # Generated clients of the TypeScript harness
 typescript/lib/clients/
+
+# Generated clients of the Python harness
+python/clients/
