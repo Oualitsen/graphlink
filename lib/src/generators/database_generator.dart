@@ -36,6 +36,8 @@ import 'package:graphlink/src/serializers/kotlin/kotlin_data_resolver_serializer
 import 'package:graphlink/src/serializers/kotlin/kotlin_data_runtime_constants.dart';
 import 'package:graphlink/src/serializers/kotlin/kotlin_data_serializer.dart';
 import 'package:graphlink/src/serializers/typescript/typescript_data_runtime_constants.dart';
+import 'package:graphlink/src/serializers/python/python_data_runtime_constants.dart';
+import 'package:graphlink/src/serializers/python/python_data_serializer.dart';
 import 'package:graphlink/src/serializers/typescript/typescript_data_serializer.dart';
 import 'package:graphlink/src/utils.dart';
 
@@ -43,10 +45,10 @@ import 'package:graphlink/src/utils.dart';
 /// `fromStore`, and the runtime those need.
 Future<Set<String>> generateDatabaseClasses(GLParser parser, GeneratorConfig config, DateTime started) async {
   final language = config.mongodbConfig!.language;
-  if (parser.resolvers.isNotEmpty && language is! JavaClientConfig && language is! KotlinClientConfig && language is! TypeScriptClientConfig) {
+  if (parser.resolvers.isNotEmpty && language is! JavaClientConfig && language is! KotlinClientConfig && language is! TypeScriptClientConfig && language is! PythonClientConfig) {
     final field = parser.resolvers.values.first;
     throw ParseException(
-        '${field.entity.token}.${field.field.name.token}: $glResolved fields are only generated for Java, Kotlin and TypeScript so far',
+        '${field.entity.token}.${field.field.name.token}: $glResolved fields are only generated for Java, Kotlin, TypeScript and Python so far',
         info: field.field.name);
   }
   final output = _DatabaseOutput(config.outputDir, hashComments: language is PythonClientConfig);
@@ -95,7 +97,7 @@ class _DatabaseOutput {
     for (final def in parser.storeEnums) {
       add(enums, serializer.getFileNameFor(def), serializer.serializeEnumDefinition(def), packageName: packageName);
     }
-    final models = [...parser.storeTypes, if (serializer is JavaSerializer || serializer is KotlinSerializer || serializer is TypeScriptSerializer) ...parser.projectedStoreTypes];
+    final models = [...parser.storeTypes, if (serializer is JavaSerializer || serializer is KotlinSerializer || serializer is TypeScriptSerializer || serializer is PythonSerializer) ...parser.projectedStoreTypes];
     for (final def in models) {
       add(types, serializer.getFileNameFor(def), serializer.serializeTypeDefinition(def), packageName: packageName);
     }
@@ -335,11 +337,12 @@ void _python(GLParser parser, GeneratorConfig config, _DatabaseOutput output) {
   for (final def in parser.storeEnums) {
     exports.add(pythonExportLine('enums', serializer, def.codeName, def));
   }
-  for (final def in parser.storeTypes) {
+  final types = [...parser.storeTypes, ...parser.projectedStoreTypes];
+  for (final def in types) {
     exports.add(pythonExportLine('types', serializer, def.codeName, def));
     models.add(def.codeName);
   }
-  final interfaces = parser.interfacesOf(parser.storeTypes);
+  final interfaces = parser.interfacesOf(types);
   for (final def in interfaces) {
     exports.add(pythonExportLine('interfaces', serializer, def.codeName, def));
   }
@@ -348,10 +351,74 @@ void _python(GLParser parser, GeneratorConfig config, _DatabaseOutput output) {
   runtime('graph_link_model.py', client.runtime.generateModelBaseFile());
   runtime('graph_link_json.py', client.runtime.generateJsonChecksFile());
   output.add('client', 'graph_link_store.py', pythonStoreRuntime);
-  for (final subdir in ['enums', 'types', if (interfaces.isNotEmpty) 'interfaces', 'client']) {
+  final subdirs = {'enums', 'types', if (interfaces.isNotEmpty) 'interfaces', 'client'};
+  _pythonClient(parser, serializer, output, exports, models, subdirs, adapters: config.mongodbConfig!.generateAdapters);
+  for (final subdir in subdirs) {
     output.files.add(saveSource(data: '', path: '${output.directory}/$subdir/__init__.py', hashCommentSource: true));
   }
   output.files.add(saveSource(data: pythonBarrel(exports, models), path: '${output.directory}/__init__.py', hashCommentSource: true));
+}
+
+void _pythonClient(GLParser parser, PythonSerializer serializer, _DatabaseOutput output, List<String> exports, List<String> models,
+    Set<String> subdirs,
+    {required bool adapters}) {
+  _warnSkipped(parser);
+  if (parser.generatedDataOperations.isEmpty) return;
+  final data = PythonDataSerializer(serializer);
+  void add(String subdir, String name, String content, {bool model = false}) {
+    output.add(subdir, PythonDataSerializer.fileName(name), content);
+    exports.add('from .$subdir.${PythonDataSerializer.moduleName(name)} import $name');
+    if (model) models.add(name);
+    subdirs.add(subdir);
+  }
+
+  void addModel(String subdir, dynamic def, String content) {
+    output.add(subdir, serializer.getFileNameFor(def), content);
+    exports.add(pythonExportLine(subdir, serializer, def.codeName, def));
+    models.add(def.codeName);
+    subdirs.add(subdir);
+  }
+
+  for (final input in [...parser.filterInputs, ...parser.generatedComparisonTypes]) {
+    add('inputs', input.codeName, data.serializeFilter(input), model: true);
+  }
+  for (final input in [...parser.patchInputs, ...parser.generatedUpdateTypes.keys]) {
+    add('inputs', input.codeName, data.serializePatch(input), model: true);
+  }
+  for (final input in parser.documentShapes.keys) {
+    addModel('inputs', input, serializer.serializeInputDefinition(input));
+  }
+  for (final definition in parser.generatedStoreOnlyEnums) {
+    add('enums', definition.codeName, data.serializeStoreEnum(definition));
+  }
+  for (final options in parser.optionsTypes.values) {
+    add('inputs', options.name, data.serializeOptions(options));
+  }
+  for (final type in [...parser.writeResultTypes, ...parser.resolvedOnlyTypes]) {
+    addModel('types', type, serializer.serializeTypeDefinition(type));
+  }
+  for (final definition in parser.resolvedOnlyEnums) {
+    output.add('enums', serializer.getFileNameFor(definition), serializer.serializeEnumDefinition(definition));
+    exports.add(pythonExportLine('enums', serializer, definition.codeName, definition));
+  }
+  final interfaces = parser.resolverInterfaces;
+  for (final entry in interfaces.entries) {
+    add('resolvers', parser.resolverInterfaceName(entry.key), data.serializeResolverInterface(entry.key, entry.value));
+    for (final call in entry.value) {
+      if (call.resolver.keyClassName != null) add('resolvers', call.resolver.keyClassName!, data.serializeKeyClass(call.resolver));
+    }
+  }
+  if (interfaces.isNotEmpty) output.add('client', 'graph_link_resolving.py', pythonResolverRuntime);
+  final classes = _dataRoots(parser);
+  for (final root in classes.values) {
+    add('client', root.key, data.serializeOperations(root.key, root.value));
+  }
+  add('client', 'GraphLinkDataClient', data.serializeClient(classes));
+  output.add('client', 'graph_link_data.py', pythonDataRuntime);
+  if (adapters) {
+    output.add('adapters', 'gl_mongo_adapter.py', pythonMongoAdapter);
+    subdirs.add('adapters');
+  }
 }
 
 void _swift(GLParser parser, GeneratorConfig config, SwiftClientConfig swift, _DatabaseOutput output) {

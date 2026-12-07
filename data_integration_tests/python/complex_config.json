@@ -1,0 +1,38 @@
+{
+  "schemaPaths": [
+    "../schema/complex.graphql",
+    "../schema/complex_operations.graphql"
+  ],
+  "typeMappings": {
+    "DateTime": "str",
+    "BigDecimal": "str",
+    "Date": "str",
+    "Cents": {
+      "type": "int",
+      "jsonType": "String",
+      "toJson": "str({})",
+      "fromJson": "int({})",
+      "db": {
+        "store": "decimal"
+      }
+    },
+    "Birthday": {
+      "type": "str",
+      "db": {
+        "store": "date"
+      }
+    },
+    "Ref": {
+      "type": "str",
+      "db": {
+        "store": "objectId"
+      }
+    },
+    "ID": "str",
+    "Long": "int"
+  },
+  "outputDir": "clients/complex",
+  "mongodbConfig": {
+    "python": {}
+  }
+}

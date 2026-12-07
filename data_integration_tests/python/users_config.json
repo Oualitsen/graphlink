@@ -1,0 +1,15 @@
+{
+  "schemaPaths": [
+    "../schema/users.graphql",
+    "../schema/users_operations.graphql"
+  ],
+  "typeMappings": {
+    "DateTime": "str",
+    "ID": "str",
+    "Long": "int"
+  },
+  "outputDir": "clients/users",
+  "mongodbConfig": {
+    "python": {}
+  }
+}

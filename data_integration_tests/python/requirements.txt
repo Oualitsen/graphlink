@@ -1,1 +1,2 @@
 pydantic>=2.10
+pymongo>=4.6

@@ -1,0 +1,15 @@
+{
+  "schemaPaths": [
+    "../schema/native.graphql",
+    "../schema/native_operations.graphql"
+  ],
+  "typeMappings": {
+    "DateTime": "str",
+    "ID": "str",
+    "Long": "int"
+  },
+  "outputDir": "clients/native",
+  "mongodbConfig": {
+    "python": {}
+  }
+}
