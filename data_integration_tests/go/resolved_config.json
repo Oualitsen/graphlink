@@ -1,0 +1,17 @@
+{
+  "schemaPaths": [
+    "../schema/resolved.graphql",
+    "../schema/resolved_operations.graphql"
+  ],
+  "typeMappings": {
+    "DateTime": "string",
+    "ID": "string",
+    "Long": "int64"
+  },
+  "outputDir": "clients/resolved",
+  "mongodbConfig": {
+    "go": {
+      "packageName": "resolved"
+    }
+  }
+}

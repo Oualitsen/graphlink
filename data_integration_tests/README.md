@@ -10,7 +10,8 @@ make java           # the command contract against MongoDB, plus the Java store 
 make kotlin         # the generated Kotlin client (coroutine driver) against MongoDB
 make typescript     # the generated TypeScript client (mongodb driver) against MongoDB
 make python         # the generated Python client (pymongo) against MongoDB
-make ci             # java, kotlin, typescript, python and store-mongo
+make go             # the generated Go client (mongo-go-driver v2) against MongoDB
+make ci             # java, kotlin, typescript, python, go and store-mongo
 ```
 
 CI runs them in `.github/workflows/data-layer.yml` (Swift on macOS, without MongoDB). `DART` (default `fvm dart`)

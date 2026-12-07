@@ -37,6 +37,8 @@ import 'package:graphlink/src/serializers/kotlin/kotlin_data_runtime_constants.d
 import 'package:graphlink/src/serializers/kotlin/kotlin_data_serializer.dart';
 import 'package:graphlink/src/serializers/typescript/typescript_data_runtime_constants.dart';
 import 'package:graphlink/src/serializers/python/python_data_runtime_constants.dart';
+import 'package:graphlink/src/serializers/go/go_data_runtime_constants.dart';
+import 'package:graphlink/src/serializers/go/go_data_serializer.dart';
 import 'package:graphlink/src/serializers/python/python_data_serializer.dart';
 import 'package:graphlink/src/serializers/typescript/typescript_data_serializer.dart';
 import 'package:graphlink/src/utils.dart';
@@ -45,10 +47,10 @@ import 'package:graphlink/src/utils.dart';
 /// `fromStore`, and the runtime those need.
 Future<Set<String>> generateDatabaseClasses(GLParser parser, GeneratorConfig config, DateTime started) async {
   final language = config.mongodbConfig!.language;
-  if (parser.resolvers.isNotEmpty && language is! JavaClientConfig && language is! KotlinClientConfig && language is! TypeScriptClientConfig && language is! PythonClientConfig) {
+  if (parser.resolvers.isNotEmpty && language is! JavaClientConfig && language is! KotlinClientConfig && language is! TypeScriptClientConfig && language is! PythonClientConfig && language is! GoClientConfig) {
     final field = parser.resolvers.values.first;
     throw ParseException(
-        '${field.entity.token}.${field.field.name.token}: $glResolved fields are only generated for Java, Kotlin, TypeScript and Python so far',
+        '${field.entity.token}.${field.field.name.token}: $glResolved fields are only generated for Java, Kotlin, TypeScript, Python and Go so far',
         info: field.field.name);
   }
   final output = _DatabaseOutput(config.outputDir, hashComments: language is PythonClientConfig);
@@ -439,11 +441,58 @@ void _go(GLParser parser, GeneratorConfig config, GoClientConfig go, _DatabaseOu
   for (final def in parser.storeEnums) {
     add(def, serializer.serializeEnumDefinition(def));
   }
-  for (final def in [...parser.storeTypes, ...parser.interfacesOf(parser.storeTypes)]) {
+  final types = [...parser.storeTypes, ...parser.projectedStoreTypes];
+  for (final def in [...types, ...parser.interfacesOf(types)]) {
     add(def, serializer.serializeTypeDefinition(def));
   }
   _addGo(output, 'graph_link_util.go', serializer.serializeGlClass(client.generateUtilFile()));
   _addGo(output, 'graph_link_store.go', serializer.serializeGlClass(GLClassModel(body: goStoreRuntime)));
+  _goClient(parser, serializer, output, go.packageName, adapters: config.mongodbConfig!.generateAdapters);
+}
+
+void _goClient(GLParser parser, GoSerializer serializer, _DatabaseOutput output, String packageName, {required bool adapters}) {
+  _warnSkipped(parser);
+  if (parser.generatedDataOperations.isEmpty) return;
+  final data = GoDataSerializer(serializer);
+  void add(String name, String content) => _addGo(output, data.fileName(name), content);
+  void runtime(String fileName, String content) => _addGo(output, fileName, 'package $packageName\n$content');
+
+  for (final input in [...parser.filterInputs, ...parser.generatedComparisonTypes]) {
+    add(input.codeName, data.serializeFilter(input));
+  }
+  for (final input in [...parser.patchInputs, ...parser.generatedUpdateTypes.keys]) {
+    add(input.codeName, data.serializePatch(input));
+  }
+  for (final input in parser.documentShapes.keys) {
+    _addGo(output, serializer.getFileNameFor(input), serializer.serializeInputDefinition(input));
+  }
+  for (final definition in parser.generatedStoreOnlyEnums) {
+    add(definition.codeName, data.serializeStoreEnum(definition));
+  }
+  for (final options in parser.optionsTypes.values) {
+    add(options.name, data.serializeOptions(options));
+  }
+  for (final type in [...parser.writeResultTypes, ...parser.resolvedOnlyTypes]) {
+    _addGo(output, serializer.getFileNameFor(type), serializer.serializeTypeDefinition(type));
+  }
+  for (final definition in parser.resolvedOnlyEnums) {
+    _addGo(output, serializer.getFileNameFor(definition), serializer.serializeEnumDefinition(definition));
+  }
+  final interfaces = parser.resolverInterfaces;
+  for (final entry in interfaces.entries) {
+    add(parser.resolverInterfaceName(entry.key), data.serializeResolverInterface(entry.key, entry.value));
+    for (final call in entry.value) {
+      if (call.resolver.keyClassName != null) add(call.resolver.keyClassName!, data.serializeKeyClass(call.resolver));
+    }
+  }
+  if (interfaces.isNotEmpty) runtime('graph_link_resolving.go', goResolverRuntime);
+  final classes = _dataRoots(parser);
+  for (final root in classes.values) {
+    add(root.key, data.serializeOperations(root.key, root.value));
+  }
+  add('GraphLinkDataClient', data.serializeClient(classes));
+  runtime('graph_link_data.go', goDataRuntime);
+  if (adapters) runtime('gl_mongo_adapter.go', goMongoAdapter);
 }
 
 void _addGo(_DatabaseOutput output, String fileName, String content) =>
