@@ -1,0 +1,435 @@
+/// `client/graph-link-data.ts`: the runtime of the TypeScript database client. `GLQuery` writes MongoDB filters.
+const typeScriptDataRuntime = r'''
+type Doc = Record<string, unknown>;
+
+/**
+ * Runs a command and returns its result. Values that JSON lacks are Extended JSON tags, such as {"$oid": "..."}.
+ * A command written in the schema arrives as {"native": <command>} (find, aggregate, distinct or count in MongoDB's own
+ * words) and returns {"documents": [...]}, {"values": [...]} or {"n": ...}; an adapter you write must handle it too.
+ */
+export interface GLDbAdapter {
+  execute(command: Doc): Promise<Doc>;
+}
+
+const SLOT = '$gl';
+
+function isDoc(value: unknown): value is Doc {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** Fills the slots of a command template. A slot bound to null removes its key, and a parent left empty with it. */
+export const GLDbBinder = {
+  bind(template: Doc, variables: Doc): Doc {
+    const command: Doc = {};
+    for (const [key, value] of Object.entries(template)) {
+      const resolved = resolve(value, variables);
+      if (resolved != null) command[key] = resolved;
+    }
+    return command;
+  },
+
+  document(result: Doc): Doc | null {
+    return (result['document'] as Doc | null | undefined) ?? null;
+  },
+
+  documents(result: Doc): Doc[] {
+    return result['documents'] as Doc[];
+  },
+};
+
+function resolve(value: unknown, variables: Doc): unknown {
+  if (isDoc(value)) {
+    if (SLOT in value) return lookup(variables, value[SLOT] as string);
+    const bound = GLDbBinder.bind(value, variables);
+    return Object.keys(bound).length === 0 && Object.keys(value).length > 0 ? null : bound;
+  }
+  if (Array.isArray(value)) {
+    const bound = value.map((item) => resolve(item, variables)).filter((item) => item != null);
+    return bound.length === 0 && value.length > 0 ? null : bound;
+  }
+  return value;
+}
+
+function lookup(variables: Doc, path: string): unknown {
+  let value: unknown = variables;
+  for (const part of path.split('.')) {
+    if (value == null) return null;
+    value = (value as Doc)[part];
+  }
+  return value ?? null;
+}
+
+/** Collects the conditions of a filter. */
+export class GLQuery {
+  private readonly conditions: Doc = {};
+  private readonly all: Doc[] = [];
+  private readonly nor: Doc[] = [];
+
+  static list<T>(values: readonly T[], encode: (value: T) => unknown): unknown[] {
+    return values.map((value) => {
+      if (value == null) throw new Error('A filter list cannot hold null');
+      return encode(value);
+    });
+  }
+
+  /** An equality, operators on the same field, or both, which are AND-ed. */
+  field(key: string, equal: unknown, operators: Doc | null): void {
+    if (operators == null) {
+      if (equal != null) this.put(key, equal);
+      return;
+    }
+    if (equal == null) {
+      this.put(key, operators);
+      return;
+    }
+    if ('$eq' in operators) {
+      this.put(key, operators);
+      this.all.push({ [key]: equal });
+      return;
+    }
+    this.put(key, { $eq: equal, ...operators });
+  }
+
+  elementMatch(key: string, operator: string, filter: Doc): void {
+    if (Object.keys(filter).length > 0) this.put(key, { [operator]: filter });
+  }
+
+  and(filters: Doc[]): void {
+    for (const filter of filters) {
+      if (Object.keys(filter).length > 0) this.all.push(filter);
+    }
+  }
+
+  /** No alternative matches nothing; an alternative without conditions matches everything, so nothing is added. */
+  or(filters: Doc[]): void {
+    if (filters.some((filter) => Object.keys(filter).length === 0)) return;
+    this.all.push(filters.length === 0 ? { _id: { $in: [] } } : { $or: filters });
+  }
+
+  not(filter: Doc): void {
+    this.nor.push(filter);
+  }
+
+  /** True when the conditions alone show that every document matches: none at all, or such as {"$nin": []}. */
+  static matchesAll(filter: Doc): boolean {
+    return Object.entries(filter).every(([key, value]) => alwaysTrue(key, value));
+  }
+
+  private put(key: string, value: unknown): void {
+    if (key in this.conditions) this.all.push({ [key]: value });
+    else this.conditions[key] = value;
+  }
+
+  toMap(): Doc {
+    const query: Doc = { ...this.conditions };
+    const rest: Doc[] = [];
+    for (const condition of this.all) {
+      const keys = Object.keys(condition);
+      if (keys.length === 1 && keys[0] === '$or' && !('$or' in query)) query['$or'] = condition['$or'];
+      else rest.push(condition);
+    }
+    if (rest.length > 0) query['$and'] = rest;
+    if (this.nor.length > 0) query['$nor'] = [...this.nor];
+    return query;
+  }
+}
+
+function matchesNone(filter: Doc): boolean {
+  return Object.entries(filter).some(([key, value]) => alwaysFalse(key, value));
+}
+
+function alwaysTrue(key: string, value: unknown): boolean {
+  switch (key) {
+    case '$and':
+      return (value as Doc[]).every(GLQuery.matchesAll);
+    case '$or':
+      return (value as Doc[]).some(GLQuery.matchesAll);
+    case '$nor':
+      return (value as Doc[]).every(matchesNone);
+    default:
+      return isDoc(value) && Object.keys(value).length > 0
+        && Object.entries(value).every(([operator, operand]) => operator === '$nin' && isEmptyList(operand));
+  }
+}
+
+function alwaysFalse(key: string, value: unknown): boolean {
+  switch (key) {
+    case '$and':
+      return (value as Doc[]).some(matchesNone);
+    case '$or':
+      return (value as Doc[]).every(matchesNone);
+    case '$nor':
+      return (value as Doc[]).some(GLQuery.matchesAll);
+    default:
+      return isDoc(value) && (isEmptyList(value['$in']) || isEmptyList(value['$all']));
+  }
+}
+
+function isEmptyList(value: unknown): boolean {
+  return Array.isArray(value) && value.length === 0;
+}
+
+/** Collects the changes of a patch. One patch changes a field once. */
+export class GLUpdate {
+  private readonly operators: Record<string, Doc> = {};
+  private readonly paths = new Set<string>();
+
+  add(operator: string, path: string, value: unknown): void {
+    if (this.paths.has(path)) throw new Error(`The patch changes '${path}' twice`);
+    this.paths.add(path);
+    (this.operators[operator] ??= {})[path] = value;
+  }
+
+  /** Writes the columns of an object: the ones the document holds are set, the others are removed. */
+  replace(set: string, unset: string, prefix: string, document: Doc, columns: string[]): void {
+    for (const column of columns) {
+      if (column in document) this.add(set, prefix + column, document[column]);
+      else this.add(unset, prefix + column, '');
+    }
+  }
+
+  addEach(operator: string, path: string, values: unknown[]): void {
+    this.add(operator, path, { $each: values });
+  }
+
+  toMap(): Doc {
+    if (Object.keys(this.operators).length === 0) throw new Error('The patch changes nothing');
+    return { ...this.operators };
+  }
+}
+''';
+
+/// `client/graph-link-resolving.ts`: written only when the client calls resolvers.
+const typeScriptResolverRuntime = r'''
+import type { GraphLinkDataClient } from './graph-link-data-client.js';
+
+type Doc = Record<string, unknown>;
+
+/** The selected paths, each with its stored path: null for what is not stored with the target. */
+export class GLSelection {
+  private readonly selected: Map<string, string | null>;
+
+  constructor(paths: Record<string, unknown>) {
+    this.selected = new Map(Object.entries(paths).map(([path, stored]) => [path, stored as string | null]));
+  }
+
+  paths(): string[] {
+    return [...this.selected.keys()];
+  }
+
+  storePaths(): string[] {
+    return [...this.selected.values()].filter((stored): stored is string => stored != null);
+  }
+
+  storeName(path: string): string | null {
+    return this.selected.get(path) ?? null;
+  }
+
+  contains(path: string): boolean {
+    return this.selected.has(path);
+  }
+}
+
+/** What a resolver gets besides the keys: the client that runs the operation, and what is selected under the field. */
+export class GLDbContext {
+  constructor(readonly client: GraphLinkDataClient, readonly selection: GLSelection) {}
+}
+
+/** A resolver returned nothing for a field that cannot be null. */
+export class GLResolveException extends Error {}
+
+/** Keys are compared by value, so a key object the resolver builds again still matches. */
+function keyOf(key: unknown): string {
+  return JSON.stringify(key);
+}
+
+/** Fills a resolved field on stored documents, asking for each key once. */
+export const GLResolving = {
+  copies(documents: Doc[]): Doc[] {
+    return documents.map((document) => ({ ...document }));
+  },
+
+  async resolve<K, V>(
+    documents: Doc[],
+    field: string,
+    key: (document: Doc) => K | null,
+    resolver: (keys: K[]) => Promise<Map<K, V | null>>,
+    missing: (key: K | null) => V,
+  ): Promise<void> {
+    const keys = documents.map(key);
+    const distinct = new Map<string, K>();
+    for (const value of keys) {
+      if (value != null) distinct.set(keyOf(value), value);
+    }
+    const found = new Map<string, V | null>();
+    if (distinct.size > 0) {
+      for (const [value, resolved] of await resolver([...distinct.values()])) found.set(keyOf(value), resolved);
+    }
+    documents.forEach((document, i) => {
+      const value = keys[i];
+      const resolved = value == null ? null : found.get(keyOf(value)) ?? null;
+      document[field] = resolved ?? missing(value);
+    });
+  },
+
+  /** One call per key. */
+  async each<K, V>(keys: K[], resolver: (key: K) => Promise<V>): Promise<Map<K, V>> {
+    const found = new Map<K, V>();
+    for (const key of keys) found.set(key, await resolver(key));
+    return found;
+  },
+
+  required<K, V>(field: string): (key: K | null) => V {
+    return (key) => {
+      throw new GLResolveException(field + (key == null ? ' has a null key' : ` has no value for ${keyOf(key)}`));
+    };
+  },
+};
+''';
+
+/// `adapters/gl-mongo-adapter.ts`: the adapter on the official `mongodb` driver.
+const typeScriptMongoAdapter = r'''
+import { Decimal128, ObjectId, type Collection, type Db, type Document } from 'mongodb';
+import type { GLDbAdapter } from '../client/graph-link-data.js';
+
+type Doc = Record<string, unknown>;
+
+/** Runs the commands with the official driver. */
+export class GLMongoAdapter implements GLDbAdapter {
+  constructor(private readonly database: Db) {}
+
+  async execute(command: Doc): Promise<Doc> {
+    if ('native' in command) return this.nativeCommand(command['native'] as Doc);
+    if ('find' in command) {
+      const found = this.collection(command, 'find').find(filter(command), {
+        sort: sort(command), projection: projection(command), limit: number(command['limit']), skip: number(command['skip']),
+      });
+      return { documents: rows(await found.toArray()) };
+    }
+    if ('count' in command) return { n: await this.collection(command, 'count').countDocuments(filter(command)) };
+    if ('insertOne' in command) {
+      const document = toBson(command['document']) as Document;
+      await this.collection(command, 'insertOne').insertOne(document);
+      return { insertedId: fromBson(document['_id']) };
+    }
+    if ('insertMany' in command) {
+      const documents = (command['documents'] as unknown[]).map((document) => toBson(document) as Document);
+      await this.collection(command, 'insertMany').insertMany(documents);
+      return { insertedIds: documents.map((document) => fromBson(document['_id'])) };
+    }
+    if ('updateMany' in command) {
+      const updated = await this.collection(command, 'updateMany')
+        .updateMany(filter(command), update(command), { upsert: command['upsert'] === true });
+      const result: Doc = { matched: updated.matchedCount, modified: updated.modifiedCount };
+      if (updated.upsertedId != null) result['upsertedId'] = fromBson(updated.upsertedId);
+      return result;
+    }
+    if ('deleteMany' in command) {
+      return { deleted: (await this.collection(command, 'deleteMany').deleteMany(filter(command))).deletedCount };
+    }
+    if ('findOneAndUpdate' in command) {
+      const found = await this.collection(command, 'findOneAndUpdate').findOneAndUpdate(filter(command), update(command), {
+        returnDocument: 'after', sort: sort(command), projection: projection(command), includeResultMetadata: false,
+      });
+      return { document: found == null ? null : row(found) };
+    }
+    if ('findOneAndDelete' in command) {
+      const found = await this.collection(command, 'findOneAndDelete').findOneAndDelete(filter(command), {
+        sort: sort(command), projection: projection(command), includeResultMetadata: false,
+      });
+      return { document: found == null ? null : row(found) };
+    }
+    throw new Error(`Unknown command: ${Object.keys(command)}`);
+  }
+
+  private async nativeCommand(command: Doc): Promise<Doc> {
+    if ('find' in command) {
+      const found = this.collection(command, 'find').find(filter(command), {
+        sort: command['sort'] == null ? undefined : toBson(command['sort']) as Document,
+        projection: projection(command), limit: number(command['limit']), skip: number(command['skip']),
+      });
+      return { documents: rows(await found.toArray()) };
+    }
+    if ('aggregate' in command) {
+      const pipeline = (command['pipeline'] as unknown[]).map((stage) => toBson(stage) as Document);
+      const aggregated = this.collection(command, 'aggregate')
+        .aggregate(pipeline, { allowDiskUse: command['allowDiskUse'] === true ? true : undefined });
+      return { documents: rows(await aggregated.toArray()) };
+    }
+    if ('distinct' in command) {
+      const values = await this.collection(command, 'distinct').distinct(command['key'] as string, query(command));
+      return { values: values.map(fromBson) };
+    }
+    if ('count' in command) {
+      const n = await this.collection(command, 'count')
+        .countDocuments(query(command), { limit: number(command['limit']), skip: number(command['skip']) });
+      return { n };
+    }
+    throw new Error(`Unknown native command: ${Object.keys(command)}`);
+  }
+
+  private collection(command: Doc, name: string): Collection<Document> {
+    return this.database.collection(command[name] as string);
+  }
+}
+
+function number(value: unknown): number | undefined {
+  return value == null ? undefined : Number(value);
+}
+
+function filter(command: Doc): Document {
+  return command['filter'] == null ? {} : toBson(command['filter']) as Document;
+}
+
+function query(command: Doc): Document {
+  return command['query'] == null ? {} : toBson(command['query']) as Document;
+}
+
+function update(command: Doc): Document {
+  return toBson(command['update']) as Document;
+}
+
+function projection(command: Doc): Document | undefined {
+  return command['projection'] == null ? undefined : toBson(command['projection']) as Document;
+}
+
+function sort(command: Doc): Document | undefined {
+  const pairs = command['sort'] as [string, number][] | null | undefined;
+  if (pairs == null) return undefined;
+  const ordered: Document = {};
+  for (const [key, direction] of pairs) ordered[key] = direction;
+  return ordered;
+}
+
+function toBson(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(toBson);
+  if (value === null || typeof value !== 'object') return value;
+  const entries = Object.entries(value as Doc);
+  if (entries.length === 1) {
+    const [tag, content] = entries[0];
+    if (tag === '$oid') return new ObjectId(content as string);
+    if (tag === '$date') return new Date(content as string);
+    if (tag === '$numberDecimal') return Decimal128.fromString(content as string);
+  }
+  return Object.fromEntries(entries.map(([key, inner]) => [key, toBson(inner)]));
+}
+
+function fromBson(value: unknown): unknown {
+  if (value instanceof ObjectId) return { $oid: value.toHexString() };
+  if (value instanceof Date) return { $date: value.toISOString().replace('.000Z', 'Z') };
+  if (value instanceof Decimal128) return { $numberDecimal: value.toString() };
+  if (Array.isArray(value)) return value.map(fromBson);
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value as Doc).map(([key, inner]) => [key, fromBson(inner)]));
+  }
+  return value;
+}
+
+function row(document: Document): Doc {
+  return fromBson(document) as Doc;
+}
+
+function rows(documents: Document[]): Doc[] {
+  return documents.map(row);
+}
+''';

@@ -35,16 +35,18 @@ import 'package:graphlink/src/serializers/java/java_data_serializer.dart';
 import 'package:graphlink/src/serializers/kotlin/kotlin_data_resolver_serializer.dart';
 import 'package:graphlink/src/serializers/kotlin/kotlin_data_runtime_constants.dart';
 import 'package:graphlink/src/serializers/kotlin/kotlin_data_serializer.dart';
+import 'package:graphlink/src/serializers/typescript/typescript_data_runtime_constants.dart';
+import 'package:graphlink/src/serializers/typescript/typescript_data_serializer.dart';
 import 'package:graphlink/src/utils.dart';
 
 /// Writes the database classes of a `mongodbConfig`: the entities, their embedded types and enums, with `toStore` /
 /// `fromStore`, and the runtime those need.
 Future<Set<String>> generateDatabaseClasses(GLParser parser, GeneratorConfig config, DateTime started) async {
   final language = config.mongodbConfig!.language;
-  if (parser.resolvers.isNotEmpty && language is! JavaClientConfig && language is! KotlinClientConfig) {
+  if (parser.resolvers.isNotEmpty && language is! JavaClientConfig && language is! KotlinClientConfig && language is! TypeScriptClientConfig) {
     final field = parser.resolvers.values.first;
     throw ParseException(
-        '${field.entity.token}.${field.field.name.token}: $glResolved fields are only generated for Java and Kotlin so far',
+        '${field.entity.token}.${field.field.name.token}: $glResolved fields are only generated for Java, Kotlin and TypeScript so far',
         info: field.field.name);
   }
   final output = _DatabaseOutput(config.outputDir, hashComments: language is PythonClientConfig);
@@ -93,7 +95,7 @@ class _DatabaseOutput {
     for (final def in parser.storeEnums) {
       add(enums, serializer.getFileNameFor(def), serializer.serializeEnumDefinition(def), packageName: packageName);
     }
-    final models = [...parser.storeTypes, if (serializer is JavaSerializer || serializer is KotlinSerializer) ...parser.projectedStoreTypes];
+    final models = [...parser.storeTypes, if (serializer is JavaSerializer || serializer is KotlinSerializer || serializer is TypeScriptSerializer) ...parser.projectedStoreTypes];
     for (final def in models) {
       add(types, serializer.getFileNameFor(def), serializer.serializeTypeDefinition(def), packageName: packageName);
     }
@@ -278,6 +280,51 @@ void _typeScript(GLParser parser, GeneratorConfig config, _DatabaseOutput output
   output.addModels(parser, serializer, enums: 'enums', types: 'types', interfaces: 'interfaces');
   output.add('client', 'graph-link-json${client.fileExtension}', serializer.serializeGlClass(client.runtime.generateJsonChecksFile()));
   output.add('client', 'graph-link-store.ts', typeScriptStoreRuntime);
+  _typeScriptClient(parser, serializer, output, adapters: config.mongodbConfig!.generateAdapters);
+}
+
+void _typeScriptClient(GLParser parser, TypeScriptSerializer serializer, _DatabaseOutput output, {required bool adapters}) {
+  _warnSkipped(parser);
+  if (parser.generatedDataOperations.isEmpty) return;
+  final data = TypeScriptDataSerializer(serializer);
+  void add(String subdir, String name, String content) => output.add(subdir, TypeScriptDataSerializer.fileName(name), content);
+
+  for (final input in [...parser.filterInputs, ...parser.generatedComparisonTypes]) {
+    add('inputs', input.codeName, data.serializeFilter(input));
+  }
+  for (final input in [...parser.patchInputs, ...parser.generatedUpdateTypes.keys]) {
+    add('inputs', input.codeName, data.serializePatch(input));
+  }
+  for (final input in parser.documentShapes.keys) {
+    output.add('inputs', serializer.getFileNameFor(input), serializer.serializeInputDefinition(input));
+  }
+  for (final definition in parser.generatedStoreOnlyEnums) {
+    add('enums', definition.codeName, data.serializeStoreEnum(definition));
+  }
+  for (final options in parser.optionsTypes.values) {
+    add('inputs', options.name, data.serializeOptions(options));
+  }
+  for (final type in [...parser.writeResultTypes, ...parser.resolvedOnlyTypes]) {
+    output.add('types', serializer.getFileNameFor(type), serializer.serializeTypeDefinition(type));
+  }
+  for (final definition in parser.resolvedOnlyEnums) {
+    output.add('enums', serializer.getFileNameFor(definition), serializer.serializeEnumDefinition(definition));
+  }
+  final interfaces = parser.resolverInterfaces;
+  for (final entry in interfaces.entries) {
+    add('resolvers', parser.resolverInterfaceName(entry.key), data.serializeResolverInterface(entry.key, entry.value));
+    for (final call in entry.value) {
+      if (call.resolver.keyClassName != null) add('resolvers', call.resolver.keyClassName!, data.serializeKeyClass(call.resolver));
+    }
+  }
+  if (interfaces.isNotEmpty) output.add('client', 'graph-link-resolving.ts', typeScriptResolverRuntime);
+  final classes = _dataRoots(parser);
+  for (final root in classes.values) {
+    add('client', root.key, data.serializeOperations(root.key, root.value));
+  }
+  add('client', 'GraphLinkDataClient', data.serializeClient(classes));
+  output.add('client', 'graph-link-data.ts', typeScriptDataRuntime);
+  if (adapters) output.add('adapters', 'gl-mongo-adapter.ts', typeScriptMongoAdapter);
 }
 
 void _python(GLParser parser, GeneratorConfig config, _DatabaseOutput output) {
