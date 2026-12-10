@@ -2,7 +2,6 @@ import 'package:graphlink/src/config.dart';
 import 'package:graphlink/src/exceptions/parse_exception.dart';
 import 'package:graphlink/src/grammar_factory.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
-import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_sort_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
 import 'package:test/test.dart';
@@ -47,20 +46,20 @@ void main() {
   late GLParser parser;
   setUpAll(() => parser = parse(model));
 
-  GLFieldOf(String type, String field) => parser.types[type]!.getFieldByName(field)!;
+  glFieldOf(String type, String field) => parser.types[type]!.getFieldByName(field)!;
 
   group('the layout of a field', () {
     test('is a sub-document unless declared', () {
-      expect(parser.storageOf(GLFieldOf('Booking', 'plain')), GLStorage.document);
-      expect(parser.columnsPrefixOf(GLFieldOf('Booking', 'plain')), isNull);
+      expect(parser.storageOf(glFieldOf('Booking', 'plain')), GLStorage.document);
+      expect(parser.columnsPrefixOf(glFieldOf('Booking', 'plain')), isNull);
     });
 
     test('has the stored name and an underscore as its prefix', () {
-      expect(parser.columnsPrefixOf(GLFieldOf('Booking', 'ward')), 'ward_');
-      expect(parser.columnsPrefixOf(GLFieldOf('Ward', 'bed')), 'bed_');
+      expect(parser.columnsPrefixOf(glFieldOf('Booking', 'ward')), 'ward_');
+      expect(parser.columnsPrefixOf(glFieldOf('Ward', 'bed')), 'bed_');
     });
 
-    test('has the declared prefix', () => expect(parser.columnsPrefixOf(GLFieldOf('Booking', 'nurse')), 'rn_'));
+    test('has the declared prefix', () => expect(parser.columnsPrefixOf(glFieldOf('Booking', 'nurse')), 'rn_'));
 
     test('follows the stored name of the field', () {
       final p = parse('type A @glEntity { id: ID! @glId o: B @glField(name: "x", storage: COLUMNS) } '
@@ -76,8 +75,8 @@ void main() {
   });
 
   test('toStore writes a column field under a marker key', () {
-    expect(parser.storedKeyOf(GLFieldOf('Booking', 'ward')), '.columns.ward_');
-    expect(parser.storedKeyOf(GLFieldOf('Booking', 'plain')), 'plain');
+    expect(parser.storedKeyOf(glFieldOf('Booking', 'ward')), '.columns.ward_');
+    expect(parser.storedKeyOf(glFieldOf('Booking', 'plain')), 'plain');
   });
 
   test('a type knows whether it has columns', () {
@@ -87,8 +86,8 @@ void main() {
 
   group('commands', () {
     test('nested filters and patches prefix the columns without a dot', () {
-      expect(parser.nestedStoredPrefixOf(GLFieldOf('Booking', 'ward')), 'ward_');
-      expect(parser.nestedStoredPrefixOf(GLFieldOf('Booking', 'plain')), 'plain.');
+      expect(parser.nestedStoredPrefixOf(glFieldOf('Booking', 'ward')), 'ward_');
+      expect(parser.nestedStoredPrefixOf(glFieldOf('Booking', 'plain')), 'plain.');
     });
 
     test('sort values are the column names', () {
