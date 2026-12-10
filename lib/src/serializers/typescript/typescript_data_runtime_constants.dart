@@ -208,8 +208,6 @@ export class GLUpdate {
 
 /// `client/graph-link-resolving.ts`: written only when the client calls resolvers.
 const typeScriptResolverRuntime = r'''
-import type { GraphLinkDataClient } from './graph-link-data-client.js';
-
 type Doc = Record<string, unknown>;
 
 /** The selected paths, each with its stored path: null for what is not stored with the target. */
@@ -237,12 +235,7 @@ export class GLSelection {
   }
 }
 
-/** What a resolver gets besides the keys: the client that runs the operation, and what is selected under the field. */
-export class GLDbContext {
-  constructor(readonly client: GraphLinkDataClient, readonly selection: GLSelection) {}
-}
-
-/** A resolver returned nothing for a field that cannot be null. */
+/** A resolved field could not be filled. */
 export class GLResolveException extends Error {}
 
 /** Keys are compared by value, so a key object the resolver builds again still matches. */
@@ -250,33 +243,112 @@ function keyOf(key: unknown): string {
   return JSON.stringify(key);
 }
 
-/** Fills a resolved field on stored documents, asking for each key once. */
+function shown(key: unknown): string {
+  return typeof key === 'string' ? key : keyOf(key);
+}
+
+/** The resolved fields being filled above a read, with their keys. */
+export class GLResolutionPath {
+  static readonly NONE = new GLResolutionPath([]);
+
+  private constructor(private readonly steps: ReadonlyArray<readonly [string, Map<string, unknown>]>) {}
+
+  with(field: string, keys: unknown[]): GLResolutionPath {
+    return new GLResolutionPath([...this.steps, [field, new Map(keys.map((key) => [keyOf(key), key]))]]);
+  }
+
+  /** Fails when one of [keys] is already being resolved above: a resolver read it through the client. */
+  check(field: string, keys: unknown[]): void {
+    for (const [resolving, held] of this.steps) {
+      if (resolving !== field) continue;
+      for (const key of keys) {
+        if (held.has(keyOf(key))) {
+          throw new GLResolveException(
+            `${field} resolves back into itself for key ${shown(key)}: ${this.describe(key)}. Read with context.rows.`,
+          );
+        }
+      }
+    }
+  }
+
+  private describe(key: unknown): string {
+    return this.steps
+      .map(([field, held]) => `${field}[${shown(held.has(keyOf(key)) || held.size === 0 ? key : held.values().next().value)}]`)
+      .join(' → ');
+  }
+}
+
+/** Fills resolved fields into stored documents: one call per field and level, with every distinct key. */
 export const GLResolving = {
   copies(documents: Doc[]): Doc[] {
     return documents.map((document) => ({ ...document }));
   },
 
-  async resolve<K, V>(
+  /** Returns the resolution path below the field. */
+  async resolve<K>(
     documents: Doc[],
     field: string,
+    name: string,
+    inherited: GLResolutionPath,
+    above: GLResolutionPath,
     key: (document: Doc) => K | null,
-    resolver: (keys: K[]) => Promise<Map<K, V | null>>,
-    missing: (key: K | null) => V,
-  ): Promise<void> {
+    resolver: (keys: K[], below: GLResolutionPath) => Promise<Map<K | null, unknown>>,
+    missing: (key: K | null) => unknown,
+  ): Promise<GLResolutionPath> {
     const keys = documents.map(key);
     const distinct = new Map<string, K>();
     for (const value of keys) {
       if (value != null) distinct.set(keyOf(value), value);
     }
-    const found = new Map<string, V | null>();
-    if (distinct.size > 0) {
-      for (const [value, resolved] of await resolver([...distinct.values()])) found.set(keyOf(value), resolved);
+    const asked = [...distinct.values()];
+    inherited.check(name, asked);
+    const below = above.with(name, asked);
+    const found = new Map<string, unknown>();
+    if (asked.length > 0) {
+      for (const [value, resolved] of await resolver(asked, below)) found.set(keyOf(value), resolved);
     }
     documents.forEach((document, i) => {
       const value = keys[i];
       const resolved = value == null ? null : found.get(keyOf(value)) ?? null;
       document[field] = resolved ?? missing(value);
     });
+    return below;
+  },
+
+  /** The documents a resolved field holds, in whatever lists. */
+  documents(parents: Doc[], field: string): Doc[] {
+    const found: Doc[] = [];
+    const add = (value: unknown): void => {
+      if (Array.isArray(value)) value.forEach(add);
+      else if (value != null && typeof value === 'object') found.push(value as Doc);
+    };
+    for (const parent of parents) add(parent[field]);
+    return found;
+  },
+
+  stored<K, V>(found: Map<K, V | null>, store: (value: V) => unknown): Map<K, unknown> {
+    return new Map([...found].map(([key, value]) => [key, value == null ? null : store(value)]));
+  },
+
+  groupMany<K>(rows: Doc[], key: (row: Doc) => K): Map<K, unknown> {
+    const groups = new Map<string, [K, Doc[]]>();
+    for (const row of rows) {
+      const value = key(row);
+      const group = groups.get(keyOf(value));
+      if (group) group[1].push(row);
+      else groups.set(keyOf(value), [value, [row]]);
+    }
+    return new Map<K, unknown>(groups.values());
+  },
+
+  groupOne<K>(rows: Doc[], field: string, key: (row: Doc) => K): Map<K, unknown> {
+    const found = new Map<string, [K, Doc]>();
+    for (const row of rows) {
+      const value = key(row);
+      if (found.has(keyOf(value))) throw new GLResolveException(`${field} has more than one value for ${shown(value)}`);
+      found.set(keyOf(value), [value, row]);
+    }
+    return new Map<K, unknown>(found.values());
   },
 
   /** One call per key. */
@@ -286,12 +358,30 @@ export const GLResolving = {
     return found;
   },
 
-  required<K, V>(field: string): (key: K | null) => V {
+  required<K>(field: string): (key: K | null) => never {
     return (key) => {
-      throw new GLResolveException(field + (key == null ? ' has a null key' : ` has no value for ${keyOf(key)}`));
+      throw new GLResolveException(field + (key == null ? ' has a null key' : ` has no value for ${shown(key)}`));
     };
   },
 };
+''';
+
+/// Appended to the resolving module when there are hand-written resolvers.
+const typeScriptResolverContext = r'''
+import type { GraphLinkDataClient } from './graph-link-data-client.js';
+import type { GraphLinkDataRows } from './graph-link-data-rows.js';
+
+/**
+ * What a resolver gets besides the keys. Read with `rows`, which resolves nothing. `client` is for a value computed from
+ * resolved fields. `selection` says what the operation selects under the field.
+ */
+export class GLDbContext {
+  constructor(
+    readonly client: GraphLinkDataClient,
+    readonly rows: GraphLinkDataRows,
+    readonly selection: GLSelection,
+  ) {}
+}
 ''';
 
 /// `adapters/gl-mongo-adapter.ts`: the adapter on the official `mongodb` driver.

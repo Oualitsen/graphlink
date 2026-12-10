@@ -3,9 +3,10 @@ USERS_OUTPUT = src/main/java/dev/graphlink/data/users
 COMPLEX_OUTPUT = src/main/java/dev/graphlink/data/complex
 RESOLVED_OUTPUT = src/main/java/dev/graphlink/data/resolved
 NATIVE_OUTPUT = src/main/java/dev/graphlink/data/nativeq
+ENGINE_OUTPUT = src/main/java/dev/graphlink/data/engine
 include ../store.mk
 
-generate: generate-users generate-complex generate-resolved generate-native
+generate: generate-users generate-complex generate-resolved generate-native generate-engine
 
 .PHONY: generate-users generate-complex generate-resolved generate-native
 
@@ -29,3 +30,9 @@ generate-resolved:
 generate-native:
 	rm -rf $(NATIVE_OUTPUT)
 	cd $(CURDIR) && $(DART) run $(ROOT)/../lib/src/main.dart -c native_config.json
+
+.PHONY: generate-engine
+
+generate-engine:
+	rm -rf $(ENGINE_OUTPUT)
+	cd $(CURDIR) && $(DART) run $(ROOT)/../lib/src/main.dart -c engine_config.json

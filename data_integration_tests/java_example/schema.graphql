@@ -1,0 +1,41 @@
+scalar DateTime
+scalar Long
+enum OrderStatus { NEW PAID CANCELLED }
+
+type User @glEntity(name: "users") {
+  id: ID! @glId
+  name: String!
+  email: String!
+  orders: [Order!] @glResolved(infer: false)
+}
+
+type Order @glEntity(name: "orders") {
+  id: ID! @glId
+  userId: ID!
+  total: Float!
+  status: OrderStatus!
+  createdAt: DateTime!
+  user: User @glResolved(by: ["userId"], infer: false)
+}
+
+input UserFilter @glFilter(entity: "User") { id: ID name: String email: String }
+input OrderFilter @glFilter(entity: "Order") { userId: ID status: OrderStatus total: Float }
+
+input UserInput { name: String! email: String! }
+input OrderInput { userId: ID! total: Float! status: OrderStatus! createdAt: DateTime! }
+
+input OrderPatch @glPatch(entity: "Order") { status: OrderStatus total: Float }
+
+extend type Query {
+  findUsers(filter: UserFilter): [User!]! @glData(entity: "User")
+  findUser(filter: UserFilter!): User @glData(entity: "User")
+  findOrders(filter: OrderFilter): [Order!]! @glData(entity: "Order")
+  countOrders(filter: OrderFilter): Long! @glData(entity: "Order")
+}
+
+extend type Mutation {
+  createUser(user: UserInput!): ID! @glData(entity: "User")
+  createOrder(order: OrderInput!): ID! @glData(entity: "Order")
+  updateOrders(filter: OrderFilter!, patch: OrderPatch!): GLUpdateResult! @glData(entity: "Order")
+  deleteOrders(filter: OrderFilter!): GLDeleteResult! @glData(entity: "Order")
+}

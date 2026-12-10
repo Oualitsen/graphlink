@@ -336,23 +336,28 @@ class GoDataSerializer {
 
   // ── Operations ──────────────────────────────────────────────────────────────
 
-  List<GLTypeDefinition> resolvedEntitiesOf(List<GLDataProjection> operations) => {
-        for (final operation in operations)
-          for (final call in grammar.resolvedCallsOf(operation)) call.resolver.entity
-      }.toList();
+  List<GLTypeDefinition> resolvedEntitiesOf(List<GLDataProjection> operations) =>
+      grammar.handWrittenEntitiesOf(operations);
+
+  bool _resolves(List<GLDataProjection> operations) =>
+      operations.any((operation) => grammar.resolvedCallsOf(operation).isNotEmpty);
 
   String _resolverVariable(GLTypeDefinition entity) => grammar.resolverInterfaceName(entity).firstLow;
 
   String serializeOperations(String className, List<GLDataProjection> operations) {
+    final resolves = _resolves(operations);
     final entities = resolvedEntitiesOf(operations);
     return _file([
       for (final operation in operations) 'var ${_constantName(operation)} = ${_goLiteral(grammar.commandOf(operation))}',
       for (final operation in operations)
-        for (final call in grammar.resolvedCallsOf(operation))
-          'var ${_selectionName(operation, call)} = NewGLSelection(${_selection(call.selection)})',
+        for (final step in grammar.resolutionStepsOf(operation))
+          if (step.call.query == null)
+            'var ${_stepConstant(operation, step)} = NewGLSelection(${_selection(step.call.selection)})'
+          else
+            'var ${_stepConstant(operation, step)} = ${_goLiteral(grammar.relationCommandOf(step.call.query!))}',
       _utils.structDecl(className, [
         'adapter GLDbAdapter',
-        if (entities.isNotEmpty) ...[
+        if (resolves) ...[
           'client *GraphLinkDataClient',
           for (final entity in entities) '${_resolverVariable(entity)} ${grammar.resolverInterfaceName(entity)}',
         ],
@@ -363,30 +368,59 @@ class GoDataSerializer {
 
   String serializeClient(Map<String, MapEntry<String, List<GLDataProjection>>> classes) {
     final entities = resolvedEntitiesOf([for (final operations in classes.values) ...operations.value]);
+    final rows = entities.isNotEmpty;
     String construct(MapEntry<String, List<GLDataProjection>> operations) {
       final used = resolvedEntitiesOf(operations.value);
       final fields = [
         'adapter: adapter',
-        if (used.isNotEmpty) ...['client: client', for (final entity in used) '${_resolverVariable(entity)}: ${_resolverVariable(entity)}'],
+        if (_resolves(operations.value)) ...[
+          'client: client',
+          for (final entity in used) '${_resolverVariable(entity)}: ${_resolverVariable(entity)}',
+        ],
       ];
       return '&${operations.key}{${fields.join(', ')}}';
     }
 
+    final parameters = [
+      'adapter GLDbAdapter',
+      for (final entity in entities) '${_resolverVariable(entity)} ${grammar.resolverInterfaceName(entity)}',
+    ];
+    final names = ['adapter', ...entities.map(_resolverVariable)];
+    final assignments = [
+      for (final entry in classes.entries) 'client.${entry.key.firstUp} = ${construct(entry.value)}',
+      'return client',
+    ];
     return _file([
-      _utils.structDecl('GraphLinkDataClient', [for (final entry in classes.entries) '${entry.key.firstUp} *${entry.value.key}']),
+      _utils.structDecl('GraphLinkDataClient', [
+        for (final entry in classes.entries) '${entry.key.firstUp} *${entry.value.key}',
+        if (rows) ...['// Rows reads stored fields only: what a resolver uses.', 'Rows *GraphLinkDataRows'],
+        if (grammar.resolvers.isNotEmpty) 'path GLResolutionPath',
+        if (rows) ...parameters,
+      ]),
       _utils.createMethod(
         methodName: 'NewGraphLinkDataClient',
-        arguments: [
-          'adapter GLDbAdapter',
-          for (final entity in entities) '${_resolverVariable(entity)} ${grammar.resolverInterfaceName(entity)}',
-        ],
+        arguments: parameters,
         returnType: '*GraphLinkDataClient',
-        statements: [
-          'client := &GraphLinkDataClient{}',
-          for (final entry in classes.entries) 'client.${entry.key.firstUp} = ${construct(entry.value)}',
-          'return client',
-        ],
+        statements: rows
+            ? ['return newGraphLinkDataClient(${[...names, 'GLResolutionPath{}'].join(', ')})']
+            : ['client := &GraphLinkDataClient{}', ...assignments],
       ),
+      if (rows) ...[
+        _utils.createMethod(
+          methodName: 'newGraphLinkDataClient',
+          arguments: [...parameters, 'path GLResolutionPath'],
+          returnType: '*GraphLinkDataClient',
+          statements: [
+            'client := &GraphLinkDataClient{${['path: path', for (final name in names) '$name: $name'].join(', ')}}',
+            'client.Rows = &GraphLinkDataRows{adapter: adapter}',
+            ...assignments,
+          ],
+        ),
+        '// within is the same client, for a resolver: reading through it cannot loop back into below.\n'
+            '${_method('c *GraphLinkDataClient', 'within', ['below GLResolutionPath'], '*GraphLinkDataClient', [
+              'return newGraphLinkDataClient(${[for (final name in names) 'c.$name', 'below'].join(', ')})',
+            ])}',
+      ],
     ]);
   }
 
@@ -405,7 +439,9 @@ class GoDataSerializer {
 
   String methodName(GLDataProjection projection) => projection.query.tokenInfo.token.firstUp;
 
-  String _constantName(GLDataProjection projection) => 'gl${methodName(projection)}';
+  // The rows twins share the method names of the queries, in the same package.
+  String _constantName(GLDataProjection projection) =>
+      projection.element == null ? 'glRows${methodName(projection)}' : 'gl${methodName(projection)}';
 
   String _slot(GLArgumentDefinition argument) => argument.token.replaceFirst(r'$', '');
 
@@ -648,7 +684,7 @@ class GoDataSerializer {
   String _keyType(GLResolver resolver) =>
       resolver.keyClassName ?? serializer.nonPointerType(_required(resolver.keyFields.single.type));
 
-  String _valueType(GLResolvedCall call) => serializer.serializeType(call.resultField.type);
+  String _valueType(GLResolvedCall call) => serializer.serializeType(grammar.resolverReturnType(call.resolver));
 
   String serializeResolverInterface(GLTypeDefinition entity, List<GLResolvedCall> calls) {
     final name = grammar.resolverInterfaceName(entity);
@@ -690,47 +726,101 @@ class GoDataSerializer {
     ], returns: '($name, bool, error)');
   }
 
-  String _selectionName(GLDataProjection projection, GLResolvedCall call) =>
-      'gl${methodName(projection)}${call.resultField.codeName.firstUp}';
+  String _stepConstant(GLDataProjection projection, GLResolutionStep step) => 'gl${methodName(projection)}_${step.name}';
+
+  String _readName(GLDataProjection projection, GLResolutionStep step) => 'read${methodName(projection)}_${step.name}';
 
   String resolveMethodName(GLDataProjection projection) => 'resolve${methodName(projection)}';
 
+  String _documentsOf(GLResolutionStep step) => step.parent == null ? 'resolved' : 'documents_${step.parent!.name}';
+
   List<String> _resolveMethods(String className, GLDataProjection projection) {
-    final calls = grammar.resolvedCallsOf(projection);
-    if (calls.isEmpty) return const [];
+    final steps = grammar.resolutionStepsOf(projection);
+    if (steps.isEmpty) return const [];
+    final statements = <String>['resolved := GLResolvingCopies(documents)'];
+    for (final step in steps) {
+      final resolve = _call(projection, step);
+      if (!step.hasChildren) {
+        statements.add(_utils.ifStatement(condition: '_, err := $resolve; err != nil', ifBlockStatements: ['return nil, err']));
+        continue;
+      }
+      statements.add('path_${step.name}, err := $resolve');
+      statements.add(_fail('nil'));
+      statements.add('documents_${step.name} := '
+          'GLResolvingDocuments(${_documentsOf(step)}, ${_literal(step.call.resolver.field.name.token)})');
+    }
+    statements.add('return resolved, nil');
     return [
-      _method('c *$className', resolveMethodName(projection), ['ctx context.Context', 'documents []$_doc'], '([]$_doc, error)', [
-        'resolved := GLResolvingCopies(documents)',
-        for (final call in calls)
-          _utils.ifStatement(condition: 'err := ${_call(projection, call)}; err != nil', ifBlockStatements: ['return nil, err']),
-        'return resolved, nil',
-      ]),
+      _method('c *$className', resolveMethodName(projection), ['ctx context.Context', 'documents []$_doc'], '([]$_doc, error)',
+          statements),
+      for (final step in steps)
+        if (step.call.query != null) _readMethod(className, projection, step),
     ];
   }
 
-  String _call(GLDataProjection projection, GLResolvedCall call) {
-    final resolver = call.resolver;
+  /// A generated resolver: one read for all the keys, grouped by the matched field.
+  String _readMethod(String className, GLDataProjection projection, GLResolutionStep step) {
+    final resolver = step.call.resolver;
+    final relation = resolver.relation!;
+    final matched = relation.matchedField;
     final key = _keyType(resolver);
-    final value = _valueType(call);
+    final decode = 'GLDbKey(${_literal(grammar.storedNameOf(matched))}, '
+        '${serializer.storeDecoder(_required(matched.type), field: matched)})';
+    final group = relation.many
+        ? 'GLResolveGroupMany(rows, $decode)'
+        : 'GLResolveGroupOne(rows, ${_literal('${resolver.entity.token}.${resolver.field.name.token}')}, $decode)';
+    return _method('c *$className', _readName(projection, step), ['ctx context.Context', 'keys []$key'],
+        '(map[$key]any, error)', [
+      'stored, err := glEncList(${_encoder(_required(matched.type), field: matched)})(keys)',
+      _fail('nil'),
+      'result, err := c.adapter.Execute(ctx, GLDbBind(${_stepConstant(projection, step)}, $_doc{"$glKeysSlot": stored}))',
+      _fail('nil'),
+      'rows := GLResolvingCopies(GLDbDocuments(result))',
+      'return $group',
+    ]);
+  }
+
+  String _call(GLDataProjection projection, GLResolutionStep step) {
+    final resolver = step.call.resolver;
+    final key = _keyType(resolver);
     final path = '${resolver.entity.token}.${resolver.field.name.token}';
-    final target = 'c.${_resolverVariable(resolver.entity)}.${call.method.firstUp}';
-    final context = 'GLDbContext{Client: c.client, Selection: ${_selectionName(projection, call)}}';
-    final invoke = resolver.batch
-        ? 'return $target(ctx, $context, keys)'
-        : 'return GLResolveEach(keys, func(key $key) ($value, bool, error) { return $target(ctx, $context, key) })';
     final String missing;
     switch (resolver.onMissing) {
       case GLMissingResult.nullValue:
         missing = 'GLResolveNull';
         break;
       case GLMissingResult.emptyList:
-        missing = 'GLResolveEmpty($value{})';
+        missing = 'GLResolveEmpty([]any{})';
         break;
       case GLMissingResult.error:
         missing = 'GLResolveRequired(${_literal(path)})';
         break;
     }
-    return 'GLResolve(resolved, ${_literal(resolver.field.name.token)}, ${_key(resolver)}, '
-        '${_utils.functionLiteral(['keys []$key'], [invoke], returns: '(map[$key]$value, error)')}, $missing)';
+    final above = step.parent == null ? 'c.client.path' : 'path_${step.parent!.name}';
+    final read = step.call.query != null
+        ? _utils.functionLiteral(['keys []$key', '_ GLResolutionPath'], ['return c.${_readName(projection, step)}(ctx, keys)'],
+            returns: '(map[$key]any, error)')
+        : _utils.functionLiteral(['keys []$key', 'below GLResolutionPath'], _invoke(projection, step),
+            returns: '(map[$key]any, error)');
+    return 'GLResolve(${_documentsOf(step)}, ${_literal(resolver.field.name.token)}, ${_literal(path)}, c.client.path, $above, '
+        '${_key(resolver)}, $read, $missing)';
+  }
+
+  /// The call of a hand-written resolver, its values converted to their stored form.
+  List<String> _invoke(GLDataProjection projection, GLResolutionStep step) {
+    final resolver = step.call.resolver;
+    final key = _keyType(resolver);
+    final value = _valueType(step.call);
+    final target = 'c.${_resolverVariable(resolver.entity)}.${step.call.method.firstUp}';
+    final context =
+        'GLDbContext{Client: c.client.within(below), Rows: c.client.Rows, Selection: ${_stepConstant(projection, step)}}';
+    final found = resolver.batch
+        ? '$target(ctx, $context, keys)'
+        : 'GLResolveEach(keys, ${_utils.functionLiteral(['key $key'], ['return $target(ctx, $context, key)'], returns: '($value, bool, error)')})';
+    return [
+      'found, err := $found',
+      _fail('nil'),
+      'return GLResolveStored(found, ${_encoder(grammar.resolverReturnType(resolver), field: resolver.field)})',
+    ];
   }
 }

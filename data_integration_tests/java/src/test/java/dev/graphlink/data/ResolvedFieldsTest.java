@@ -7,6 +7,7 @@ import dev.graphlink.data.resolved.adapters.GLMongoAdapter;
 import dev.graphlink.data.resolved.client.GLDbContext;
 import dev.graphlink.data.resolved.client.GLResolveException;
 import dev.graphlink.data.resolved.client.GraphLinkDataClient;
+import dev.graphlink.data.resolved.inputs.GlidFilter;
 import dev.graphlink.data.resolved.enums.Mood;
 import dev.graphlink.data.resolved.enums.Region;
 import dev.graphlink.data.resolved.inputs.OrderFilter;
@@ -16,15 +17,12 @@ import dev.graphlink.data.resolved.inputs.UserPatch;
 import dev.graphlink.data.resolved.resolvers.OrderResolvers;
 import dev.graphlink.data.resolved.resolvers.UserResolvers;
 import dev.graphlink.data.resolved.resolvers.UserStatsKey;
-import dev.graphlink.data.resolved.types.Order;
-import dev.graphlink.data.resolved.types.Order_CreatedAtTotalUserId;
-import dev.graphlink.data.resolved.types.Order_TotalUserUserId;
+import dev.graphlink.data.resolved.types.OrderRow;
 import dev.graphlink.data.resolved.types.Stats;
-import dev.graphlink.data.resolved.types.Stats_Visits;
+import dev.graphlink.data.resolved.types.UserRow;
 import dev.graphlink.data.resolved.types.User;
 import dev.graphlink.data.resolved.types.User_IdMoodNickname_16dx8th;
 import dev.graphlink.data.resolved.types.User_IdNameOrders;
-import dev.graphlink.data.resolved.types.User_Name;
 import org.bson.Document;
 import org.bson.types.ObjectId;
 import org.junit.jupiter.api.AfterAll;
@@ -39,6 +37,7 @@ import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -92,22 +91,16 @@ class ResolvedFieldsTest {
         boolean withoutStats;
 
         @Override
-        public Map<String, List<Order_TotalUserUserId>> orders_TotalUserUserId(GLDbContext context, List<String> keys) {
+        public Map<String, List<OrderRow>> orders(GLDbContext context, List<String> keys) {
             calls.add("orders " + keys.size() + " " + context.selection.storePaths());
-            Map<String, List<Order_TotalUserUserId>> found = new LinkedHashMap<>();
-            for (String key : keys) {
-                for (Order_CreatedAtTotalUserId order : context.client.queries.plainOrders(new OrderFilter().userId(key))) {
-                    found.computeIfAbsent(key, k -> new ArrayList<>())
-                            .add(new Order_TotalUserUserId(key, order.getTotal(), new User_Name("owner of " + order.getTotal())));
-                }
-            }
-            return found;
+            return context.rows.findOrders(new OrderFilter().userIdFilter(new GlidFilter().in(keys))).stream()
+                    .collect(Collectors.groupingBy(OrderRow::getUserId));
         }
 
         @Override
-        public Stats_Visits stats_Visits(GLDbContext context, UserStatsKey key) {
+        public Stats stats(GLDbContext context, UserStatsKey key) {
             calls.add("stats " + key.getRegion() + " " + context.selection.paths());
-            return withoutStats ? null : new Stats_Visits(key.getId().equals(ann) ? 3 : 0);
+            return withoutStats ? null : new Stats(key.getId().equals(ann) ? 3 : 0, null);
         }
 
         @Override
@@ -129,35 +122,24 @@ class ResolvedFieldsTest {
             keys.forEach(region -> ranks.put(region, region == Region.NORTH ? 1 : 2));
             return ranks;
         }
-
-        @Override
-        public Map<String, List<Order>> orders(GLDbContext context, List<String> keys) {
-            calls.add("all orders");
-            return Collections.emptyMap();
-        }
-
-        @Override
-        public Stats stats(GLDbContext context, UserStatsKey key) {
-            calls.add("all stats");
-            return new Stats(1, null);
-        }
     }
 
     private final class Orders implements OrderResolvers {
         @Override
-        public Map<String, User> user(GLDbContext context, List<String> keys) {
+        public Map<String, UserRow> user(GLDbContext context, List<String> keys) {
             calls.add("user " + keys.size());
-            return Collections.emptyMap();
+            return context.rows.findUsers(new UserFilter().idFilter(new GlidFilter().in(keys))).stream()
+                    .collect(Collectors.toMap(UserRow::getId, u -> u));
         }
     }
 
     @Test
     void resolvesOnlyWhatIsSelectedInOneCall() {
         List<User_IdNameOrders> found = client.queries.userOrders(null);
-        assertEquals(Collections.singletonList("orders 3 [userId, amount]"), calls);
+        assertEquals(Arrays.asList("orders 3 [userId, amount]", "user 2"), calls);
         User_IdNameOrders first = found.stream().filter(u -> u.getId().equals(ann)).findFirst().get();
         assertEquals(2, first.getOrders().size());
-        assertEquals("owner of 10", first.getOrders().get(0).getUser().getName());
+        assertEquals("ann", first.getOrders().get(0).getUser().getName());
         assertTrue(found.stream().filter(u -> u.getId().equals(bob)).findFirst().get().getOrders().isEmpty());
     }
 
@@ -202,7 +184,7 @@ class ResolvedFieldsTest {
     void resolvesAWholeEntityAndTheDocumentOfAWrite() {
         User user = client.queries.findUser(new UserFilter().name("ann"));
         assertEquals("secret", user.getPassword());
-        assertTrue(user.getOrders().isEmpty());
+        assertEquals(2, user.getOrders().size());
         calls.clear();
         assertEquals("anna", client.mutations.renameUser(new UserFilter().id(ann), new UserPatch().name("anna")).getName());
         assertFalse(calls.isEmpty());

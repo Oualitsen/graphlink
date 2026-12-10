@@ -1,6 +1,5 @@
 import 'package:graphlink/src/config.dart';
 import 'package:graphlink/src/exceptions/parse_exception.dart';
-import 'package:graphlink/src/generators/database_generator.dart';
 import 'package:graphlink/src/grammar_factory.dart';
 import 'package:graphlink/src/model/gl_store_dialect.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
@@ -36,6 +35,7 @@ type Employee @glEntity {
 type Stats { visits: Int }
 type Query { a: String }
 extend type Query @glData(entity: "User") { findUsers: [User!]! }
+extend type Query @glData(entity: "Order") { findOrders: [Order!]! }
 query deep { findUsers { orders { total history { total } user { region stats { visits } } } } }
 query twice { findUsers { orders { user { orders { total } } } } }
 ''';
@@ -124,30 +124,27 @@ void main() {
     });
 
     test('the matched field is exposed on the projected type', () {
-      final result = call(calls('deep'), 'orders').query!.resultType;
-      expect(result.fields.map((f) => f.name.token), contains('userId'));
-      final user = call(call(calls('deep'), 'orders').query!.calls, 'user').query!.resultType;
-      expect(user.fields.map((f) => f.name.token), contains('id'));
+      final orders = call(calls('deep'), 'orders');
+      expect(orders.selection.keys, contains('userId'));
+      expect(call(orders.children, 'user').selection.keys, contains('id'));
     });
 
     test('level by level, down to a hand-written one', () {
-      final orders = call(calls('deep'), 'orders').query!;
-      expect(orders.calls.map((c) => c.resolver.field.name.token), unorderedEquals(['history', 'user']));
-      expect(call(orders.calls, 'history').query, isNull);
-      expect(call(call(orders.calls, 'user').query!.calls, 'stats').query, isNull);
+      final orders = call(calls('deep'), 'orders');
+      expect(orders.children.map((c) => c.resolver.field.name.token), unorderedEquals(['history', 'user']));
+      expect(call(orders.children, 'history').query, isNull);
+      expect(call(call(orders.children, 'user').children, 'stats').query, isNull);
     });
 
     test('a selection goes as deep as written', () {
-      final user = call(call(calls('twice'), 'orders').query!.calls, 'user').query!;
-      expect(call(user.calls, 'orders').query!.calls, isEmpty);
+      final user = call(call(calls('twice'), 'orders').children, 'user');
+      expect(call(user.children, 'orders').children, isEmpty);
     });
 
-    test('a whole result stops when a relation comes back to the same type', () {
-      final orders = call(calls('findUsers'), 'orders').query!;
-      expect(orders.resultType.token, 'Order');
-      expect(orders.storedPaths, isNull);
-      final user = call(orders.calls, 'user').query!;
-      expect(user.calls.map((c) => c.resolver.field.name.token), isNot(contains('orders')));
+    test('the calls under a generated resolver go as deep as the fragment', () {
+      final fromUsers = call(calls('findUsers'), 'orders');
+      expect(fromUsers.query!.storedPaths, isNull);
+      expect(fromUsers.children.map((c) => c.resolver.field.name.token), isNot(contains('user')));
     });
 
     test('interfaces hold the hand-written methods of every level', () {
@@ -178,7 +175,7 @@ void main() {
     });
 
     test('the id is _id, and a whole target has no projection', () {
-      final user = call(call(calls('findUsers'), 'orders').query!.calls, 'user').query!;
+      final user = call(calls('findOrders'), 'user').query!;
       expect(parser.relationCommandOf(user), {
         'find': 'users',
         'filter': {
@@ -238,10 +235,5 @@ void main() {
     test('a list of lists', () {
       check('o: [[Order!]] @glResolved(by: ["userId"], byType: "Order")', 'User.o: a generated resolver fills one list');
     });
-  });
-
-  test('generation fails until a target generates the resolvers', () async {
-    await expectLater(generateDatabaseClasses(parser, config(), DateTime.now()),
-        rejects('User.orders: generated resolvers are not built yet: add infer: false'));
   });
 }

@@ -304,13 +304,18 @@ public final class GLUpdate {
 /// Written only when the client calls resolvers.
 const javaResolverRuntime = <String, String>{
   'GLDbContext': r'''
-/** What a resolver gets besides the keys: the client that runs the operation, and what is selected under the field. */
+/**
+ * What a resolver gets besides the keys. Read with `rows`, which resolves nothing. `client` is for a value computed from
+ * resolved fields. `selection` says what the operation selects under the field.
+ */
 public final class GLDbContext {
     public final GraphLinkDataClient client;
+    public final GraphLinkDataRows rows;
     public final GLSelection selection;
 
-    public GLDbContext(GraphLinkDataClient client, GLSelection selection) {
+    public GLDbContext(GraphLinkDataClient client, GraphLinkDataRows rows, GLSelection selection) {
         this.client = client;
+        this.rows = rows;
         this.selection = selection;
     }
 }
@@ -350,10 +355,64 @@ public final class GLSelection {
 }
 ''',
   'GLResolveException': r'''
-/** A resolver returned nothing for a field that cannot be null. */
+/** A resolved field could not be filled. */
 public class GLResolveException extends RuntimeException {
     public GLResolveException(String message) {
         super(message);
+    }
+}
+''',
+  'GLResolutionPath': r'''
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+/** The resolved fields being filled above a read, with their keys. */
+public final class GLResolutionPath {
+    public static final GLResolutionPath NONE =
+            new GLResolutionPath(Collections.<String>emptyList(), Collections.<Set<Object>>emptyList());
+
+    private final List<String> fields;
+    private final List<Set<Object>> keys;
+
+    private GLResolutionPath(List<String> fields, List<Set<Object>> keys) {
+        this.fields = fields;
+        this.keys = keys;
+    }
+
+    public GLResolutionPath with(String field, Collection<?> asked) {
+        List<String> nextFields = new ArrayList<>(fields);
+        List<Set<Object>> nextKeys = new ArrayList<>(keys);
+        nextFields.add(field);
+        nextKeys.add(new LinkedHashSet<Object>(asked));
+        return new GLResolutionPath(nextFields, nextKeys);
+    }
+
+    /** Fails when one of [asked] is already being resolved above: a resolver read it through the client. */
+    public void check(String field, Collection<?> asked) {
+        for (int i = 0; i < fields.size(); i++) {
+            if (!fields.get(i).equals(field)) {
+                continue;
+            }
+            for (Object key : asked) {
+                if (keys.get(i).contains(key)) {
+                    throw new GLResolveException(field + " resolves back into itself for key " + key + ": "
+                            + describe(key) + ". Read with context.rows.");
+                }
+            }
+        }
+    }
+
+    private String describe(Object key) {
+        StringBuilder path = new StringBuilder();
+        for (int i = 0; i < fields.size(); i++) {
+            Object shown = keys.get(i).contains(key) || keys.get(i).isEmpty() ? key : keys.get(i).iterator().next();
+            path.append(i == 0 ? "" : " → ").append(fields.get(i)).append('[').append(shown).append(']');
+        }
+        return path.toString();
     }
 }
 ''',
@@ -365,9 +424,10 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 
-/** Fills a resolved field on stored documents, asking for each key once. */
+/** Fills resolved fields into stored documents: one call per field and level, with every distinct key. */
 public final class GLResolving {
     private GLResolving() {
     }
@@ -380,8 +440,10 @@ public final class GLResolving {
         return copies;
     }
 
-    public static <K, V> void resolve(List<Map<String, Object>> documents, String field,
-            Function<Map<String, Object>, K> key, Function<List<K>, Map<K, V>> resolver, Function<K, V> missing) {
+    /** Returns the resolution path below the field. */
+    public static <K> GLResolutionPath resolve(List<Map<String, Object>> documents, String field, String name,
+            GLResolutionPath inherited, GLResolutionPath above, Function<Map<String, Object>, K> key,
+            BiFunction<List<K>, GLResolutionPath, Map<K, ?>> resolver, Function<K, Object> missing) {
         List<K> keys = new ArrayList<>(documents.size());
         Set<K> distinct = new LinkedHashSet<>();
         for (Map<String, Object> document : documents) {
@@ -391,12 +453,62 @@ public final class GLResolving {
                 distinct.add(value);
             }
         }
-        Map<K, V> found = distinct.isEmpty() ? Collections.<K, V>emptyMap() : resolver.apply(new ArrayList<>(distinct));
+        inherited.check(name, distinct);
+        GLResolutionPath below = above.with(name, distinct);
+        Map<K, ?> found = distinct.isEmpty() ? Collections.<K, Object>emptyMap() : resolver.apply(new ArrayList<>(distinct), below);
         for (int i = 0; i < documents.size(); i++) {
             K value = keys.get(i);
-            V resolved = value == null ? null : found.get(value);
+            Object resolved = value == null ? null : found.get(value);
             documents.get(i).put(field, resolved == null ? missing.apply(value) : resolved);
         }
+        return below;
+    }
+
+    /** The documents a resolved field holds, in whatever lists. */
+    public static List<Map<String, Object>> documents(List<Map<String, Object>> parents, String field) {
+        List<Map<String, Object>> found = new ArrayList<>();
+        for (Map<String, Object> parent : parents) {
+            addDocuments(parent.get(field), found);
+        }
+        return found;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void addDocuments(Object value, List<Map<String, Object>> found) {
+        if (value instanceof List) {
+            for (Object element : (List<?>) value) {
+                addDocuments(element, found);
+            }
+        } else if (value instanceof Map) {
+            found.add((Map<String, Object>) value);
+        }
+    }
+
+    public static <K, V> Map<K, Object> stored(Map<K, V> found, Function<V, Object> store) {
+        Map<K, Object> stored = new LinkedHashMap<>();
+        found.forEach((key, value) -> stored.put(key, value == null ? null : store.apply(value)));
+        return stored;
+    }
+
+    @SuppressWarnings("unchecked")
+    public static <K> Map<K, Object> groupMany(List<Map<String, Object>> rows, Function<Map<String, Object>, K> key) {
+        Map<K, Object> found = new LinkedHashMap<>();
+        for (Map<String, Object> row : rows) {
+            ((List<Object>) found.computeIfAbsent(key.apply(row), k -> new ArrayList<>())).add(row);
+        }
+        return found;
+    }
+
+    public static <K> Map<K, Object> groupOne(List<Map<String, Object>> rows, Function<Map<String, Object>, K> key,
+            String field) {
+        Map<K, Object> found = new LinkedHashMap<>();
+        for (Map<String, Object> row : rows) {
+            K value = key.apply(row);
+            if (found.put(value, row) != null) {
+                throw new GLResolveException(field + " has more than one value for " + value);
+            }
+        }
+        return found;
     }
 
     /** One call per key. */
@@ -408,7 +520,7 @@ public final class GLResolving {
         return found;
     }
 
-    public static <K, V> Function<K, V> required(String field) {
+    public static <K> Function<K, Object> required(String field) {
         return key -> {
             throw new GLResolveException(field + (key == null ? " has a null key" : " has no value for " + key));
         };

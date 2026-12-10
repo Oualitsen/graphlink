@@ -44,7 +44,7 @@ class PythonDataSerializer {
 
   /// The module of every name the client generates, for the imports of its files.
   late final Map<String, String> _modules = {
-    for (final type in [...grammar.storeTypes, ...grammar.projectedStoreTypes, ...grammar.writeResultTypes, ...grammar.resolvedOnlyTypes])
+    for (final type in [...grammar.storeTypes, ...grammar.projectedStoreTypes, ...grammar.writeResultTypes])
       type.codeName: '..types.${serializer.moduleNameFor(type)}',
     for (final definition in grammar.enums.values) definition.codeName: '..enums.${serializer.moduleNameFor(definition)}',
     for (final input in [
@@ -376,29 +376,33 @@ class PythonDataSerializer {
 
   // ── Operations ──────────────────────────────────────────────────────────────
 
-  /// The entities whose resolvers [operations] call.
-  List<GLTypeDefinition> resolvedEntitiesOf(List<GLDataProjection> operations) => {
-        for (final operation in operations)
-          for (final call in grammar.resolvedCallsOf(operation)) call.resolver.entity
-      }.toList();
+  List<GLTypeDefinition> resolvedEntitiesOf(List<GLDataProjection> operations) =>
+      grammar.handWrittenEntitiesOf(operations);
+
+  bool _resolves(List<GLDataProjection> operations) =>
+      operations.any((operation) => grammar.resolvedCallsOf(operation).isNotEmpty);
 
   String _resolverVariable(GLTypeDefinition entity) => moduleName(grammar.resolverInterfaceName(entity));
 
   List<String> _resolverParameters(List<GLTypeDefinition> entities) =>
       [for (final entity in entities) '${_resolverVariable(entity)}: ${grammar.resolverInterfaceName(entity)}'];
 
-  /// The class of the client methods for the operations of one root: queries or mutations.
+  /// The class of the client methods for the operations of one root: queries, mutations or rows.
   String serializeOperations(String className, List<GLDataProjection> operations) {
+    final resolves = _resolves(operations);
     final entities = resolvedEntitiesOf(operations);
     final fields = [
       'adapter: GLDbAdapter',
-      if (entities.isNotEmpty) ...['client: GraphLinkDataClient', ..._resolverParameters(entities)],
+      if (resolves) ...['client: GraphLinkDataClient', ..._resolverParameters(entities)],
     ];
     final body = [
       for (final operation in operations) '${_constantName(operation)}: $_doc = ${_pythonLiteral(grammar.commandOf(operation))}',
       for (final operation in operations)
-        for (final call in grammar.resolvedCallsOf(operation))
-          '${_selectionName(operation, call)} = GLSelection(${_pythonLiteral(call.selection)})',
+        for (final step in grammar.resolutionStepsOf(operation))
+          if (step.call.query == null)
+            '${_stepConstant(operation, step)} = GLSelection(${_pythonLiteral(step.call.selection)})'
+          else
+            '${_stepConstant(operation, step)}: $_doc = ${_pythonLiteral(grammar.relationCommandOf(step.call.query!))}',
       '',
       '',
       _utils.createClass(className: className, statements: [
@@ -406,11 +410,18 @@ class PythonDataSerializer {
         for (final operation in operations) ...['', _operation(operation), ..._resolveMethods(operation)],
       ]),
     ].join('\n');
+    final runtime = [
+      if (entities.isNotEmpty) 'GLDbContext',
+      if (resolves) 'GLResolving',
+      if (entities.isNotEmpty) 'GLSelection',
+    ];
     return _module(body,
         extra: [
-          if (entities.isNotEmpty) 'from .graph_link_resolving import GLDbContext, GLResolving, GLSelection',
-          if (entities.isNotEmpty) '',
-          if (entities.isNotEmpty) 'if TYPE_CHECKING:\n${'from .graph_link_data_client import GraphLinkDataClient'.identPy()}',
+          if (resolves) ...[
+            'from .graph_link_resolving import ${runtime.join(', ')}',
+            '',
+            'if TYPE_CHECKING:\n${'from .graph_link_data_client import GraphLinkDataClient'.identPy()}',
+          ],
         ],
         typeChecking: {for (final entity in entities) grammar.resolverInterfaceName(entity)});
   }
@@ -418,19 +429,47 @@ class PythonDataSerializer {
   /// [classes] maps each field of the client to the class of its operations and what they call.
   String serializeClient(Map<String, MapEntry<String, List<GLDataProjection>>> classes) {
     final entities = resolvedEntitiesOf([for (final operations in classes.values) ...operations.value]);
+    final rows = entities.isNotEmpty;
+    final resolves = grammar.resolvers.isNotEmpty;
     String construct(MapEntry<String, List<GLDataProjection>> operations) {
       final used = resolvedEntitiesOf(operations.value);
-      final arguments = ['adapter', if (used.isNotEmpty) ...['self', ...used.map(_resolverVariable)]];
+      final arguments = [
+        'adapter',
+        if (_resolves(operations.value)) ...['self', ...used.map(_resolverVariable)],
+      ];
       return '${operations.key}(${arguments.join(', ')})';
     }
 
+    final names = ['adapter', ...entities.map(_resolverVariable)];
     return _module(
         _utils.createClass(className: 'GraphLinkDataClient', statements: [
-          _method('__init__', ['adapter: GLDbAdapter', ..._resolverParameters(entities)], 'None', [
+          _method('__init__', [
+            'adapter: GLDbAdapter',
+            ..._resolverParameters(entities),
+            if (rows) 'path: GLResolutionPath = GLResolutionPath.NONE',
+          ], 'None', [
+            if (rows) ...[
+              for (final name in names) 'self._$name = $name',
+              'self.path = path',
+              '# Reads of stored fields only: what a resolver uses.',
+              'self.rows = GraphLinkDataRows(adapter)',
+            ] else if (resolves)
+              'self.path = GLResolutionPath.NONE',
             for (final entry in classes.entries) 'self.${entry.key} = ${construct(entry.value)}',
           ]),
+          if (rows) ...[
+            '',
+            _method('within', ['below: GLResolutionPath'], '"GraphLinkDataClient"', [
+              '# The same client, for a resolver: reading through it cannot loop back into below.',
+              'return GraphLinkDataClient(${[for (final name in names) 'self._$name', 'below'].join(', ')})',
+            ]),
+          ],
         ]),
-        extra: [for (final entry in classes.values) 'from .${moduleName(entry.key)} import ${entry.key}'],
+        extra: [
+          for (final entry in classes.values) 'from .${moduleName(entry.key)} import ${entry.key}',
+          if (rows) 'from .${moduleName('GraphLinkDataRows')} import GraphLinkDataRows',
+          if (resolves) 'from .graph_link_resolving import GLResolutionPath',
+        ],
         typeChecking: {for (final entity in entities) grammar.resolverInterfaceName(entity)});
   }
 
@@ -657,7 +696,7 @@ class PythonDataSerializer {
 
   String _keyType(GLResolver resolver) => resolver.keyClassName ?? _nonNull(serializer.serializeType(resolver.keyFields.single.type));
 
-  String _valueType(GLResolvedCall call) => serializer.serializeType(call.resultField.type);
+  String _valueType(GLResolvedCall call) => serializer.serializeType(grammar.resolverReturnType(call.resolver));
 
   String _nullable(String type) => type.startsWith('Optional[') ? type : 'Optional[$type]';
 
@@ -666,11 +705,10 @@ class PythonDataSerializer {
     String signature(GLResolvedCall call) {
       final key = _keyType(call.resolver);
       final batch = call.resolver.batch;
-      final value = _nullable(_valueType(call));
       return _utils.createMethod(
         methodName: call.method.toSnakeCase(),
         arguments: ['self', 'context: GLDbContext', batch ? 'keys: List[$key]' : 'key: $key'],
-        returnType: batch ? 'Dict[$key, $value]' : value,
+        returnType: batch ? 'Dict[$key, ${_valueType(call)}]' : _nullable(_valueType(call)),
       );
     }
 
@@ -705,44 +743,72 @@ class PythonDataSerializer {
         own: name);
   }
 
+  /// The value of [field] in the stored dict [map], decoded; None when it has none.
+  String _read(GLField field, String map) {
+    final value = '$map.get("${grammar.storedNameOf(field)}")';
+    return _utils.nullSafe(
+        value, serializer.inStoreForm(() => serializer.forField(field, () => serializer.fromJsonExpr(field.type, value))), true);
+  }
+
   String _key(GLResolver resolver) {
-    final parts = [
-      for (final field in resolver.keyFields)
-        _utils.nullSafe(
-            'document.get("${grammar.storedNameOf(field)}")',
-            serializer.inStoreForm(() =>
-                serializer.forField(field, () => serializer.fromJsonExpr(field.type, 'document.get("${grammar.storedNameOf(field)}")'))),
-            true),
-    ];
+    final parts = [for (final field in resolver.keyFields) _read(field, 'document')];
     return resolver.keyClassName == null ? parts.single : '${resolver.keyClassName}.of(${parts.join(', ')})';
   }
 
-  String _selectionName(GLDataProjection projection, GLResolvedCall call) =>
-      '_GL_${methodName(projection).toUpperCase()}_${call.resultField.codeName.toUpperCase()}';
+  String _stepConstant(GLDataProjection projection, GLResolutionStep step) =>
+      '_GL_${methodName(projection).toUpperCase()}_${step.name.toUpperCase()}';
+
+  String _readName(GLDataProjection projection, GLResolutionStep step) => '_read_${methodName(projection)}_${step.name}';
 
   String resolveMethodName(GLDataProjection projection) => '_resolve_${methodName(projection)}';
 
+  String _documentsOf(GLResolutionStep step) => step.parent == null ? 'resolved' : 'documents_${step.parent!.name}';
+
   List<String> _resolveMethods(GLDataProjection projection) {
-    final calls = grammar.resolvedCallsOf(projection);
-    if (calls.isEmpty) return const [];
+    final steps = grammar.resolutionStepsOf(projection);
+    if (steps.isEmpty) return const [];
+    final statements = <String>['resolved = GLResolving.copies(documents)'];
+    for (final step in steps) {
+      final resolve = _call(projection, step);
+      if (!step.hasChildren) {
+        statements.add(resolve);
+        continue;
+      }
+      statements.add('path_${step.name} = $resolve');
+      statements.add('documents_${step.name} = '
+          'GLResolving.documents(${_documentsOf(step)}, ${_literal(step.call.resolver.field.name.token)})');
+    }
+    statements.add('return resolved');
     return [
       '',
-      _method(resolveMethodName(projection), ['documents: List[$_doc]'], 'List[$_doc]', [
-        'resolved = GLResolving.copies(documents)',
-        for (final call in calls) _call(projection, call),
-        'return resolved',
-      ]),
+      _method(resolveMethodName(projection), ['documents: List[$_doc]'], 'List[$_doc]', statements),
+      for (final step in steps)
+        if (step.call.query != null) ...['', _readMethod(projection, step)],
     ];
   }
 
-  String _call(GLDataProjection projection, GLResolvedCall call) {
-    final resolver = call.resolver;
+  /// A generated resolver: one read for all the keys, grouped by the matched field.
+  String _readMethod(GLDataProjection projection, GLResolutionStep step) {
+    final resolver = step.call.resolver;
+    final relation = resolver.relation!;
+    final matched = relation.matchedField;
+    final encoded = serializer.inStoreForm(() => serializer.forField(
+        matched, () => serializer.toJsonExpr(GLType.makeNonNull(matched.type), 'key', context: null)));
+    final read = _utils.lambda(['row'], _read(matched, 'row'));
+    final group = relation.many
+        ? 'GLResolving.group_many(rows, $read)'
+        : 'GLResolving.group_one(rows, ${_literal('${resolver.entity.token}.${resolver.field.name.token}')}, $read)';
+    return _method(_readName(projection, step), ['keys: List[${_keyType(resolver)}]'], 'Dict[Any, Any]', [
+      'stored = ${_utils.listComprehension(expression: encoded, variable: 'key', iterable: 'keys')}',
+      'result = self._adapter.execute(GLDbBinder.bind(${_stepConstant(projection, step)}, {"$glKeysSlot": stored}))',
+      'rows = GLResolving.copies(GLDbBinder.documents(result))',
+      'return $group',
+    ]);
+  }
+
+  String _call(GLDataProjection projection, GLResolutionStep step) {
+    final resolver = step.call.resolver;
     final path = '${resolver.entity.token}.${resolver.field.name.token}';
-    final target = 'self._${_resolverVariable(resolver.entity)}.${call.method.toSnakeCase()}';
-    final context = 'GLDbContext(self._client, ${_selectionName(projection, call)})';
-    final invoke = resolver.batch
-        ? '$target($context, keys)'
-        : 'GLResolving.each(keys, ${_utils.lambda(['key'], '$target($context, key)')})';
     final String missing;
     switch (resolver.onMissing) {
       case GLMissingResult.nullValue:
@@ -756,11 +822,30 @@ class PythonDataSerializer {
         break;
     }
     return _utils.callExpression('GLResolving.resolve', [
-      'resolved',
+      _documentsOf(step),
       _literal(resolver.field.name.token),
+      _literal(path),
+      'self._client.path',
+      step.parent == null ? 'self._client.path' : 'path_${step.parent!.name}',
       _utils.lambda(['document'], _key(resolver)),
-      _utils.lambda(['keys'], invoke),
+      step.call.query != null
+          ? _utils.lambda(['keys', 'below'], 'self.${_readName(projection, step)}(keys)')
+          : _utils.lambda(['keys', 'below'], _invoke(projection, step)),
       missing,
     ]);
+  }
+
+  /// The call of a hand-written resolver, its values converted to their stored form.
+  String _invoke(GLDataProjection projection, GLResolutionStep step) {
+    final resolver = step.call.resolver;
+    final target = 'self._${_resolverVariable(resolver.entity)}.${step.call.method.toSnakeCase()}';
+    final context = 'GLDbContext(self._client.within(below), self._client.rows, ${_stepConstant(projection, step)})';
+    final found = resolver.batch
+        ? '$target($context, keys)'
+        : 'GLResolving.each(keys, ${_utils.lambda(['key'], '$target($context, key)')})';
+    final type = GLType.makeNonNull(grammar.resolverReturnType(resolver));
+    final stored = serializer.inStoreForm(
+        () => serializer.forField(resolver.field, () => serializer.toJsonExpr(type, 'value', context: null)));
+    return 'GLResolving.stored($found, ${_utils.lambda(['value'], stored)})';
   }
 }

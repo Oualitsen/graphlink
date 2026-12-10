@@ -44,7 +44,8 @@ extension GLGrammarEntityExtension on GLParser {
 
   void validateEntities() {
     final embedded = embeddedTypes;
-    if (storeSerialization) storeTypes = {...entityTypes, ...embedded};
+    final resolvedPlain = resolvedPlainTypes;
+    if (storeSerialization) storeTypes = {...entityTypes, ...embedded, ...resolvedPlain};
     // A generated resolver reads the id of its target, so every id is checked first.
     [...types.values, ...interfaces.values].where(isEntity).forEach(_validateId);
     for (final type in [...types.values, ...interfaces.values]) {
@@ -55,6 +56,9 @@ extension GLGrammarEntityExtension on GLParser {
         _rejectDirective(type, glResolved, 'fields of an $glEntity');
         if (embedded.contains(type)) {
           _validateStoredType(type, 'an embedded type');
+        } else if (resolvedPlain.contains(type)) {
+          _rejectDirective(type, glField, 'entity and embedded types');
+          _validateStoredType(type, 'a type a resolver returns');
         } else {
           _rejectDirective(type, glField, 'entity and embedded types');
         }

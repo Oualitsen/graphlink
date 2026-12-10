@@ -152,7 +152,7 @@ mutation rename($f: UserFilter!, $p: UserPatch!) { renameUser(filter: $f, patch:
     test('has one projection per root field, in order', () {
       final parser = parse(r'query dashboard($f: UserFilter) { findUsers(filter: $f) { name } countUsers(filter: $f) }');
       final batch = projections(parser, 'dashboard');
-      expect(batch.map((p) => p.element.token), ['findUsers', 'countUsers']);
+      expect(batch.map((p) => p.element!.token), ['findUsers', 'countUsers']);
       expect(batch.first.storedPaths, ['user_name']);
       expect(batch.last.resultType, isNull);
       expect(batch.map((p) => p.variables.values.single), [r'$f', r'$f']);
@@ -161,7 +161,7 @@ mutation rename($f: UserFilter!, $p: UserPatch!) { renameUser(filter: $f, patch:
     test('of mutations', () {
       final parser = parse(r'mutation both($f: UserFilter!, $p: UserPatch!) '
           r'{ renameUser(filter: $f, patch: $p) { id } banUsers(filter: $f, patch: $p) { matched modified } }');
-      expect(projections(parser, 'both').map((p) => p.element.token), ['renameUser', 'banUsers']);
+      expect(projections(parser, 'both').map((p) => p.element!.token), ['renameUser', 'banUsers']);
     });
 
     test('cannot alias a root field', () {

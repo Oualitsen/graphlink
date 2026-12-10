@@ -560,7 +560,7 @@ class GoSerializer extends GLSerializer {
     final statements = <String>[];
     for (final f in fields) {
       final key = stringLiteral(_wireKeyOf(f));
-      var decoder = _storing && grammar.isResolved(f) ? 'glDbResolved[${serializeType(f.type)}]' : _forField(f, () => _decoder(f.type));
+      var decoder = _forField(f, () => _decoder(f.type));
       if (f.initialValue != null && !f.type.nullable) decoder = 'glNilable($decoder)';
       final source = _storesColumns(f) ? 'GLStoreColumns${f.type.nullable ? 'OrNull' : ''}(m, $key)' : 'm[$key]';
       statements.add(codeGenUtils.ifStatement(

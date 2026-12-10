@@ -7,6 +7,7 @@ import dev.graphlink.data.resolved.client.GLResolveException
 import dev.graphlink.data.resolved.client.GraphLinkDataClient
 import dev.graphlink.data.resolved.enums.Mood
 import dev.graphlink.data.resolved.enums.Region
+import dev.graphlink.data.resolved.inputs.GlidFilter
 import dev.graphlink.data.resolved.inputs.OrderFilter
 import dev.graphlink.data.resolved.inputs.UserFilter
 import dev.graphlink.data.resolved.inputs.UserInput
@@ -14,12 +15,10 @@ import dev.graphlink.data.resolved.inputs.UserPatch
 import dev.graphlink.data.resolved.resolvers.OrderResolvers
 import dev.graphlink.data.resolved.resolvers.UserResolvers
 import dev.graphlink.data.resolved.resolvers.UserStatsKey
-import dev.graphlink.data.resolved.types.Order
-import dev.graphlink.data.resolved.types.Order_TotalUserUserId
+import dev.graphlink.data.resolved.types.OrderRow
 import dev.graphlink.data.resolved.types.Stats
-import dev.graphlink.data.resolved.types.Stats_Visits
 import dev.graphlink.data.resolved.types.User
-import dev.graphlink.data.resolved.types.User_Name
+import dev.graphlink.data.resolved.types.UserRow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.runBlocking
 import org.bson.Document
@@ -60,21 +59,17 @@ class ResolvedFieldsTest {
             .insertOne(Document("userId", user).append("amount", total).append("createdAt", Date()))
     }
 
-    /** Reads the orders through the client the context carries. */
     private inner class Users : UserResolvers {
         var withoutStats = false
 
-        override suspend fun orders_TotalUserUserId(context: GLDbContext, keys: List<String>): Map<String, List<Order_TotalUserUserId>?> {
+        override suspend fun orders(context: GLDbContext, keys: List<String>): Map<String, List<OrderRow>> {
             calls.add("orders ${keys.size} ${context.selection.storePaths()}")
-            return keys.associateWith { key ->
-                context.client.queries.plainOrders(OrderFilter(userId = key))
-                    .map { Order_TotalUserUserId(userId = key, total = it.total, user = User_Name(name = "owner of ${it.total}")) }
-            }.filterValues { it.isNotEmpty() }
+            return context.rows.findOrders(OrderFilter(userIdFilter = GlidFilter(in_ = keys))).groupBy { it.userId }
         }
 
-        override suspend fun stats_Visits(context: GLDbContext, key: UserStatsKey): Stats_Visits? {
+        override suspend fun stats(context: GLDbContext, key: UserStatsKey): Stats? {
             calls.add("stats ${key.region} ${context.selection.paths()}")
-            return if (withoutStats) null else Stats_Visits(visits = if (key.id == ann) 3 else 0)
+            return if (withoutStats) null else Stats(visits = if (key.id == ann) 3 else 0)
         }
 
         override suspend fun password(context: GLDbContext, keys: List<String>): Map<String, String?> {
@@ -91,32 +86,22 @@ class ResolvedFieldsTest {
             calls.add("rank $keys")
             return keys.associateWith { if (it == Region.NORTH) 1 else 2 }
         }
-
-        override suspend fun orders(context: GLDbContext, keys: List<String>): Map<String, List<Order>?> {
-            calls.add("all orders")
-            return emptyMap()
-        }
-
-        override suspend fun stats(context: GLDbContext, key: UserStatsKey): Stats? {
-            calls.add("all stats")
-            return Stats(visits = 1)
-        }
     }
 
     private inner class Orders : OrderResolvers {
-        override suspend fun user(context: GLDbContext, keys: List<String>): Map<String, User?> {
+        override suspend fun user(context: GLDbContext, keys: List<String>): Map<String, UserRow?> {
             calls.add("user ${keys.size}")
-            return emptyMap()
+            return context.rows.findUsers(UserFilter(idFilter = GlidFilter(in_ = keys))).associateBy { it.id }
         }
     }
 
     @Test
     fun resolvesOnlyWhatIsSelectedInOneCall() = io {
         val found = client.queries.userOrders()
-        assertEquals(listOf("orders 3 [userId, amount]"), calls)
+        assertEquals(listOf("orders 3 [userId, amount]", "user 2"), calls)
         val first = found.single { it.id == ann }
         assertEquals(2, first.orders!!.size)
-        assertEquals("owner of 10", first.orders!![0].user?.name)
+        assertEquals("ann", first.orders!![0].user?.name)
         assertTrue(found.single { it.id == bob }.orders!!.isEmpty())
     }
 
@@ -160,7 +145,7 @@ class ResolvedFieldsTest {
     fun resolvesAWholeEntityAndTheDocumentOfAWrite() = io {
         val user: User = client.queries.findUser(UserFilter(name = "ann"))!!
         assertEquals("secret", user.password)
-        assertTrue(user.orders!!.isEmpty())
+        assertEquals(2, user.orders!!.size)
         calls.clear()
         assertEquals("anna", client.mutations.renameUser(UserFilter(id = ann), UserPatch(name = "anna"))?.name)
         assertFalse(calls.isEmpty())

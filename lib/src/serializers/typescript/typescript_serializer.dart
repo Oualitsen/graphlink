@@ -684,7 +684,6 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
       forField(field, () => '"${wireKeyOf(field)}": ${toJsonExpr(field.type, 'obj.${field.codeName}')}');
 
   String _fieldFromJsonExpr(GLField field, String typeName, GLImportSink context) {
-    if (storing && grammar.isResolved(field)) return '${field.codeName}: json["${field.name.token}"] as ${serializeType(field.type)}';
     _checkSink = context;
     final expr = forField(field, () => checkedFromJsonExpr(
         field.type, storedValueOf(field, 'json', (key) => 'json["$key"]'), '$typeName.${field.name.token}'));

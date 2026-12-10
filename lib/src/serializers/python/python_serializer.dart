@@ -504,9 +504,7 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
 
   String _fromJsonMethod(GLTokenWithFields def, List<GLField> fields, {List<String> dispatch = const []}) {
     final args = fields
-        .map((f) => storing && grammar.isResolved(f)
-            ? '${f.codeName}=json.get(${pythonStringLiteral(f.name.token)})'
-            : forField(f, () => '${f.codeName}=${checkedFromJsonExpr(f.type, _jsonAccess(f), '${resolveCodeName(def.token)}.${f.name.token}')}'))
+        .map((f) => forField(f, () => '${f.codeName}=${checkedFromJsonExpr(f.type, _jsonAccess(f), '${resolveCodeName(def.token)}.${f.name.token}')}'))
         .toList();
     return codeGenUtils.createMethod(
       decorators: ['@classmethod'],
@@ -523,7 +521,7 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
   }
 
   List<String> _requiredKeyCheck(GLTokenWithFields def, List<GLField> fields) {
-    final keys = fields.where((f) => f.initialValue == null && !f.type.nullable && !storesColumns(f) && !(storing && grammar.isResolved(f))).map((f) => pythonStringLiteral(wireKeyOf(f)));
+    final keys = fields.where((f) => f.initialValue == null && !f.type.nullable && !storesColumns(f)).map((f) => pythonStringLiteral(wireKeyOf(f)));
     if (keys.isEmpty) return const [];
     return [
       codeGenUtils.forEachLoop(

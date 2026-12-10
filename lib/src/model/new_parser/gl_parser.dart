@@ -274,6 +274,7 @@ class GLParser {
 
   /// Filled by `generateResolvers`.
   final Map<GLField, GLResolver> resolvers = {};
+  final Map<GLTypeDefinition, GLTypeDefinition> rowTypes = {};
 
   /// Filled by `processFilters`.
   final Map<GLField, GLFilterMember> filterMembers = {};

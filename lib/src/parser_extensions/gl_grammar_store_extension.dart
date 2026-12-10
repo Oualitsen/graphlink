@@ -5,7 +5,6 @@ import 'package:graphlink/src/model/gl_enum_definition.dart';
 import 'package:graphlink/src/model/gl_field.dart';
 import 'package:graphlink/src/model/gl_type_definition.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
-import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 
 /// A value the store holds in a type JSON lacks: `toStore` writes it as an Extended JSON tag.
 enum GLStoreTag {
@@ -64,7 +63,7 @@ extension GLGrammarStoreExtension on GLParser {
   /// The enums reachable from the store types.
   Set<GLEnumDefinition> get storeEnums => {
         for (final type in storeTypes)
-          for (final field in storedFieldsOf(type))
+          for (final field in type.fields)
             if (enums.containsKey(field.type.firstType.token)) enums[field.type.firstType.token]!,
       };
 
@@ -80,8 +79,9 @@ extension GLGrammarStoreExtension on GLParser {
     return scalars.containsKey(token) ? _builtInTags[token] : null;
   }
 
+  /// Resolved fields included: their values are decoded from the document like stored ones.
   Set<GLStoreTag> storeTagsOf(GLTypeDefinition type) => {
-        for (final field in storedFieldsOf(type))
+        for (final field in type.fields)
           if (storeTagOf(field) != null) storeTagOf(field)!,
       };
 

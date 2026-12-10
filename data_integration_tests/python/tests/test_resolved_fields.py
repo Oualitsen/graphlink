@@ -12,35 +12,27 @@ from clients.resolved.inputs.user_filter import UserFilter
 from clients.resolved.inputs.user_input import UserInput
 from clients.resolved.inputs.user_patch import UserPatch
 from clients.resolved.inputs.order_filter import OrderFilter
-from clients.resolved.types.order_total_user_user_id import Order_TotalUserUserId
 from clients.resolved.types.stats import Stats
-from clients.resolved.types.stats_visits import Stats_Visits
 from clients.resolved.types.user import User
-from clients.resolved.types.user_name import User_Name
 from tests.mongo import connect
 
 
 class Resolvers:
-    """Reads the orders through the client the context carries."""
-
     def __init__(self):
         self.calls = []
         self.ann = ""
         self.without_stats = False
 
-    def orders_total_user_user_id(self, context, keys):
+    def orders(self, context, keys):
         self.calls.append(f"orders {len(keys)} {context.selection.store_paths()}")
         found = {}
-        for key in keys:
-            orders = context.client.queries.plain_orders(OrderFilter(user_id=key))
-            if orders:
-                found[key] = [Order_TotalUserUserId(user_id=key, total=o.total, user=User_Name(name=f"owner of {o.total}"))
-                              for o in orders]
+        for row in context.rows.find_orders(OrderFilter(user_id={"in": keys})):
+            found.setdefault(row.user_id, []).append(row)
         return found
 
-    def stats_visits(self, context, key):
+    def stats(self, context, key):
         self.calls.append(f"stats {key.region.value} {context.selection.paths()}")
-        return None if self.without_stats else Stats_Visits(visits=3 if key.id == self.ann else 0)
+        return None if self.without_stats else Stats(visits=3 if key.id == self.ann else 0)
 
     def password(self, context, keys):
         self.calls.append(f"password {len(keys)}")
@@ -54,17 +46,9 @@ class Resolvers:
         self.calls.append(f"rank {[key.value for key in keys]}")
         return {region: 1 if region == Region.NORTH else 2 for region in keys}
 
-    def orders(self, context, keys):
-        self.calls.append("all orders")
-        return {}
-
-    def stats(self, context, key):
-        self.calls.append("all stats")
-        return Stats(visits=1)
-
     def user(self, context, keys):
         self.calls.append(f"user {len(keys)}")
-        return {}
+        return {row.id: row for row in context.rows.find_users(UserFilter(id={"in": keys}))}
 
 
 class ResolvedFieldsTest(unittest.TestCase):
@@ -100,10 +84,10 @@ class ResolvedFieldsTest(unittest.TestCase):
 
     def test_resolves_only_what_is_selected_in_one_call(self):
         found = self.client.queries.user_orders()
-        self.assertEqual(["orders 3 ['userId', 'amount']"], self.calls)
+        self.assertEqual(["orders 3 ['userId', 'amount']", "user 2"], self.calls)
         first = next(u for u in found if u.id == self.ann)
         self.assertEqual(2, len(first.orders))
-        self.assertEqual("owner of 10", first.orders[0].user.name)
+        self.assertEqual("ann", first.orders[0].user.name)
         self.assertEqual([], next(u for u in found if u.id == self.bob).orders)
 
     def test_calls_nothing_when_nothing_resolved_is_selected(self):
@@ -136,7 +120,7 @@ class ResolvedFieldsTest(unittest.TestCase):
     def test_resolves_a_whole_entity_and_the_document_of_a_write(self):
         user = self.client.queries.find_user(UserFilter(name="ann"))
         self.assertEqual("secret", user.password)
-        self.assertEqual([], user.orders)
+        self.assertEqual(2, len(user.orders))
         self.calls.clear()
         self.assertEqual("anna", self.client.mutations.rename_user(UserFilter(id=self.ann), UserPatch(name="anna")).name)
         self.assertNotEqual([], self.calls)

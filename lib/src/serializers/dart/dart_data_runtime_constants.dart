@@ -217,15 +217,7 @@ class GLSelection {
   bool contains(String path) => _selected.containsKey(path);
 }
 
-/// What a resolver gets besides the keys: the client that runs the operation, and what is selected under the field.
-class GLDbContext {
-  final GraphLinkDataClient client;
-  final GLSelection selection;
-
-  const GLDbContext(this.client, this.selection);
-}
-
-/// A resolver returned nothing for a field that cannot be null.
+/// A resolved field could not be filled.
 class GLResolveException implements Exception {
   final String message;
 
@@ -235,34 +227,123 @@ class GLResolveException implements Exception {
   String toString() => 'GLResolveException: $message';
 }
 
-/// Fills a resolved field on stored documents, asking for each key once. Keys are compared with `==`.
+/// The resolved fields being filled above a read, with their keys.
+class GLResolutionPath {
+  static const none = GLResolutionPath._(<MapEntry<String, Set<Object?>>>[]);
+
+  final List<MapEntry<String, Set<Object?>>> _steps;
+
+  const GLResolutionPath._(this._steps);
+
+  GLResolutionPath extend(String field, Iterable<Object?> keys) =>
+      GLResolutionPath._([..._steps, MapEntry(field, keys.toSet())]);
+
+  /// Fails when one of [keys] is already being resolved above: a resolver read it through the client.
+  void check(String field, Iterable<Object?> keys) {
+    for (final step in _steps) {
+      if (step.key != field) continue;
+      for (final key in keys) {
+        if (step.value.contains(key)) {
+          throw GLResolveException('$field resolves back into itself for key $key: ${_describe(key)}. Read with context.rows.');
+        }
+      }
+    }
+  }
+
+  String _describe(Object? key) => _steps
+      .map((step) => '${step.key}[${step.value.contains(key) || step.value.isEmpty ? key : step.value.first}]')
+      .join(' → ');
+}
+
+/// Fills resolved fields into stored documents: one call per field and level, with every distinct key. Keys are compared
+/// with `==`.
 class GLResolving {
   static List<Map<String, dynamic>> copies(List<Map<String, dynamic>> documents) =>
       [for (final document in documents) {...document}];
 
-  static Future<void> resolve<K, V>(
+  /// Returns the resolution path below the field.
+  static Future<GLResolutionPath> resolve<K>(
     List<Map<String, dynamic>> documents,
     String field,
+    String name,
+    GLResolutionPath inherited,
+    GLResolutionPath above,
     K? Function(Map<String, dynamic> document) key,
-    Future<Map<K, V?>> Function(List<K> keys) resolver,
-    V Function(K? key) missing,
+    Future<Map<K?, Object?>> Function(List<K> keys, GLResolutionPath below) resolver,
+    Object? Function(K? key) missing,
   ) async {
     final keys = [for (final document in documents) key(document)];
     final distinct = <K>{for (final value in keys) if (value != null) value};
-    final found = distinct.isEmpty ? <K, V?>{} : await resolver(distinct.toList());
+    inherited.check(name, distinct);
+    final below = above.extend(name, distinct);
+    final found = distinct.isEmpty ? <K?, Object?>{} : await resolver(distinct.toList(), below);
     for (var i = 0; i < documents.length; i++) {
       final value = keys[i];
       final resolved = value == null ? null : found[value];
       documents[i][field] = resolved ?? missing(value);
     }
+    return below;
+  }
+
+  /// The documents a resolved field holds, in whatever lists.
+  static List<Map<String, dynamic>> documents(List<Map<String, dynamic>> parents, String field) {
+    final found = <Map<String, dynamic>>[];
+    void add(Object? value) {
+      if (value is List) {
+        value.forEach(add);
+      } else if (value is Map<String, dynamic>) {
+        found.add(value);
+      }
+    }
+
+    for (final parent in parents) {
+      add(parent[field]);
+    }
+    return found;
+  }
+
+  static Map<K, Object?> stored<K, V>(Map<K, V?> found, Object? Function(V value) store) => {
+        for (final entry in found.entries) entry.key: entry.value == null ? null : store(entry.value as V),
+      };
+
+  static Map<K, Object?> groupMany<K>(List<Map<String, dynamic>> rows, K Function(Map<String, dynamic> row) key) {
+    final found = <K, List<Map<String, dynamic>>>{};
+    for (final row in rows) {
+      found.putIfAbsent(key(row), () => []).add(row);
+    }
+    return found;
+  }
+
+  static Map<K, Object?> groupOne<K>(
+      List<Map<String, dynamic>> rows, String field, K Function(Map<String, dynamic> row) key) {
+    final found = <K, Object?>{};
+    for (final row in rows) {
+      final value = key(row);
+      if (found.containsKey(value)) throw GLResolveException('$field has more than one value for $value');
+      found[value] = row;
+    }
+    return found;
   }
 
   /// One call per key.
   static Future<Map<K, V?>> each<K, V>(List<K> keys, Future<V?> Function(K key) resolver) async =>
       {for (final key in keys) key: await resolver(key)};
 
-  static V Function(K? key) required<K, V>(String field) =>
+  static Object? Function(K? key) required<K>(String field) =>
       (key) => throw GLResolveException(key == null ? '$field has a null key' : '$field has no value for $key');
+}
+''';
+
+/// Appended to the resolving file when there are hand-written resolvers.
+const dartResolverContext = r'''
+/// What a resolver gets besides the keys. Read with [rows], which resolves nothing. [client] is for a value computed from
+/// resolved fields. [selection] says what the operation selects under the field.
+class GLDbContext {
+  final GraphLinkDataClient client;
+  final GraphLinkDataRows rows;
+  final GLSelection selection;
+
+  const GLDbContext(this.client, this.rows, this.selection);
 }
 ''';
 

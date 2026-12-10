@@ -1,0 +1,12 @@
+{
+  "schemaPaths": [
+    "../schema/engine.graphql",
+    "../schema/engine_operations.graphql"
+  ],
+  "outputDir": "src/main/kotlin/dev/graphlink/data/engine",
+  "mongodbConfig": {
+    "kotlin": {
+      "packageName": "dev.graphlink.data.engine"
+    }
+  }
+}

@@ -1,5 +1,7 @@
 # Data layer: inferred resolvers
 
+> Changed 2026-12-10 by `data-layer-resolution-engine.md`: resolution follows the selection, hand-written resolvers fill one level and return rows, one method per field. Its table "What this changes in other plans" lists the rules here that no longer hold.
+
 Status: designed 2026-12-10; steps 1, 2 and 5 built (IR), no serializer yet, so generation fails on a generated resolver
 with "add infer: false". Java is the reference implementation; the other data clients follow it.
 Builds on `data-layer-resolved-fields.md` (the resolver contract), `data-layer-mongo.md` and the vision's principles 11

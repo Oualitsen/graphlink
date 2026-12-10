@@ -502,9 +502,7 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
         ..._requiredFieldChecks(fields, context),
         "return new ${token}(",
         ...fields.map((field) {
-          var statement = storing && grammar.isResolved(field)
-              ? '(${serializeType(field.type)})json.get("${field.name.token}")'
-              : forField(field,
+          var statement = forField(field,
                   () => checkedFromJsonExpr(
                   field.type, storedValueOf(field, 'json', (key) => 'json.get("$key")'), '$token.${field.name.token}',
                   context: context));

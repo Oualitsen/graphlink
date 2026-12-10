@@ -1,5 +1,5 @@
 OUTPUT = generated
-CLIENTS = users complex resolved native
+CLIENTS = users complex resolved native engine
 include ../store.mk
 
 PY := .venv/bin/python

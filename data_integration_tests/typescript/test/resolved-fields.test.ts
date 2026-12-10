@@ -9,7 +9,7 @@ import type { OrderResolvers } from '../lib/clients/resolved/resolvers/order-res
 import type { UserResolvers } from '../lib/clients/resolved/resolvers/user-resolvers.js';
 import type { UserStatsKey } from '../lib/clients/resolved/resolvers/user-stats-key.js';
 import { User } from '../lib/clients/resolved/types/user.js';
-import type { Order_TotalUserUserId } from '../lib/clients/resolved/types/order_total-user-user-id.js';
+import type { OrderRow } from '../lib/clients/resolved/types/order-row.js';
 import { connect } from './mongo.js';
 
 const { mongo, database } = connect('graphlink_ts_resolved');
@@ -21,20 +21,18 @@ let bob = '';
 let joe = '';
 let withoutStats = false;
 
-/** Reads the orders through the client the context carries. */
 const users: UserResolvers = {
-  async orders_TotalUserUserId(context: GLDbContext, keys: string[]) {
+  async orders(context: GLDbContext, keys: string[]) {
     calls.push(`orders ${keys.length} ${JSON.stringify(context.selection.storePaths())}`);
-    const found = new Map<string, Order_TotalUserUserId[] | null>();
-    for (const key of keys) {
-      const orders = await context.client.queries.plainOrders({ userId: key });
-      if (orders.length > 0) found.set(key, orders.map((o) => ({ userId: key, total: o.total, user: { name: `owner of ${o.total}` } })));
+    const found = new Map<string, OrderRow[]>();
+    for (const row of await context.rows.findOrders({ userId: { in: keys } })) {
+      found.set(row.userId, [...(found.get(row.userId) ?? []), row]);
     }
     return found;
   },
-  async stats_Visits(context: GLDbContext, key: UserStatsKey) {
+  async stats(context: GLDbContext, key: UserStatsKey) {
     calls.push(`stats ${key.region} ${JSON.stringify(context.selection.paths())}`);
-    return withoutStats ? null : { visits: key.id === ann ? 3 : 0 };
+    return withoutStats ? null : { visits: key.id === ann ? 3 : 0, detail: null };
   },
   async password(_context, keys) {
     calls.push(`password ${keys.length}`);
@@ -48,20 +46,13 @@ const users: UserResolvers = {
     calls.push(`rank ${JSON.stringify(keys)}`);
     return new Map(keys.map((region) => [region, region === Region.North ? 1 : 2]));
   },
-  async orders() {
-    calls.push('all orders');
-    return new Map();
-  },
-  async stats() {
-    calls.push('all stats');
-    return { visits: 1, detail: null };
-  },
 };
 
 const orders: OrderResolvers = {
-  async user(_context, keys) {
+  async user(context, keys) {
     calls.push(`user ${keys.length}`);
-    return new Map();
+    const rows = await context.rows.findUsers({ id: { in: keys } });
+    return new Map(rows.map((row) => [row.id, row]));
   },
 };
 
@@ -86,10 +77,10 @@ beforeEach(async () => {
 describe('@glResolved with hand-written resolvers against MongoDB', () => {
   test('resolves only what is selected, in one call', async () => {
     const found = await client.queries.userOrders();
-    expect(calls).toEqual(['orders 3 ["userId","amount"]']);
+    expect(calls).toEqual(['orders 3 ["userId","amount"]', 'user 2']);
     const first = found.find((u) => u.id === ann)!;
     expect(first.orders).toHaveLength(2);
-    expect(first.orders![0].user?.name).toBe('owner of 10');
+    expect(first.orders![0].user?.name).toBe('ann');
     expect(found.find((u) => u.id === bob)!.orders).toEqual([]);
   });
 
@@ -127,7 +118,7 @@ describe('@glResolved with hand-written resolvers against MongoDB', () => {
   test('resolves a whole entity and the document of a write', async () => {
     const user = (await client.queries.findUser({ name: 'ann' }))!;
     expect(user.password).toBe('secret');
-    expect(user.orders).toEqual([]);
+    expect(user.orders).toHaveLength(2);
     calls.length = 0;
     expect((await client.mutations.renameUser({ id: ann }, { name: 'anna' }))?.name).toBe('anna');
     expect(calls).not.toEqual([]);
