@@ -45,9 +45,10 @@ extension GLGrammarEntityExtension on GLParser {
   void validateEntities() {
     final embedded = embeddedTypes;
     if (storeSerialization) storeTypes = {...entityTypes, ...embedded};
+    // A generated resolver reads the id of its target, so every id is checked first.
+    [...types.values, ...interfaces.values].where(isEntity).forEach(_validateId);
     for (final type in [...types.values, ...interfaces.values]) {
       if (isEntity(type)) {
-        _validateId(type);
         _validateStoredType(type, 'an entity');
       } else {
         if (!nativeResultTypes.contains(type)) _rejectDirective(type, glId, 'fields of an $glEntity');

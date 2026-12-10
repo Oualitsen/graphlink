@@ -1,6 +1,7 @@
 import 'package:graphlink/src/parser_extensions/gl_grammar_data_projection_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_patch_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_sort_extension.dart';
 
 /// The key of a node of a command template that is filled at runtime: `{"$gl": "filter"}`. A slot bound to null removes
@@ -8,6 +9,7 @@ import 'package:graphlink/src/parser_extensions/gl_grammar_sort_extension.dart';
 const glSlotKey = r'$gl';
 
 const glFilterSlot = 'filter';
+const glKeysSlot = 'keys';
 const glPatchSlot = 'patch';
 const glDocumentSlot = 'document';
 const glDocumentsSlot = 'documents';
@@ -35,6 +37,8 @@ abstract class GLStoreDialect {
   const GLStoreDialect();
 
   Map<String, Object> command(GLDataProjection projection);
+
+  Map<String, Object> relationCommand(GLRelationQuery query);
 
   String filterOperator(GLFilterOperator operator);
 

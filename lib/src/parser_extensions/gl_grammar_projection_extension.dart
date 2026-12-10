@@ -12,6 +12,7 @@ import 'package:graphlink/src/model/gl_directive.dart';
 import 'package:graphlink/src/model/gl_queries.dart';
 import 'package:graphlink/src/model/gl_query_element.dart';
 import 'package:graphlink/src/model/gl_type.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/model/token_info.dart';
 import 'package:graphlink/src/model/built_in_dirctive_definitions.dart';
 import 'package:graphlink/src/utils.dart';
@@ -1154,7 +1155,7 @@ extension GLGrammarProjectionExtension on GLParser {
       //we should create another type here ...
       var generatedType = createProjectedType(
         type: getType(field.type.tokenInfo),
-        projectionMap: block.projections,
+        projectionMap: _withMatchedField(field, block.projections),
         directives: fieldDirectives,
       );
       var fieldInlineType =
@@ -1176,6 +1177,14 @@ extension GLGrammarProjectionExtension on GLParser {
       arguments: field.arguments,
       directives: projection.getDirectives(),
     );
+  }
+
+  /// The rows of a generated resolver are grouped by the matched field, so it is selected with the others.
+  Map<String, GLProjection> _withMatchedField(GLField field, Map<String, GLProjection> selected) {
+    final matched = resolverOf(field)?.relation?.matchedField;
+    if (matched == null || _isSoleAllFieldsSpread(selected)) return selected;
+    return {...selected}..putIfAbsent(matched.name.token,
+        () => GLProjection(fragmentName: null, token: matched.name, alias: null, block: null, directives: []));
   }
 
   GLType _createTypeFrom(GLType orig, GLType inline) {

@@ -18,7 +18,7 @@ type User @glEntity {
   createdAt: DateTime!
   address: Address
   tenant: ID!
-  orders: [Order!] @glResolved(by: ["tenant"])
+  orders: [Order!] @glResolved(by: ["tenant"], infer: false)
 }
 type Order @glEntity { id: ID! @glId total: Float! owner: ID! }
 type Address { city: String @glField(name: "town") zip: String geo: Geo }
@@ -177,8 +177,8 @@ mutation rename($f: UserFilter!, $p: UserPatch!) { renameUser(filter: $f, patch:
 
   test('a cycle of resolved fields', () {
     final parser = parse('', schema: '''
-type User @glEntity { id: ID! @glId orders: [Order!] @glResolved }
-type Order @glEntity { id: ID! @glId userId: ID! user: User @glResolved(by: ["userId"]) }
+type User @glEntity { id: ID! @glId orders: [Order!] @glResolved(infer: false) }
+type Order @glEntity { id: ID! @glId userId: ID! user: User @glResolved(by: ["userId"], infer: false) }
 type Query { users: [User!]! @glData(entity: "User") }
 ''');
     expect(projection(parser, 'users')!.resultType!.token, 'User');

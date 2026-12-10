@@ -9,7 +9,7 @@ type User @glEntity(name: "users") {
   region: Region!
   nickname: String
   password: String @glResolved
-  orders: [Order!] @glResolved
+  orders: [Order!] @glResolved(infer: false)
   stats: Stats! @glResolved(by: ["region", "id"], batch: false)
   mood: Mood @glResolved(by: ["nickname"])
   rank: Int! @glResolved(by: ["region"])
@@ -20,7 +20,7 @@ type Order @glEntity(name: "orders") {
   userId: ID!
   total: Int! @glField(name: "amount")
   createdAt: DateTime!
-  user: User @glResolved(by: ["userId"])
+  user: User @glResolved(by: ["userId"], infer: false)
 }
 
 type Stats { visits: Int! detail: Detail }

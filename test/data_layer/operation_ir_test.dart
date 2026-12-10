@@ -12,7 +12,7 @@ type User @glEntity {
   age: Int
   tags: [String!]!
   address: Address
-  orders: [Order!] @glResolved
+  orders: [Order!] @glResolved(infer: false)
 }
 type Order @glEntity { id: ID! @glId total: Float! }
 type Counter @glEntity { key: Int! @glId }

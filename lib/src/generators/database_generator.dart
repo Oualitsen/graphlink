@@ -55,6 +55,12 @@ Future<Set<String>> generateDatabaseClasses(GLParser parser, GeneratorConfig con
         '${field.entity.token}.${field.field.name.token}: $glResolved fields are only generated for Java, Kotlin, TypeScript, Python, Go and Dart so far',
         info: field.field.name);
   }
+  for (final resolver in parser.resolvers.values.where((r) => r.relation != null)) {
+    throw ParseException(
+        '${resolver.entity.token}.${resolver.field.name.token}: generated resolvers are not built yet: '
+        'add infer: false and write the resolver',
+        info: resolver.field.name);
+  }
   final output = _DatabaseOutput(config.outputDir, hashComments: language is PythonClientConfig);
   if (language is JavaClientConfig) {
     _java(parser, config, language, output);

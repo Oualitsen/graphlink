@@ -19,7 +19,7 @@ type User @glEntity {
   id: ID! @glId
   tenant: String
   password: String   @glResolved
-  orders: [Order!]   @glResolved(by: ["id"])
+  orders: [Order!]   @glResolved(by: ["id"], infer: false)
   stats: Stats!      @glResolved(by: ["tenant", "id"], batch: false)
   level: Level       @glResolved(by: ["tenant"])
   seen: [DateTime!]  @glResolved
@@ -27,7 +27,7 @@ type User @glEntity {
 type Order @glEntity {
   id: ID! @glId
   customerId: ID!
-  customer: User @glResolved(by: ["customerId"])
+  customer: User @glResolved(by: ["customerId"], infer: false)
 }
 type Stats { total: Int! detail: Detail }
 type Detail { a: Int }
@@ -184,10 +184,10 @@ type User @glEntity {
   id: ID! @glId
   name: String @glField(name: "user_name")
   password: String @glResolved
-  orders: [Order!] @glResolved
+  orders: [Order!] @glResolved(infer: false)
   stats: Stats @glResolved(by: ["name"])
 }
-type Order @glEntity { id: ID! @glId total: Int! @glField(name: "amount") userId: ID! user: User @glResolved(by: ["userId"]) }
+type Order @glEntity { id: ID! @glId total: Int! @glField(name: "amount") userId: ID! user: User @glResolved(by: ["userId"], infer: false) }
 enum Mood { GOOD BAD }
 type Stats { mood: Mood visits: Int }
 type Query { a: String }
