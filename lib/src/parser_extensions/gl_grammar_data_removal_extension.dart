@@ -71,7 +71,8 @@ extension GLGrammarDataRemovalExtension on GLParser {
     }
   }
 
-  /// The inputs, other than filters and patches, that data operations take, and the inputs nested in them or in their patches.
+  /// The inputs, other than filters and patches, that data operations take, and the inputs nested in them or in any filter
+  /// or patch, taken by an operation or not.
   Set<GLInputDefinition> _documentInputsOfDataOperations() {
     final found = <GLInputDefinition>{};
     final pending = <GLInputDefinition>[];
@@ -83,6 +84,9 @@ extension GLGrammarDataRemovalExtension on GLParser {
       if (added) pending.add(input);
     }
 
+    for (final input in inputs.values.where(_isFilterOrPatch)) {
+      add(input.token);
+    }
     for (final queryType in GLQueryType.values) {
       final root = types[schema.getByQueryType(queryType)];
       for (final field in root?.fields.where((f) => f.hasDirective(glData)) ?? const <GLField>[]) {
