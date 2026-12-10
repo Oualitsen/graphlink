@@ -31,6 +31,12 @@ type Mutation @glData(entity: "User") {
 }
 extend type Mutation { signUp(input: SignUp!): Account! }
 extend type Query @glData(entity: "User") { findUsers(filter: UserFilter): [User!]! }
+
+enum Kind { A }
+type Order @glEntity { id: ID! @glId lines: [Line!] }
+type Line { kind: Kind }
+input LineInput { kind: Kind }
+input OrderPatch @glPatch(entity: "Order") { lines: [LineInput!] }
 ''';
 
 const operations = r'''
@@ -74,6 +80,12 @@ void main() {
         }
         expect(parser.interfaces.keys, isNot(contains('Stamped')));
         expect(parser.types.keys, contains('Account'));
+      });
+
+      test('has nothing of a patch no operation takes', () {
+        expect(parser.inputs.keys, isNot(contains('OrderPatch')));
+        expect(parser.inputs.keys, isNot(contains('LineInput')));
+        expect(parser.enums.keys, isNot(contains('Kind')));
       });
 
       test('has no data inputs', () {
