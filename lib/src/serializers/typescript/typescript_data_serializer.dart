@@ -99,6 +99,9 @@ class TypeScriptDataSerializer {
   String _function(String name, List<String> arguments, String returnType, List<String> statements) =>
       _utils.createFunction(exported: true, functionName: name, arguments: arguments, returnType: returnType, statements: statements);
 
+  String _checkMembers(GLInputDefinition input) =>
+      'GLQuery.checkMembers(obj, ${_literal(input.codeName)}, [${input.fields.map((f) => _literal(f.codeName)).join(', ')}]);';
+
   String _typeName(GLType type) => serializer.resolveCodeName(type.firstType.token);
 
   String serializeFilter(GLInputDefinition input) {
@@ -106,6 +109,7 @@ class TypeScriptDataSerializer {
     if (grammar.generatedComparisonTypes.contains(input)) {
       return _input(input, [
         _function('toStore', ['obj: $type', 'tag: $_tagFunction'], '$_doc | null', [
+          _checkMembers(input),
           'const operators: $_doc = {};',
           for (final f in input.fields) _operator(input, f),
           'return Object.keys(operators).length === 0 ? null : operators;',
@@ -119,6 +123,7 @@ class TypeScriptDataSerializer {
         'return query.toMap();',
       ]),
       _function('writeTo', ['obj: $type', 'query: GLQuery', 'prefix: string'], 'void', [
+        _checkMembers(input),
         for (final f in input.fields)
           if (grammar.filterMemberOf(f)!.kind != GLFilterMemberKind.operators) _write(input, f),
       ]),
@@ -233,7 +238,7 @@ class TypeScriptDataSerializer {
     if (grammar.generatedUpdateTypes.containsKey(input)) {
       return _input(input, [
         _function('writeTo', ['obj: $type', 'update: GLUpdate', 'key: string', 'tag: $_tagFunction'], 'void',
-            [for (final f in input.fields) _updateOperator(input, f)]),
+            [_checkMembers(input), for (final f in input.fields) _updateOperator(input, f)]),
       ]);
     }
     return _input(input, [
@@ -243,7 +248,7 @@ class TypeScriptDataSerializer {
         'return update.toMap();',
       ]),
       _function('writeTo', ['obj: $type', 'update: GLUpdate', 'prefix: string'], 'void',
-          [for (final f in input.fields) _patchMember(input, f)]),
+          [_checkMembers(input), for (final f in input.fields) _patchMember(input, f)]),
     ]);
   }
 

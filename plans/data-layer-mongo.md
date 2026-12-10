@@ -233,6 +233,8 @@ the IR what the target can tell apart; a merged member keeps its kind and names 
 - A merged member cannot be set twice, so the "changed twice" error only remains for the others.
 - Python filter, patch and update models reject unknown members (a leftover `age_filter=` would drop the condition), and
   try the filter / update type before the value (a tolerant enum accepts any dict).
+- TypeScript types are gone at runtime, so filters, patches, comparison and update types throw on an unknown member
+  (`GLQuery.checkMembers`); a null or undefined one is ignored.
 
 ## Operations
 

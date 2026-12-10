@@ -72,6 +72,13 @@ export class GLQuery {
     });
   }
 
+  /** Types are gone at runtime: an unknown member would be skipped, and its condition or change with it. */
+  static checkMembers(obj: object, type: string, members: readonly string[]): void {
+    for (const [key, value] of Object.entries(obj)) {
+      if (value != null && !members.includes(key)) throw new Error(`${type}: unknown member '${key}'`);
+    }
+  }
+
   /** An equality, operators on the same field, or both, which are AND-ed. */
   field(key: string, equal: unknown, operators: Doc | null): void {
     if (operators == null) {
