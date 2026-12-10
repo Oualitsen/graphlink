@@ -466,18 +466,6 @@ func (u *GLUpdate) ToMap() (map[string]any, error) {
 	return out, nil
 }
 
-// glDbResolved reads a value a resolver put on a stored document.
-func glDbResolved[T any](value any) (T, error) {
-	var zero T
-	if value == nil {
-		return zero, nil
-	}
-	typed, ok := value.(T)
-	if !ok {
-		return zero, fmt.Errorf("expected a resolved %T, got %T", zero, value)
-	}
-	return typed, nil
-}
 ''';
 
 /// `graph_link_resolving.go`: written only when the client calls resolvers.
@@ -485,6 +473,7 @@ const goResolverRuntime = r'''
 import (
 	"fmt"
 	"reflect"
+	"strings"
 )
 
 // GLSelection holds the selected paths, each with its stored path: nil for what is not stored with the target.
@@ -521,19 +510,60 @@ func (s GLSelection) Contains(path string) bool {
 	return found
 }
 
-// GLDbContext is what a resolver gets besides the keys: the client that runs the operation, and what is selected
-// under the field.
-type GLDbContext struct {
-	Client    *GraphLinkDataClient
-	Selection GLSelection
-}
-
-// GLResolveError reports a resolver that returned nothing for a field that cannot be null.
+// GLResolveError reports a resolved field that could not be filled.
 type GLResolveError struct {
 	Message string
 }
 
 func (e *GLResolveError) Error() string { return e.Message }
+
+type glResolutionStep struct {
+	field string
+	keys  []any
+	held  map[any]bool
+}
+
+// GLResolutionPath is the resolved fields being filled above a read, with their keys.
+type GLResolutionPath struct {
+	steps []glResolutionStep
+}
+
+func (p GLResolutionPath) extend(field string, keys []any) GLResolutionPath {
+	held := make(map[any]bool, len(keys))
+	for _, key := range keys {
+		held[key] = true
+	}
+	steps := append(append([]glResolutionStep(nil), p.steps...), glResolutionStep{field: field, keys: keys, held: held})
+	return GLResolutionPath{steps: steps}
+}
+
+// check fails when one of the keys is already being resolved above: a resolver read it through the client.
+func (p GLResolutionPath) check(field string, keys []any) error {
+	for _, step := range p.steps {
+		if step.field != field {
+			continue
+		}
+		for _, key := range keys {
+			if step.held[key] {
+				return &GLResolveError{Message: fmt.Sprintf(
+					"%s resolves back into itself for key %v: %s. Read with context.rows.", field, key, p.describe(key))}
+			}
+		}
+	}
+	return nil
+}
+
+func (p GLResolutionPath) describe(key any) string {
+	parts := make([]string, len(p.steps))
+	for i, step := range p.steps {
+		shown := key
+		if !step.held[key] && len(step.keys) > 0 {
+			shown = step.keys[0]
+		}
+		parts[i] = fmt.Sprintf("%s[%v]", step.field, shown)
+	}
+	return strings.Join(parts, " → ")
+}
 
 func GLResolvingCopies(documents []map[string]any) []map[string]any {
 	out := make([]map[string]any, len(documents))
@@ -563,34 +593,44 @@ func GLDbKeyPart[K any](document map[string]any, name string, decode func(any) (
 	return value, err == nil, err
 }
 
-// GLResolve fills a resolved field on stored documents, asking for each key once.
-func GLResolve[K comparable, V any](
+// GLResolve fills a resolved field into stored documents: one call with every distinct key. It returns the resolution
+// path below the field.
+func GLResolve[K comparable](
 	documents []map[string]any,
 	field string,
+	name string,
+	inherited GLResolutionPath,
+	above GLResolutionPath,
 	key func(map[string]any) (K, bool, error),
-	resolver func([]K) (map[K]V, error),
+	resolver func([]K, GLResolutionPath) (map[K]any, error),
 	missing func(found bool, key any) (any, error),
-) error {
+) (GLResolutionPath, error) {
 	keys := make([]K, len(documents))
 	present := make([]bool, len(documents))
 	distinct := []K{}
+	asked := []any{}
 	seen := map[K]bool{}
 	for i, document := range documents {
 		value, found, err := key(document)
 		if err != nil {
-			return err
+			return above, err
 		}
 		keys[i], present[i] = value, found
 		if found && !seen[value] {
 			seen[value] = true
 			distinct = append(distinct, value)
+			asked = append(asked, value)
 		}
 	}
-	found := map[K]V{}
+	if err := inherited.check(name, asked); err != nil {
+		return above, err
+	}
+	below := above.extend(name, asked)
+	found := map[K]any{}
 	if len(distinct) > 0 {
 		var err error
-		if found, err = resolver(distinct); err != nil {
-			return err
+		if found, err = resolver(distinct, below); err != nil {
+			return above, err
 		}
 	}
 	for i, document := range documents {
@@ -602,11 +642,119 @@ func GLResolve[K comparable, V any](
 		}
 		value, err := missing(present[i], keys[i])
 		if err != nil {
-			return err
+			return above, err
 		}
 		document[field] = value
 	}
-	return nil
+	return below, nil
+}
+
+// GLResolvingDocuments is the documents a resolved field holds, in whatever lists.
+func GLResolvingDocuments(parents []map[string]any, field string) []map[string]any {
+	found := []map[string]any{}
+	var add func(value any)
+	add = func(value any) {
+		switch typed := value.(type) {
+		case []any:
+			for _, element := range typed {
+				add(element)
+			}
+		case map[string]any:
+			found = append(found, typed)
+		}
+	}
+	for _, parent := range parents {
+		add(parent[field])
+	}
+	return found
+}
+
+// GLResolveStored converts what a resolver returned to the form of stored documents.
+func GLResolveStored[K comparable, V any](found map[K]V, store func(V) (any, error)) (map[K]any, error) {
+	stored := make(map[K]any, len(found))
+	for key, value := range found {
+		if glDbIsNil(value) {
+			continue
+		}
+		encoded, err := store(value)
+		if err != nil {
+			return nil, err
+		}
+		stored[key] = glDbPlain(encoded)
+	}
+	return stored, nil
+}
+
+func glDbPlain(value any) any {
+	switch typed := value.(type) {
+	case JsonObject:
+		return glDbPlain(typed.Map())
+	case map[string]any:
+		out := make(map[string]any, len(typed))
+		for key, element := range typed {
+			out[key] = glDbPlain(element)
+		}
+		return out
+	case []any:
+		out := make([]any, len(typed))
+		for i, element := range typed {
+			out[i] = glDbPlain(element)
+		}
+		return out
+	}
+	// ToStore keeps what needs no conversion as it is: a pointer for a nullable value, a typed slice for a list.
+	switch v := reflect.ValueOf(value); v.Kind() {
+	case reflect.Pointer:
+		if v.IsNil() {
+			return nil
+		}
+		return glDbPlain(v.Elem().Interface())
+	case reflect.Slice:
+		if v.Type().Elem().Kind() != reflect.Uint8 {
+			out := make([]any, v.Len())
+			for i := range out {
+				out[i] = glDbPlain(v.Index(i).Interface())
+			}
+			return out
+		}
+	}
+	return value
+}
+
+func GLResolveGroupMany[K comparable](rows []map[string]any, key func(map[string]any) (K, bool, error)) (map[K]any, error) {
+	found := map[K]any{}
+	for _, row := range rows {
+		value, ok, err := key(row)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			continue
+		}
+		group, _ := found[value].([]any)
+		found[value] = append(group, row)
+	}
+	return found, nil
+}
+
+func GLResolveGroupOne[K comparable](
+	rows []map[string]any, field string, key func(map[string]any) (K, bool, error),
+) (map[K]any, error) {
+	found := map[K]any{}
+	for _, row := range rows {
+		value, ok, err := key(row)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			continue
+		}
+		if _, exists := found[value]; exists {
+			return nil, &GLResolveError{Message: fmt.Sprintf("%s has more than one value for %v", field, value)}
+		}
+		found[value] = row
+	}
+	return found, nil
 }
 
 // GLResolveEach calls a resolver of one key per key.
@@ -649,6 +797,17 @@ func glDbIsNil(value any) bool {
 		return v.IsNil()
 	}
 	return false
+}
+''';
+
+/// Appended to the resolving file when there are hand-written resolvers.
+const goResolverContext = r'''
+// GLDbContext is what a resolver gets besides the keys. Read with Rows, which resolves nothing. Client is for a value
+// computed from resolved fields. Selection says what the operation selects under the field.
+type GLDbContext struct {
+	Client    *GraphLinkDataClient
+	Rows      *GraphLinkDataRows
+	Selection GLSelection
 }
 ''';
 

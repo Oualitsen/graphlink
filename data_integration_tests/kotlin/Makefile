@@ -1,5 +1,5 @@
 OUTPUT = src/main/kotlin/dev/graphlink/data/generated
-CLIENTS = users complex resolved native
+CLIENTS = users complex resolved native engine
 include ../store.mk
 
 # The store suite alone needs no database; `make client` runs the generated clients against MongoDB.

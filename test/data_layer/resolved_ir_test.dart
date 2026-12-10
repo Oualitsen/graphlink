@@ -108,11 +108,10 @@ void main() {
       expect(parser.storedFieldsOf(parser.types['User']!).map((f) => f.name.token), ['id', 'tenant']);
     });
 
-    test('its type, enums and tags stay out of the store', () {
+    test('its type and enums still get a store form, for the values resolvers return', () {
       expect(parser.embeddedTypes, isEmpty);
-      expect(parser.storeTypes.map((t) => t.token), unorderedEquals(['User', 'Order']));
-      expect(parser.storeEnums, isEmpty);
-      expect(parser.storeTagsOf(parser.types['User']!), {GLStoreTag.objectId});
+      expect(parser.storeTypes.map((t) => t.token), unorderedEquals(['User', 'Order', 'Stats', 'Detail']));
+      expect(parser.storeEnums.map((e) => e.token), ['Level']);
     });
 
     test('it cannot be sorted on', () {
@@ -205,10 +204,9 @@ query brief { findUsers { password stats { visits } } }
       expect(calls('countUsers'), isEmpty);
     });
 
-    test('a method per shape of the field', () {
-      expect(calls('brief').first.method, 'password');
-      expect(calls('brief').last.method, startsWith('stats_'));
-      expect(calls('totals').single.method, startsWith('orders_'));
+    test('one method per field, whatever its shape', () {
+      expect(calls('brief').map((c) => c.method), ['password', 'stats']);
+      expect(calls('totals').single.method, 'orders');
     });
 
     test('the selection under the field, with what is stored', () {
@@ -223,10 +221,9 @@ query brief { findUsers { password stats { visits } } }
       expect(operations.resolverInterfaces.keys.map((e) => e.token), contains('User'));
     });
 
-    test('what only resolved fields reach', () {
-      expect(operations.resolvedOnlyTypes.map((t) => t.token), contains('Stats'));
-      expect(operations.resolvedOnlyTypes.map((t) => t.token), isNot(contains('Order')));
-      expect(operations.resolvedOnlyEnums.map((e) => e.token), ['Mood']);
+    test('what only resolved fields reach has a store form', () {
+      expect(operations.isStoreType(operations.types['Stats']!), isTrue);
+      expect(operations.storeEnums, contains(operations.enums['Mood']));
     });
   });
 

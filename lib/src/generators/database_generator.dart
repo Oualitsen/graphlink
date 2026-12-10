@@ -49,17 +49,11 @@ import 'package:graphlink/src/utils.dart';
 /// `fromStore`, and the runtime those need.
 Future<Set<String>> generateDatabaseClasses(GLParser parser, GeneratorConfig config, DateTime started) async {
   final language = config.mongodbConfig!.language;
-  if (parser.resolvers.isNotEmpty && language is! JavaClientConfig && language is! KotlinClientConfig && language is! TypeScriptClientConfig && language is! PythonClientConfig && language is! GoClientConfig && language is! DartClientConfig) {
+  if (parser.resolvers.isNotEmpty && language is SwiftClientConfig) {
     final field = parser.resolvers.values.first;
     throw ParseException(
         '${field.entity.token}.${field.field.name.token}: $glResolved fields are only generated for Java, Kotlin, TypeScript, Python, Go and Dart so far',
         info: field.field.name);
-  }
-  for (final resolver in parser.resolvers.values.where((r) => r.relation != null)) {
-    throw ParseException(
-        '${resolver.entity.token}.${resolver.field.name.token}: generated resolvers are not built yet: '
-        'add infer: false and write the resolver',
-        info: resolver.field.name);
   }
   final output = _DatabaseOutput(config.outputDir, hashComments: language is PythonClientConfig);
   if (language is JavaClientConfig) {
@@ -155,11 +149,8 @@ void _javaClient(GLParser parser, JavaSerializer serializer, String packageName,
   for (final options in parser.optionsTypes.values) {
     add('inputs', options.name, data.serializeOptions(options));
   }
-  for (final type in [...parser.writeResultTypes, ...parser.resolvedOnlyTypes]) {
+  for (final type in parser.writeResultTypes) {
     add('types', type.codeName, serializer.serializeTypeDefinition(type));
-  }
-  for (final definition in parser.resolvedOnlyEnums) {
-    add('enums', definition.codeName, serializer.serializeEnumDefinition(definition));
   }
   final interfaces = parser.resolverInterfaces;
   final modelPackages = ['types', if (parser.entityTypes.isNotEmpty) 'enums'];
@@ -173,10 +164,12 @@ void _javaClient(GLParser parser, JavaSerializer serializer, String packageName,
       }
     }
   }
+  for (final entry in javaResolverRuntime.entries) {
+    final needed = entry.key == 'GLDbContext' || entry.key == 'GLSelection' ? interfaces.isNotEmpty : parser.resolvers.isNotEmpty;
+    if (needed) add('client', entry.key, entry.value);
+  }
   if (interfaces.isNotEmpty) {
-    for (final entry in javaResolverRuntime.entries) {
-      add('client', entry.key, entry.value);
-    }
+    add('client', 'GraphLinkDataRows', data.serializeOperations('GraphLinkDataRows', parser.rowsOperations, _clientPackages(parser)));
   }
   final classes = _dataRoots(parser);
   for (final root in classes.values) {
@@ -222,11 +215,8 @@ void _kotlinClient(GLParser parser, KotlinSerializer serializer, String packageN
   for (final options in parser.optionsTypes.values) {
     add('inputs', options.name, data.serializeOptions(options));
   }
-  for (final type in [...parser.writeResultTypes, ...parser.resolvedOnlyTypes]) {
+  for (final type in parser.writeResultTypes) {
     add('types', type.codeName, serializer.serializeTypeDefinition(type));
-  }
-  for (final definition in parser.resolvedOnlyEnums) {
-    add('enums', definition.codeName, serializer.serializeEnumDefinition(definition));
   }
   final interfaces = parser.resolverInterfaces;
   final modelPackages = ['types', if (parser.entityTypes.isNotEmpty) 'enums'];
@@ -239,10 +229,12 @@ void _kotlinClient(GLParser parser, KotlinSerializer serializer, String packageN
       }
     }
   }
+  for (final entry in kotlinResolverRuntime.entries) {
+    final needed = entry.key == 'GLDbContext' || entry.key == 'GLSelection' ? interfaces.isNotEmpty : parser.resolvers.isNotEmpty;
+    if (needed) add('client', entry.key, entry.value);
+  }
   if (interfaces.isNotEmpty) {
-    for (final entry in kotlinResolverRuntime.entries) {
-      add('client', entry.key, entry.value);
-    }
+    add('client', 'GraphLinkDataRows', data.serializeOperations('GraphLinkDataRows', parser.rowsOperations, _clientPackages(parser)));
   }
   final classes = <String, MapEntry<String, List<GLDataProjection>>>{};
   for (final root in _dataRoots(parser).entries) {
@@ -308,11 +300,8 @@ void _dartClient(GLParser parser, DartSerializer serializer, _DatabaseOutput out
   for (final options in parser.optionsTypes.values) {
     add('inputs', options.name, data.serializeOptions(options));
   }
-  for (final type in [...parser.writeResultTypes, ...parser.resolvedOnlyTypes]) {
+  for (final type in parser.writeResultTypes) {
     output.add('types', serializer.getFileNameFor(type), serializer.serializeTypeDefinition(type));
-  }
-  for (final definition in parser.resolvedOnlyEnums) {
-    output.add('enums', serializer.getFileNameFor(definition), serializer.serializeEnumDefinition(definition));
   }
   final interfaces = parser.resolverInterfaces;
   for (final entry in interfaces.entries) {
@@ -321,8 +310,15 @@ void _dartClient(GLParser parser, DartSerializer serializer, _DatabaseOutput out
       if (call.resolver.keyClassName != null) add('resolvers', call.resolver.keyClassName!, data.serializeKeyClass(call.resolver));
     }
   }
+  if (parser.resolvers.isNotEmpty) {
+    output.add(
+        'client',
+        'graph_link_resolving.dart',
+        data.runtimeFile('graph_link_resolving.dart',
+            interfaces.isEmpty ? dartResolverRuntime : '$dartResolverRuntime\n$dartResolverContext'));
+  }
   if (interfaces.isNotEmpty) {
-    output.add('client', 'graph_link_resolving.dart', data.runtimeFile('graph_link_resolving.dart', dartResolverRuntime));
+    add('client', 'GraphLinkDataRows', data.serializeOperations('GraphLinkDataRows', parser.rowsOperations));
   }
   final classes = _dataRoots(parser);
   for (final root in classes.values) {
@@ -363,11 +359,8 @@ void _typeScriptClient(GLParser parser, TypeScriptSerializer serializer, _Databa
   for (final options in parser.optionsTypes.values) {
     add('inputs', options.name, data.serializeOptions(options));
   }
-  for (final type in [...parser.writeResultTypes, ...parser.resolvedOnlyTypes]) {
+  for (final type in parser.writeResultTypes) {
     output.add('types', serializer.getFileNameFor(type), serializer.serializeTypeDefinition(type));
-  }
-  for (final definition in parser.resolvedOnlyEnums) {
-    output.add('enums', serializer.getFileNameFor(definition), serializer.serializeEnumDefinition(definition));
   }
   final interfaces = parser.resolverInterfaces;
   for (final entry in interfaces.entries) {
@@ -376,7 +369,13 @@ void _typeScriptClient(GLParser parser, TypeScriptSerializer serializer, _Databa
       if (call.resolver.keyClassName != null) add('resolvers', call.resolver.keyClassName!, data.serializeKeyClass(call.resolver));
     }
   }
-  if (interfaces.isNotEmpty) output.add('client', 'graph-link-resolving.ts', typeScriptResolverRuntime);
+  if (parser.resolvers.isNotEmpty) {
+    output.add('client', 'graph-link-resolving.ts',
+        interfaces.isEmpty ? typeScriptResolverRuntime : '$typeScriptResolverRuntime\n$typeScriptResolverContext');
+  }
+  if (interfaces.isNotEmpty) {
+    add('client', 'GraphLinkDataRows', data.serializeOperations('GraphLinkDataRows', parser.rowsOperations));
+  }
   final classes = _dataRoots(parser);
   for (final root in classes.values) {
     add('client', root.key, data.serializeOperations(root.key, root.value));
@@ -451,12 +450,8 @@ void _pythonClient(GLParser parser, PythonSerializer serializer, _DatabaseOutput
   for (final options in parser.optionsTypes.values) {
     add('inputs', options.name, data.serializeOptions(options));
   }
-  for (final type in [...parser.writeResultTypes, ...parser.resolvedOnlyTypes]) {
+  for (final type in parser.writeResultTypes) {
     addModel('types', type, serializer.serializeTypeDefinition(type));
-  }
-  for (final definition in parser.resolvedOnlyEnums) {
-    output.add('enums', serializer.getFileNameFor(definition), serializer.serializeEnumDefinition(definition));
-    exports.add(pythonExportLine('enums', serializer, definition.codeName, definition));
   }
   final interfaces = parser.resolverInterfaces;
   for (final entry in interfaces.entries) {
@@ -465,7 +460,10 @@ void _pythonClient(GLParser parser, PythonSerializer serializer, _DatabaseOutput
       if (call.resolver.keyClassName != null) add('resolvers', call.resolver.keyClassName!, data.serializeKeyClass(call.resolver));
     }
   }
-  if (interfaces.isNotEmpty) output.add('client', 'graph_link_resolving.py', pythonResolverRuntime);
+  if (parser.resolvers.isNotEmpty) output.add('client', 'graph_link_resolving.py', pythonResolverRuntime);
+  if (interfaces.isNotEmpty) {
+    add('client', 'GraphLinkDataRows', data.serializeOperations('GraphLinkDataRows', parser.rowsOperations));
+  }
   final classes = _dataRoots(parser);
   for (final root in classes.values) {
     add('client', root.key, data.serializeOperations(root.key, root.value));
@@ -527,11 +525,8 @@ void _goClient(GLParser parser, GoSerializer serializer, _DatabaseOutput output,
   for (final options in parser.optionsTypes.values) {
     add(options.name, data.serializeOptions(options));
   }
-  for (final type in [...parser.writeResultTypes, ...parser.resolvedOnlyTypes]) {
+  for (final type in parser.writeResultTypes) {
     _addGo(output, serializer.getFileNameFor(type), serializer.serializeTypeDefinition(type));
-  }
-  for (final definition in parser.resolvedOnlyEnums) {
-    _addGo(output, serializer.getFileNameFor(definition), serializer.serializeEnumDefinition(definition));
   }
   final interfaces = parser.resolverInterfaces;
   for (final entry in interfaces.entries) {
@@ -540,7 +535,10 @@ void _goClient(GLParser parser, GoSerializer serializer, _DatabaseOutput output,
       if (call.resolver.keyClassName != null) add(call.resolver.keyClassName!, data.serializeKeyClass(call.resolver));
     }
   }
-  if (interfaces.isNotEmpty) runtime('graph_link_resolving.go', goResolverRuntime);
+  if (parser.resolvers.isNotEmpty) {
+    runtime('graph_link_resolving.go', interfaces.isEmpty ? goResolverRuntime : '$goResolverRuntime$goResolverContext');
+  }
+  if (interfaces.isNotEmpty) add('GraphLinkDataRows', data.serializeOperations('GraphLinkDataRows', parser.rowsOperations));
   final classes = _dataRoots(parser);
   for (final root in classes.values) {
     add(root.key, data.serializeOperations(root.key, root.value));

@@ -67,7 +67,7 @@ directive @glField(name: String) on FIELD_DEFINITION
 directive @glFilter(entity: String!) on INPUT_OBJECT
 directive @glPatch(entity: String!) on INPUT_OBJECT
 directive @glAllowEmptyFilter on FIELD_DEFINITION
-directive @glResolved(by: [String!], batch: Boolean) on FIELD_DEFINITION
+directive @glResolved(by: [String!], byType: String, infer: Boolean, batch: Boolean) on FIELD_DEFINITION
 directive @glData(entity: String, native: String, nativeFile: String) on FIELD_DEFINITION | OBJECT
 
 # REST operations

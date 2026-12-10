@@ -301,21 +301,23 @@ class KotlinDataSerializer {
 
   KotlinDataResolverSerializer get resolving => KotlinDataResolverSerializer(this);
 
-  /// The entities whose resolvers [operations] call.
-  List<GLTypeDefinition> resolvedEntitiesOf(List<GLDataProjection> operations) => {
-        for (final operation in operations)
-          for (final call in grammar.resolvedCallsOf(operation)) call.resolver.entity
-      }.toList();
+  List<GLTypeDefinition> resolvedEntitiesOf(List<GLDataProjection> operations) =>
+      grammar.handWrittenEntitiesOf(operations);
+
+  bool _resolves(List<GLDataProjection> operations) =>
+      operations.any((operation) => grammar.resolvedCallsOf(operation).isNotEmpty);
 
   List<String> _resolverParameters(List<GLTypeDefinition> entities) =>
       [for (final entity in entities) '${resolving.variableOf(entity)}: ${grammar.resolverInterfaceName(entity)}'];
 
-  /// The class of the client methods for the operations of one root: queries or mutations.
+  /// The class of the client methods for the operations of one root: queries, mutations or rows.
   String serializeOperations(String className, List<GLDataProjection> operations, Iterable<String> packages) {
-    final entities = resolvedEntitiesOf(operations);
     final fields = [
       'adapter: GLDbAdapter',
-      if (entities.isNotEmpty) ...['client: GraphLinkDataClient', ..._resolverParameters(entities)],
+      if (_resolves(operations)) ...[
+        'client: GraphLinkDataClient',
+        ..._resolverParameters(resolvedEntitiesOf(operations)),
+      ],
     ];
     return [
       for (final subPackage in packages) 'import $_package.$subPackage.*',
@@ -334,18 +336,44 @@ class KotlinDataSerializer {
   /// [classes] maps each field of the client to the class of its operations and what they call.
   String serializeClient(Map<String, MapEntry<String, List<GLDataProjection>>> classes, Iterable<String> packages) {
     final entities = resolvedEntitiesOf([for (final operations in classes.values) ...operations.value]);
+    final rows = entities.isNotEmpty;
     String construct(MapEntry<String, List<GLDataProjection>> operations) {
       final used = resolvedEntitiesOf(operations.value);
-      final arguments = ['adapter', if (used.isNotEmpty) ...['this', ...used.map(resolving.variableOf)]];
+      final arguments = [
+        'adapter',
+        if (_resolves(operations.value)) ...['this', ...used.map(resolving.variableOf)],
+      ];
       return '${operations.key}(${arguments.join(', ')})';
     }
 
+    final parameters = ['adapter: GLDbAdapter', ..._resolverParameters(entities)];
+    final names = ['adapter', ...entities.map(resolving.variableOf)];
+    final operations = [
+      for (final entry in classes.entries) 'val ${entry.key}: ${entry.value.key} = ${construct(entry.value)}'
+    ];
     return [
-      if (entities.isNotEmpty) ...[for (final subPackage in packages) 'import $_package.$subPackage.*', ''],
-      _utils.kotlinClass(
-          name: 'GraphLinkDataClient',
-          params: ['adapter: GLDbAdapter', ..._resolverParameters(entities)],
-          body: [for (final entry in classes.entries) 'val ${entry.key}: ${entry.value.key} = ${construct(entry.value)}']),
+      if (rows) ...[for (final subPackage in packages) 'import $_package.$subPackage.*', ''],
+      if (!rows)
+        _utils.kotlinClass(name: 'GraphLinkDataClient', params: parameters, body: [
+          if (grammar.resolvers.isNotEmpty) 'internal val path = GLResolutionPath.NONE',
+          ...operations,
+        ])
+      else
+        _utils.kotlinClass(name: 'GraphLinkDataClient private constructor', params: [
+          for (final parameter in parameters) 'private val $parameter',
+          'internal val path: GLResolutionPath',
+        ], body: [
+          'constructor(${parameters.join(', ')}) : this(${[...names, 'GLResolutionPath.NONE'].join(', ')})',
+          '/** Reads of stored fields only: what a resolver uses. */',
+          'val rows: GraphLinkDataRows = GraphLinkDataRows(adapter)',
+          ...operations,
+          '/** The same client, for a resolver: reading through it cannot loop back into [below]. */',
+          _utils.createMethod(
+              returnType: 'GraphLinkDataClient',
+              methodName: 'within',
+              arguments: ['below: GLResolutionPath'],
+              statements: ['return GraphLinkDataClient(${[...names, 'below'].join(', ')})']),
+        ]),
     ].join('\n');
   }
 

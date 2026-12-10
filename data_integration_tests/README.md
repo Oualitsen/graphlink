@@ -27,6 +27,7 @@ sets the Dart command.
 | `fixtures/store_cases.json` | Documents shared by every language |
 | `<language>/` | Its `config.json` (`mongodbConfig` only) and suite; generated code is not committed |
 | `schema/users.graphql`, `cases/binder_cases.json` | The command contract (below) |
+| `schema/engine.graphql` | Generated and hand-written resolvers together (the resolution engine), all but Swift |
 
 ## Store cases
 

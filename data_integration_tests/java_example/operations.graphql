@@ -1,0 +1,5 @@
+query userNames { findUsers { ... _all_fields } }
+
+query usersWithOrders($filter: UserFilter) {
+  findUsers(filter: $filter) { name orders { total status } }
+}

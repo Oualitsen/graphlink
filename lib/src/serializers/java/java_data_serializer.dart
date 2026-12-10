@@ -388,22 +388,21 @@ class JavaDataSerializer {
 
   JavaDataResolverSerializer get resolving => JavaDataResolverSerializer(this);
 
-  /// The entities whose resolvers [operations] call.
-  List<GLTypeDefinition> resolvedEntitiesOf(List<GLDataProjection> operations) => {
-        for (final operation in operations)
-          for (final call in grammar.resolvedCallsOf(operation)) call.resolver.entity
-      }.toList();
+  List<GLTypeDefinition> resolvedEntitiesOf(List<GLDataProjection> operations) =>
+      grammar.handWrittenEntitiesOf(operations);
+
+  bool _resolves(List<GLDataProjection> operations) =>
+      operations.any((operation) => grammar.resolvedCallsOf(operation).isNotEmpty);
 
   List<String> _resolverArguments(List<GLTypeDefinition> entities) =>
       [for (final entity in entities) '${grammar.resolverInterfaceName(entity)} ${resolving.variableOf(entity)}'];
 
-  /// The class of the client methods for the operations of one root: queries or mutations.
+  /// The class of the client methods for the operations of one root: queries, mutations or rows.
   String serializeOperations(String className, List<GLDataProjection> operations, Iterable<String> packages) {
     final utils = serializer.codeGenUtils;
-    final entities = resolvedEntitiesOf(operations);
     final fields = [
       'GLDbAdapter adapter',
-      if (entities.isNotEmpty) ...['GraphLinkDataClient client', ..._resolverArguments(entities)],
+      if (_resolves(operations)) ...['GraphLinkDataClient client', ..._resolverArguments(resolvedEntitiesOf(operations))],
     ];
     return [
       for (final subPackage in packages) 'import $_package.$subPackage.*;',
@@ -431,26 +430,61 @@ class JavaDataSerializer {
   String serializeClient(Map<String, MapEntry<String, List<GLDataProjection>>> classes, Iterable<String> packages) {
     final utils = serializer.codeGenUtils;
     final entities = resolvedEntitiesOf([for (final operations in classes.values) ...operations.value]);
+    final resolves = grammar.resolvers.isNotEmpty;
+    final rows = entities.isNotEmpty;
     String construct(MapEntry<String, List<GLDataProjection>> operations) {
       final used = resolvedEntitiesOf(operations.value);
-      final arguments = ['adapter', if (used.isNotEmpty) ...['this', ...used.map(resolving.variableOf)]];
+      final arguments = [
+        'adapter',
+        if (_resolves(operations.value)) ...['this', ...used.map(resolving.variableOf)],
+      ];
       return 'new ${operations.key}(${arguments.join(', ')})';
     }
 
+    final parameters = ['GLDbAdapter adapter', ..._resolverArguments(entities)];
+    final names = ['adapter', ...entities.map(resolving.variableOf)];
+    final assignments = [
+      for (final entity in entities)
+        'java.util.Objects.requireNonNull(${resolving.variableOf(entity)}, "${resolving.variableOf(entity)}");',
+      if (rows) 'this.rows = new GraphLinkDataRows(adapter);',
+      for (final entry in classes.entries) 'this.${entry.key} = ${construct(entry.value)};',
+    ];
     return [
       if (entities.isNotEmpty) ...[for (final subPackage in packages) 'import $_package.$subPackage.*;', ''],
       utils.createClass(className: 'GraphLinkDataClient', statements: [
         for (final entry in classes.entries) 'public final ${entry.value.key} ${entry.key};',
+        if (rows) ...[
+          '/** Reads of stored fields only: what a resolver uses. */',
+          'public final GraphLinkDataRows rows;',
+        ],
+        if (resolves) 'final GLResolutionPath path;',
+        if (rows) ...[for (final parameter in parameters) 'private final $parameter;'],
         '',
-        utils.createMethod(
-            returnType: 'public',
-            methodName: 'GraphLinkDataClient',
-            arguments: ['GLDbAdapter adapter', ..._resolverArguments(entities)],
-            statements: [
-              for (final entity in entities)
-                'java.util.Objects.requireNonNull(${resolving.variableOf(entity)}, "${resolving.variableOf(entity)}");',
-              for (final entry in classes.entries) 'this.${entry.key} = ${construct(entry.value)};',
-            ]),
+        if (!rows)
+          utils.createMethod(returnType: 'public', methodName: 'GraphLinkDataClient', arguments: parameters, statements: [
+            if (resolves) 'this.path = GLResolutionPath.NONE;',
+            ...assignments,
+          ])
+        else ...[
+          utils.createMethod(returnType: 'public', methodName: 'GraphLinkDataClient', arguments: parameters, statements: [
+            'this(${[...names, 'GLResolutionPath.NONE'].join(', ')});',
+          ]),
+          utils.createMethod(
+              returnType: 'private',
+              methodName: 'GraphLinkDataClient',
+              arguments: [...parameters, 'GLResolutionPath path'],
+              statements: [
+                for (final name in names) 'this.$name = $name;',
+                'this.path = path;',
+                ...assignments,
+              ]),
+          '/** The same client, for a resolver: reading through it cannot loop back into [below]. */',
+          utils.createMethod(
+              returnType: 'GraphLinkDataClient',
+              methodName: 'within',
+              arguments: ['GLResolutionPath below'],
+              statements: ['return new GraphLinkDataClient(${[...names, 'below'].join(', ')});']),
+        ],
       ]),
     ].join('\n');
   }

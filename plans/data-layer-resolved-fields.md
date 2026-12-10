@@ -1,5 +1,7 @@
 # Data layer: resolved fields
 
+> Changed 2026-12-10 by `data-layer-resolution-engine.md`: resolution follows the selection, hand-written resolvers fill one level and return rows, one method per field. Its table "What this changes in other plans" lists the rules here that no longer hold.
+
 Status: design settled 2026-12-04. IR and Java output with hand-written resolvers built 2026-12-05 (see "Built in
 Java"); the other languages still fail on a schema that uses `@glResolved`. Open points at the end. Replaces the lazy-getter draft
 (`data-layer-lazy.md`, see "Considered and set aside").

@@ -1,0 +1,47 @@
+type User @glEntity(name: "users") {
+  id: ID! @glId
+  name: String! @glField(name: "user_name")
+  orders: [Order!] @glResolved(by: ["userId"], byType: "Order")
+  profile: Profile @glResolved(by: ["userId"], byType: "Profile")
+}
+
+type Order @glEntity(name: "orders") {
+  id: ID! @glId
+  userId: ID! @glField(name: "user_id")
+  total: Int!
+  user: User @glResolved(by: ["userId"])
+  items: [Item!] @glResolved(infer: false)
+}
+
+type Item @glEntity(name: "items") {
+  id: ID! @glId
+  orderId: ID!
+  sku: String!
+  order: Order @glResolved(by: ["orderId"], infer: false)
+}
+
+type Profile @glEntity(name: "profiles") { id: ID! @glId userId: ID! bio: String }
+
+type Employee @glEntity(name: "employees") {
+  id: ID! @glId
+  name: String!
+  managerId: ID
+  reports: [Employee!] @glResolved(infer: false)
+}
+
+input UserFilter @glFilter(entity: "User") { id: ID name: String }
+input OrderFilter @glFilter(entity: "Order") { id: ID }
+input ItemFilter @glFilter(entity: "Item") { orderId: ID }
+input EmployeeFilter @glFilter(entity: "Employee") { name: String managerId: ID }
+input UserPatch @glPatch(entity: "User") { name: String }
+
+extend type Query {
+  findUsers(filter: UserFilter): [User!]! @glData(entity: "User")
+  findOrders(filter: OrderFilter): [Order!]! @glData(entity: "Order")
+  findItems(filter: ItemFilter): [Item!]! @glData(entity: "Item")
+  findEmployees(filter: EmployeeFilter): [Employee!]! @glData(entity: "Employee")
+}
+
+extend type Mutation {
+  renameUser(filter: UserFilter!, patch: UserPatch!): User @glData(entity: "User")
+}

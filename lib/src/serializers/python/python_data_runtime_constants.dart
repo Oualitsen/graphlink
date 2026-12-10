@@ -191,10 +191,11 @@ class GLUpdate:
 const pythonResolverRuntime = r'''
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, Hashable, List, Optional, TYPE_CHECKING, TypeVar
+from typing import Any, Callable, Dict, Hashable, List, Optional, Tuple, TYPE_CHECKING, TypeVar
 
 if TYPE_CHECKING:
     from .graph_link_data_client import GraphLinkDataClient
+    from .graph_link_data_rows import GraphLinkDataRows
 
 Doc = Dict[str, Any]
 K = TypeVar("K", bound=Hashable)
@@ -221,19 +222,54 @@ class GLSelection:
 
 
 class GLDbContext:
-    """What a resolver gets besides the keys: the client that runs the operation, and what is selected under the field."""
+    """
+    What a resolver gets besides the keys. Read with rows, which resolves nothing. client is for a value computed from
+    resolved fields. selection says what the operation selects under the field.
+    """
 
-    def __init__(self, client: "GraphLinkDataClient", selection: GLSelection) -> None:
+    def __init__(self, client: "GraphLinkDataClient", rows: "GraphLinkDataRows", selection: GLSelection) -> None:
         self.client = client
+        self.rows = rows
         self.selection = selection
 
 
 class GLResolveException(Exception):
-    """A resolver returned nothing for a field that cannot be None."""
+    """A resolved field could not be filled."""
+
+
+class GLResolutionPath:
+    """The resolved fields being filled above a read, with their keys."""
+
+    NONE: "GLResolutionPath"
+
+    def __init__(self, steps: Tuple[Tuple[str, Dict[Any, None]], ...]) -> None:
+        self._steps = steps
+
+    def extend(self, field: str, keys: List[Any]) -> "GLResolutionPath":
+        return GLResolutionPath(self._steps + ((field, dict.fromkeys(keys)),))
+
+    def check(self, field: str, keys: List[Any]) -> None:
+        """Fails when one of the keys is already being resolved above: a resolver read it through the client."""
+        for resolving, held in self._steps:
+            if resolving != field:
+                continue
+            for key in keys:
+                if key in held:
+                    raise GLResolveException(
+                        f"{field} resolves back into itself for key {key}: {self._describe(key)}. Read with context.rows."
+                    )
+
+    def _describe(self, key: Any) -> str:
+        return " → ".join(
+            f"{field}[{key if key in held or not held else next(iter(held))}]" for field, held in self._steps
+        )
+
+
+GLResolutionPath.NONE = GLResolutionPath(())
 
 
 class GLResolving:
-    """Fills a resolved field on stored documents, asking for each key once."""
+    """Fills resolved fields into stored documents: one call per field and level, with every distinct key."""
 
     @staticmethod
     def copies(documents: List[Doc]) -> List[Doc]:
@@ -243,16 +279,60 @@ class GLResolving:
     def resolve(
         documents: List[Doc],
         field: str,
+        name: str,
+        inherited: GLResolutionPath,
+        above: GLResolutionPath,
         key: Callable[[Doc], Optional[K]],
-        resolver: Callable[[List[K]], Dict[K, Optional[V]]],
-        missing: Callable[[Optional[K]], V],
-    ) -> None:
+        resolver: Callable[[List[K], GLResolutionPath], Dict[K, Any]],
+        missing: Callable[[Optional[K]], Any],
+    ) -> GLResolutionPath:
+        """Returns the resolution path below the field."""
         keys = [key(document) for document in documents]
         distinct = list(dict.fromkeys(value for value in keys if value is not None))
-        found: Dict[K, Optional[V]] = dict(resolver(distinct)) if distinct else {}
+        inherited.check(name, distinct)
+        below = above.extend(name, distinct)
+        found: Dict[K, Any] = dict(resolver(distinct, below)) if distinct else {}
         for document, value in zip(documents, keys):
             resolved = None if value is None else found.get(value)
             document[field] = resolved if resolved is not None else missing(value)
+        return below
+
+    @staticmethod
+    def documents(parents: List[Doc], field: str) -> List[Doc]:
+        """The documents a resolved field holds, in whatever lists."""
+        found: List[Doc] = []
+
+        def add(value: Any) -> None:
+            if isinstance(value, list):
+                for element in value:
+                    add(element)
+            elif isinstance(value, dict):
+                found.append(value)
+
+        for parent in parents:
+            add(parent.get(field))
+        return found
+
+    @staticmethod
+    def stored(found: Dict[K, V], store: Callable[[V], Any]) -> Dict[K, Any]:
+        return {key: None if value is None else store(value) for key, value in found.items()}
+
+    @staticmethod
+    def group_many(rows: List[Doc], key: Callable[[Doc], K]) -> Dict[K, Any]:
+        found: Dict[K, Any] = {}
+        for row in rows:
+            found.setdefault(key(row), []).append(row)
+        return found
+
+    @staticmethod
+    def group_one(rows: List[Doc], field: str, key: Callable[[Doc], K]) -> Dict[K, Any]:
+        found: Dict[K, Any] = {}
+        for row in rows:
+            value = key(row)
+            if value in found:
+                raise GLResolveException(f"{field} has more than one value for {value}")
+            found[value] = row
+        return found
 
     @staticmethod
     def each(keys: List[K], resolver: Callable[[K], V]) -> Dict[K, V]:
@@ -262,7 +342,7 @@ class GLResolving:
     @staticmethod
     def required(field: str) -> Callable[[Any], Any]:
         def fail(key: Any) -> Any:
-            raise GLResolveException(f"{field} has a null key" if key is None else f"{field} has no value for {key!r}")
+            raise GLResolveException(f"{field} has a null key" if key is None else f"{field} has no value for {key}")
 
         return fail
 ''';

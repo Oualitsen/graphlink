@@ -1,0 +1,8 @@
+{
+  "schemaPaths": ["schema.graphql", "operations.graphql"],
+  "typeMappings": { "DateTime": "String" },
+  "outputDir": "src/main/java/dev/graphlink/example/generated",
+  "mongodbConfig": {
+    "java": { "packageName": "dev.graphlink.example.generated" }
+  }
+}

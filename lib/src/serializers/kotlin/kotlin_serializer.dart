@@ -618,9 +618,7 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
 
   String _generateFromJson(List<GLField> fields, String token, GLToken context) {
     final assignments = fields
-        .map((f) => storing && grammar.isResolved(f)
-            ? '${f.codeName} = map["${f.name.token}"] as ${serializeType(f.type)}'
-            : forField(f, () => '${f.codeName} = ${fromJsonExpr(f.type, storedValueOf(f, 'map', (key) => 'map["$key"]'))}'))
+        .map((f) => forField(f, () => '${f.codeName} = ${fromJsonExpr(f.type, storedValueOf(f, 'map', (key) => 'map["$key"]'))}'))
         .toList();
     final checks = _requiredFieldChecks(fields, context);
     final name = storing ? 'fromStore' : 'fromJson';

@@ -1,3 +1,4 @@
+import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/exceptions/parse_exception.dart';
 import 'package:graphlink/src/model/built_in_dirctive_definitions.dart';
 import 'package:graphlink/src/model/gl_field.dart';
@@ -57,7 +58,9 @@ extension GLExpandGrammarExtension on GLParser {
         if (!typeRequiresProjection(field.type)) continue;
         if (field.type.nullable) continue;
         if (isFieldCyclic(type.token, field.type.inlineType.token)) {
-          type.replaceField(_nullableEdge(field));
+          final edge = _nullableEdge(field);
+          type.replaceField(edge);
+          moveResolver(field, edge);
         }
       }
     }

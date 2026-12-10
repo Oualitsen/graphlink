@@ -180,8 +180,11 @@ class GLUpdate {
 /// Written only when the client calls resolvers.
 const kotlinResolverRuntime = <String, String>{
   'GLDbContext': r'''
-/** What a resolver gets besides the keys: the client that runs the operation, and what is selected under the field. */
-class GLDbContext(val client: GraphLinkDataClient, val selection: GLSelection)
+/**
+ * What a resolver gets besides the keys. Read with `rows`, which resolves nothing. `client` is for a value computed from
+ * resolved fields. `selection` says what the operation selects under the field.
+ */
+class GLDbContext(val client: GraphLinkDataClient, val rows: GraphLinkDataRows, val selection: GLSelection)
 ''',
   'GLSelection': r'''
 /** The selected paths, each with its stored path: null for what is not stored with the target. */
@@ -198,28 +201,91 @@ class GLSelection(paths: Map<String, Any?>) {
 }
 ''',
   'GLResolveException': r'''
-/** A resolver returned nothing for a field that cannot be null. */
+/** A resolved field could not be filled. */
 class GLResolveException(message: String) : RuntimeException(message)
 ''',
+  'GLResolutionPath': r'''
+/** The resolved fields being filled above a read, with their keys. */
+class GLResolutionPath private constructor(private val steps: List<Pair<String, Set<Any?>>>) {
+    fun with(field: String, keys: Collection<Any?>): GLResolutionPath = GLResolutionPath(steps + (field to keys.toSet()))
+
+    /** Fails when one of [keys] is already being resolved above: a resolver read it through the client. */
+    fun check(field: String, keys: Collection<Any?>) {
+        for ((resolving, held) in steps) {
+            if (resolving != field) continue
+            for (key in keys) {
+                if (key in held) {
+                    throw GLResolveException(
+                        "$field resolves back into itself for key $key: ${describe(key)}. Read with context.rows.",
+                    )
+                }
+            }
+        }
+    }
+
+    private fun describe(key: Any?): String = steps.joinToString(" → ") { (field, held) ->
+        "$field[${if (key in held || held.isEmpty()) key else held.first()}]"
+    }
+
+    companion object {
+        val NONE = GLResolutionPath(emptyList())
+    }
+}
+''',
   'GLResolving': r'''
-/** Fills a resolved field on stored documents, asking for each key once. */
+/** Fills resolved fields into stored documents: one call per field and level, with every distinct key. */
 object GLResolving {
     fun copies(documents: List<Map<String, Any?>>): List<MutableMap<String, Any?>> = documents.map { LinkedHashMap(it) }
 
-    suspend fun <K : Any, V> resolve(
+    /** Returns the resolution path below the field. */
+    suspend fun <K : Any> resolve(
         documents: List<MutableMap<String, Any?>>,
         field: String,
+        name: String,
+        inherited: GLResolutionPath,
+        above: GLResolutionPath,
         key: (Map<String, Any?>) -> K?,
-        resolver: suspend (List<K>) -> Map<K, V?>,
-        missing: (K?) -> V,
-    ) {
+        resolver: suspend (List<K>, GLResolutionPath) -> Map<out K?, Any?>,
+        missing: (K?) -> Any?,
+    ): GLResolutionPath {
         val keys = documents.map(key)
         val distinct = keys.filterNotNull().distinct()
-        val found = if (distinct.isEmpty()) emptyMap() else resolver(distinct)
+        inherited.check(name, distinct)
+        val below = above.with(name, distinct)
+        val found: Map<out K?, Any?> = if (distinct.isEmpty()) emptyMap() else resolver(distinct, below)
         for ((i, document) in documents.withIndex()) {
             val value = keys[i]
             document[field] = (if (value == null) null else found[value]) ?: missing(value)
         }
+        return below
+    }
+
+    /** The documents a resolved field holds, in whatever lists, made writable in place. */
+    fun documents(parents: List<MutableMap<String, Any?>>, field: String): List<MutableMap<String, Any?>> {
+        val found = ArrayList<MutableMap<String, Any?>>()
+        for (parent in parents) parent[field] = open(parent[field], found)
+        return found
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun open(value: Any?, found: MutableList<MutableMap<String, Any?>>): Any? = when (value) {
+        is List<*> -> value.map { open(it, found) }
+        is Map<*, *> -> LinkedHashMap(value as Map<String, Any?>).also { found.add(it) }
+        else -> value
+    }
+
+    fun <K, V : Any> stored(found: Map<K, V?>, store: (V) -> Any?): Map<K, Any?> =
+        found.mapValues { (_, value) -> value?.let(store) }
+
+    fun <K> groupMany(rows: List<Map<String, Any?>>, key: (Map<String, Any?>) -> K): Map<K, Any?> = rows.groupBy(key)
+
+    fun <K> groupOne(rows: List<Map<String, Any?>>, field: String, key: (Map<String, Any?>) -> K): Map<K, Any?> {
+        val found = LinkedHashMap<K, Any?>()
+        for (row in rows) {
+            val value = key(row)
+            if (found.put(value, row) != null) throw GLResolveException("$field has more than one value for $value")
+        }
+        return found
     }
 
     /** One call per key. */
@@ -229,7 +295,7 @@ object GLResolving {
         return found
     }
 
-    fun <K, V> required(field: String): (K?) -> V = { key ->
+    fun <K> required(field: String): (K?) -> Any? = { key ->
         throw GLResolveException(field + if (key == null) " has a null key" else " has no value for $key")
     }
 }

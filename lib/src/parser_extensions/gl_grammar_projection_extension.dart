@@ -660,7 +660,7 @@ extension GLGrammarProjectionExtension on GLParser {
   GLTypeDefinition _createInterfaceLevelProjection(GLInterfaceDefinition type,
       Map<String, GLProjection> projectionMap, List<GLDirectiveValue> directives) {
     final member = getTypesImplementing(type).first.token;
-    final projections = _collectProjection(projectionMap, member);
+    final projections = collectProjection(projectionMap, member);
     final fields = <GLField>[];
     for (final field in type.fields) {
       final projection = projections[field.name.token];
@@ -753,7 +753,7 @@ extension GLGrammarProjectionExtension on GLParser {
       TypeWithInterface? result;
       final couples =  <TypeWithInterface>[];
       for (var it in implementationTypes) {
-        var projections = _collectProjection(projectionMap, it.token);
+        var projections = collectProjection(projectionMap, it.token);
         if (projections.isNotEmpty) {
 
           result = createProjectedTypeOnType(
@@ -826,7 +826,7 @@ extension GLGrammarProjectionExtension on GLParser {
     var src = [...realType.fields];
 
     var result = <GLField>[];
-    var projections = _collectProjection(projectionMap, onTypeName);
+    var projections = collectProjection(projectionMap, onTypeName);
     addResolverKeys(realType, projections);
 
     for (var field in src) {
@@ -922,7 +922,7 @@ extension GLGrammarProjectionExtension on GLParser {
       return result;
     }
 
-    var projections = _collectProjection(projectionMap, type.token);
+    var projections = collectProjection(projectionMap, type.token);
     for (var field in type.fields) {
       var projection = projections[field.name.token];
       if (projection == null) continue;
@@ -1025,7 +1025,7 @@ extension GLGrammarProjectionExtension on GLParser {
       return;
     }
 
-    var projections = _collectProjection(projectionMap, type.token);
+    var projections = collectProjection(projectionMap, type.token);
     for (var field in type.fields) {
       var projection = projections[field.name.token];
       if (projection == null) continue;
@@ -1114,7 +1114,7 @@ extension GLGrammarProjectionExtension on GLParser {
 
   /// The fields [projections] selects on [onTypeName], with spreads and inline fragments flattened. The fields of a
   /// fragment under `@include` / `@skip` carry that [condition] too.
-  Map<String, GLProjection> _collectProjection(
+  Map<String, GLProjection> collectProjection(
       Map<String, GLProjection> projections, String onTypeName,
       [GLDirectiveValue? condition]) {
     var result = <String, GLProjection>{};
@@ -1128,12 +1128,12 @@ extension GLGrammarProjectionExtension on GLParser {
       if (v.isFragmentReference) {
         var fragment = getFragmentByName(v.fragmentName!)!;
         if (!_appliesTo(fragment.onTypeName.token, onTypeName)) return;
-        _collectProjection(fragment.block.projections, onTypeName, _conditionOf(v) ?? condition).forEach(add);
+        collectProjection(fragment.block.projections, onTypeName, _conditionOf(v) ?? condition).forEach(add);
       } else if (v is GLInlineFragmentsProjection) {
         v.inlineFragments
             .where((inline) => _appliesTo(inline.onTypeName.token, onTypeName))
             .forEach((inline) {
-          _collectProjection(inline.block.projections, onTypeName, _conditionOf(inline) ?? condition).forEach(add);
+          collectProjection(inline.block.projections, onTypeName, _conditionOf(inline) ?? condition).forEach(add);
         });
       } else {
         add(k, condition == null || v.hasInculeOrSkipDiretives ? v : v.withDirective(condition));
@@ -1183,8 +1183,7 @@ extension GLGrammarProjectionExtension on GLParser {
   Map<String, GLProjection> _withMatchedField(GLField field, Map<String, GLProjection> selected) {
     final matched = resolverOf(field)?.relation?.matchedField;
     if (matched == null || _isSoleAllFieldsSpread(selected)) return selected;
-    return {...selected}..putIfAbsent(matched.name.token,
-        () => GLProjection(fragmentName: null, token: matched.name, alias: null, block: null, directives: []));
+    return {...selected}..putIfAbsent(matched.name.token, () => plainProjection(matched));
   }
 
   GLType _createTypeFrom(GLType orig, GLType inline) {

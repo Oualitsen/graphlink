@@ -16,7 +16,8 @@ import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart'
 /// One root field of a client-style operation on data fields: its selection is what the store returns.
 class GLDataProjection {
   final GLQueryDefinition query;
-  final GLQueryElement element;
+  /// Null for a rows twin, which selects nothing resolved.
+  final GLQueryElement? element;
   final GLDataOperation operation;
 
   /// The collection or table of the entity.
@@ -59,10 +60,13 @@ extension GLGrammarDataProjectionExtension on GLParser {
         if (selected.containsKey(field.name.token)) ...?resolverOf(field)?.keyFields
     ];
     for (final key in keys) {
-      selected.putIfAbsent(key.name.token,
-          () => GLProjection(fragmentName: null, token: key.name, alias: null, block: null, directives: []));
+      selected.putIfAbsent(key.name.token, () => plainProjection(key));
     }
   }
+
+  /// The selection of [field] alone, as if the operation had written it.
+  GLProjection plainProjection(GLField field) =>
+      GLProjection(fragmentName: null, token: field.name, alias: null, block: null, directives: []);
 
   /// A field of a projected store type keeps what says how [source] is stored.
   void copyStoreDirectives(GLTypeDefinition type, GLField source, GLField projected) {
@@ -113,6 +117,31 @@ extension GLGrammarDataProjectionExtension on GLParser {
         (dataProjections[query] ??= []).add(_projectionOf(query, element, operation, fail));
       }
     }
+    registerRowTypes();
+  }
+
+  /// The reads a resolver uses: one per data query, with its arguments, returning row types and resolving nothing.
+  /// Only generated when a resolver is hand-written, since only a resolver needs them.
+  List<GLDataProjection> get rowsOperations {
+    if (resolverInterfaces.isEmpty) return const [];
+    final root = types[schema.getByQueryType(GLQueryType.query)];
+    return [
+      for (final field in root?.fields ?? const <GLField>[])
+        if (dataOperationOf(field) != null) _rowsOperationOf(field, dataOperationOf(field)!)
+    ];
+  }
+
+  GLDataProjection _rowsOperationOf(GLField field, GLDataOperation operation) {
+    final native = operation.native;
+    final documents = native?.returnsDocuments ?? _documentKinds.contains(operation.kind);
+    final returned = types[field.type.firstType.token];
+    final resultType = !documents || returned == null ? null : (isEntity(returned) ? rowTypeOf(returned) : returned);
+    return GLDataProjection(
+        GLQueryDefinition(field.name, [], field.arguments, [], GLQueryType.query), null, operation,
+        collection: collectionNameOf(operation.entity),
+        resultType: resultType,
+        storedPaths: resultType == null || native != null ? null : storedPathsOf(resultType),
+        variables: {for (final argument in field.arguments) argument: argument.token});
   }
 
   void _rejectUnsupportedRoot(GLQueryElement element, Never Function(String) fail) {

@@ -1,0 +1,4 @@
+query userOrders { findUsers { name orders { total items { sku } } } }
+query userDeep { findUsers { name orders { user { orders { total } } } } }
+query userProfiles { findUsers { name profile { bio } } }
+query orderTotals { findOrders { total } }

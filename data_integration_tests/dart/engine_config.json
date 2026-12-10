@@ -1,0 +1,12 @@
+{
+  "schemaPaths": [
+    "../schema/engine.graphql",
+    "../schema/engine_operations.graphql"
+  ],
+  "outputDir": "lib/clients/engine",
+  "mongodbConfig": {
+    "dart": {
+      "packageName": "data_store_tests"
+    }
+  }
+}

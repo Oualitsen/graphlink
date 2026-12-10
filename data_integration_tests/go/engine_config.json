@@ -1,0 +1,15 @@
+{
+  "schemaPaths": [
+    "../schema/engine.graphql",
+    "../schema/engine_operations.graphql"
+  ],
+  "typeMappings": {
+    "ID": "string"
+  },
+  "outputDir": "clients/engine",
+  "mongodbConfig": {
+    "go": {
+      "packageName": "engine"
+    }
+  }
+}

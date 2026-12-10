@@ -295,7 +295,7 @@ class DartSerializer extends GLSerializer with JsonExpressions {
     if (!storing && !grammar.restReachableTypeNames.contains(token)) return const [];
     return [
       for (final field in fields)
-        if (!field.type.nullable && field.initialValue == null && !storesColumns(field) && !(storing && grammar.isResolved(field)))
+        if (!field.type.nullable && field.initialValue == null && !storesColumns(field))
           codeGenUtils.inlineIfStatement(
             condition: "json['${wireKeyOf(field)}'] == null",
             statement: "throw FormatException('$token.${field.name} is missing or null in the ${storing ? 'stored document' : 'response'}');",
@@ -322,9 +322,8 @@ class DartSerializer extends GLSerializer with JsonExpressions {
 
   String fieldToJson(GLField field) => "'${wireKeyOf(field)}': ${toJsonExpr(field.type, field.codeName)}";
 
-  String fieldFromJson(GLField field) => storing && grammar.isResolved(field)
-      ? "${field.codeName}: json['${field.name.token}'] as ${serializeType(field.type)}"
-      : "${field.codeName}: ${fromJsonExpr(field.type, storedValueOf(field, 'json', (key) => "json['$key']"))}";
+  String fieldFromJson(GLField field) =>
+      "${field.codeName}: ${fromJsonExpr(field.type, storedValueOf(field, 'json', (key) => "json['$key']"))}";
 
   @override
   String listToJson(GLType list, String value, String element, String body, GLImportSink? context) =>

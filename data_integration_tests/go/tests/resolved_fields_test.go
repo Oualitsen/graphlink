@@ -12,7 +12,6 @@ import (
 	db "graphlink.dev/storetests/clients/resolved"
 )
 
-// resolvers reads the orders through the client the context carries.
 type resolvers struct {
 	t            *testing.T
 	calls        []string
@@ -20,32 +19,29 @@ type resolvers struct {
 	withoutStats bool
 }
 
-func (r *resolvers) Orders_TotalUserUserId(c contextType, dbctx db.GLDbContext, keys []string) (map[string][]db.Order_TotalUserUserId, error) {
+func (r *resolvers) Orders(c contextType, dbctx db.GLDbContext, keys []string) (map[string][]db.OrderRow, error) {
 	r.calls = append(r.calls, fmt.Sprintf("orders %d %v", len(keys), dbctx.Selection.StorePaths()))
-	found := map[string][]db.Order_TotalUserUserId{}
-	for _, key := range keys {
-		orders, err := dbctx.Client.Queries.PlainOrders(c, &db.OrderFilter{UserId: p(key)}, nil)
-		if err != nil {
-			return nil, err
-		}
-		for _, order := range orders {
-			found[key] = append(found[key], db.Order_TotalUserUserId{UserId: key, Total: order.Total,
-				User: &db.User_Name{Name: fmt.Sprintf("owner of %d", order.Total)}})
-		}
+	rows, err := dbctx.Rows.FindOrders(c, &db.OrderFilter{UserIdFilter: &db.GlidFilter{In: keys}}, nil)
+	if err != nil {
+		return nil, err
+	}
+	found := map[string][]db.OrderRow{}
+	for _, row := range rows {
+		found[row.UserId] = append(found[row.UserId], row)
 	}
 	return found, nil
 }
 
-func (r *resolvers) Stats_Visits(_ contextType, dbctx db.GLDbContext, key db.UserStatsKey) (db.Stats_Visits, bool, error) {
+func (r *resolvers) Stats(_ contextType, dbctx db.GLDbContext, key db.UserStatsKey) (db.Stats, bool, error) {
 	r.calls = append(r.calls, fmt.Sprintf("stats %s %v", key.Region, dbctx.Selection.Paths()))
 	if r.withoutStats {
-		return db.Stats_Visits{}, false, nil
+		return db.Stats{}, false, nil
 	}
 	visits := 0
 	if key.Id == r.ann {
 		visits = 3
 	}
-	return db.Stats_Visits{Visits: visits}, true, nil
+	return db.Stats{Visits: visits}, true, nil
 }
 
 func (r *resolvers) Password(_ contextType, _ db.GLDbContext, keys []string) (map[string]*string, error) {
@@ -70,19 +66,17 @@ func (r *resolvers) Rank(_ contextType, _ db.GLDbContext, keys []db.Region) (map
 	return ranks, nil
 }
 
-func (r *resolvers) Orders(contextType, db.GLDbContext, []string) (map[string][]db.Order, error) {
-	r.calls = append(r.calls, "all orders")
-	return map[string][]db.Order{}, nil
-}
-
-func (r *resolvers) Stats(contextType, db.GLDbContext, db.UserStatsKey) (db.Stats, bool, error) {
-	r.calls = append(r.calls, "all stats")
-	return db.Stats{Visits: 1}, true, nil
-}
-
-func (r *resolvers) User(_ contextType, _ db.GLDbContext, keys []string) (map[string]*db.User, error) {
+func (r *resolvers) User(c contextType, dbctx db.GLDbContext, keys []string) (map[string]*db.UserRow, error) {
 	r.calls = append(r.calls, fmt.Sprintf("user %d", len(keys)))
-	return map[string]*db.User{}, nil
+	rows, err := dbctx.Rows.FindUsers(c, &db.UserFilter{IdFilter: &db.GlidFilter{In: keys}}, nil)
+	if err != nil {
+		return nil, err
+	}
+	found := map[string]*db.UserRow{}
+	for _, row := range rows {
+		found[row.Id] = p(row)
+	}
+	return found, nil
 }
 
 type resolvedFixture struct {
@@ -121,12 +115,12 @@ func resolvedClient(t *testing.T) *resolvedFixture {
 func TestResolvedOnlyWhatIsSelectedInOneCall(t *testing.T) {
 	f := resolvedClient(t)
 	found := must[[]db.User_IdNameOrders](t)(f.client.Queries.UserOrders(ctx, nil, nil))
-	equalSlices(t, []string{"orders 3 [userId amount]"}, f.resolvers.calls)
+	equalSlices(t, []string{"orders 3 [userId amount]", "user 2"}, f.resolvers.calls)
 	for _, user := range found {
 		switch user.Id {
 		case f.ann:
 			equal(t, 2, len(user.Orders))
-			equal(t, "owner of 10", user.Orders[0].User.Name)
+			equal(t, "ann", user.Orders[0].User.Name)
 		case f.bob:
 			if user.Orders == nil || len(user.Orders) != 0 {
 				t.Fatalf("expected an empty list, got %v", user.Orders)
@@ -189,7 +183,7 @@ func TestResolvedAWholeEntityAndTheDocumentOfAWrite(t *testing.T) {
 	f := resolvedClient(t)
 	user := must[*db.User](t)(f.client.Queries.FindUser(ctx, db.UserFilter{Name: p("ann")}, nil))
 	equal(t, "secret", *user.Password)
-	equal(t, 0, len(user.Orders))
+	equal(t, 2, len(user.Orders))
 	f.resolvers.calls = nil
 	renamed := must[*db.User](t)(f.client.Mutations.RenameUser(ctx, db.UserFilter{Id: p(f.ann)}, db.UserPatch{Name: p("anna")}, nil))
 	equal(t, "anna", renamed.Name)

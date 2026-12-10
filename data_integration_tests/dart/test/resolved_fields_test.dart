@@ -4,32 +4,27 @@ import 'package:test/test.dart';
 
 import 'mongo.dart';
 
-/// Reads the orders through the client the context carries, and records every call.
+/// Records every call.
 class Resolvers implements UserResolvers, OrderResolvers {
   final calls = <String>[];
   late String ann;
   bool withoutStats = false;
 
   @override
-  Future<Map<String, List<Order_TotalUserUserId>?>> orders_TotalUserUserId(GLDbContext context, List<String> keys) async {
+  Future<Map<String, List<OrderRow>>> orders(GLDbContext context, List<String> keys) async {
     calls.add('orders ${keys.length} ${context.selection.storePaths()}');
-    final found = <String, List<Order_TotalUserUserId>?>{};
-    for (final key in keys) {
-      final orders = await context.client.queries.plainOrders(filter: OrderFilter(userId: key));
-      if (orders.isEmpty) continue;
-      found[key] = [
-        for (final order in orders)
-          Order_TotalUserUserId(userId: key, total: order.total, user: User_Name(name: 'owner of ${order.total}'))
-      ];
+    final found = <String, List<OrderRow>>{};
+    for (final row in await context.rows.findOrders(filter: OrderFilter(userIdFilter: GlidFilter(in_: keys)))) {
+      found.putIfAbsent(row.userId, () => []).add(row);
     }
     return found;
   }
 
   @override
-  Future<Stats_Visits?> stats_Visits(GLDbContext context, UserStatsKey key) async {
+  Future<Stats?> stats(GLDbContext context, UserStatsKey key) async {
     calls.add('stats ${key.region.toJson()} ${context.selection.paths()}');
     if (withoutStats) return null;
-    return Stats_Visits(visits: key.id == ann ? 3 : 0);
+    return Stats(visits: key.id == ann ? 3 : 0);
   }
 
   @override
@@ -45,27 +40,16 @@ class Resolvers implements UserResolvers, OrderResolvers {
   }
 
   @override
-  Future<Map<Region, int?>> rank(GLDbContext context, List<Region> keys) async {
+  Future<Map<Region, int>> rank(GLDbContext context, List<Region> keys) async {
     calls.add('rank ${keys.map((r) => r.toJson()).toList()}');
     return {for (final region in keys) region: region == Region.north ? 1 : 2};
   }
 
   @override
-  Future<Map<String, List<Order>?>> orders(GLDbContext context, List<String> keys) async {
-    calls.add('all orders');
-    return {};
-  }
-
-  @override
-  Future<Stats?> stats(GLDbContext context, UserStatsKey key) async {
-    calls.add('all stats');
-    return const Stats(visits: 1);
-  }
-
-  @override
-  Future<Map<String, User?>> user(GLDbContext context, List<String> keys) async {
+  Future<Map<String, UserRow?>> user(GLDbContext context, List<String> keys) async {
     calls.add('user ${keys.length}');
-    return {};
+    final rows = await context.rows.findUsers(filter: UserFilter(idFilter: GlidFilter(in_: keys)));
+    return {for (final row in rows) row.id: row};
   }
 }
 
@@ -97,10 +81,10 @@ void main() {
 
   test('resolves only what is selected, in one call', () async {
     final found = await client.queries.userOrders();
-    expect(resolvers.calls, ['orders 3 [userId, amount]']);
+    expect(resolvers.calls, ['orders 3 [userId, amount]', 'user 2']);
     final byId = {for (final user in found) user.id: user};
     expect(byId[ann]!.orders, hasLength(2));
-    expect(byId[ann]!.orders!.first.user?.name, 'owner of 10');
+    expect(byId[ann]!.orders!.first.user?.name, 'ann');
     expect(byId[bob]!.orders, isEmpty);
   });
 
@@ -139,7 +123,7 @@ void main() {
   test('resolves a whole entity and the document of a write', () async {
     final user = (await client.queries.findUser(filter: const UserFilter(name: 'ann')))!;
     expect(user.password, 'secret');
-    expect(user.orders, isEmpty);
+    expect(user.orders, hasLength(2));
     resolvers.calls.clear();
     final renamed = await client.mutations.renameUser(filter: UserFilter(id: ann), patch: const UserPatch(name: 'anna'));
     expect(renamed?.name, 'anna');
