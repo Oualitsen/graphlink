@@ -75,11 +75,11 @@ class GeneratedWritesTest(unittest.TestCase):
         self.assertEqual(5, self.count())
 
     def test_updates_many(self):
-        result = self.client.mutations.ban_users(UserFilter(age_filter=GlFloatFilter(gte=18)), UserPatch(
+        result = self.client.mutations.ban_users(UserFilter(age=GlFloatFilter(gte=18)), UserPatch(
             status=UserStatus.BANNED,
-            age_update=GlFloatUpdate(inc=1),
-            tags_update=GlStringListRequiredUpdate(push_all=["x", "y"]),
-            created_at_update=GlDateTimeRequiredUpdate(max="2027-01-01T00:00:00Z"),
+            age=GlFloatUpdate(inc=1),
+            tags=GlStringListRequiredUpdate(push_all=["x", "y"]),
+            created_at=GlDateTimeRequiredUpdate(max="2027-01-01T00:00:00Z"),
             address=AddressPatch(zip="1000"),
         ))
         self.assertEqual(2, result.matched)
@@ -94,14 +94,14 @@ class GeneratedWritesTest(unittest.TestCase):
 
     def test_removes_from_lists_and_unsets(self):
         self.client.mutations.ban_users(named("bob"), UserPatch(
-            name_update=GlStringUpdate(unset=True), tags_update=GlStringListRequiredUpdate(pop=GlPopFrom.LAST)))
+            name=GlStringUpdate(unset=True), tags=GlStringListRequiredUpdate(pop=GlPopFrom.LAST)))
         bob = self.client.queries.find_user(UserFilter(id=BOB))
         self.assertIsNone(bob.name)
         self.assertEqual([], bob.tags)
 
     def test_upserts(self):
-        patch = UserPatch(status=UserStatus.TRIAL, created_at_update=GlDateTimeRequiredUpdate(set_on_insert=DATE),
-                          tags_update=GlStringListRequiredUpdate(set_on_insert=["new"]))
+        patch = UserPatch(status=UserStatus.TRIAL, created_at=GlDateTimeRequiredUpdate(set_on_insert=DATE),
+                          tags=GlStringListRequiredUpdate(set_on_insert=["new"]))
         inserted = self.client.mutations.save_user(named("zed"), patch)
         self.assertEqual(0, inserted.matched)
         self.assertEqual("zed", self.client.queries.find_user(UserFilter(id=inserted.upserted_id)).name)
@@ -118,7 +118,7 @@ class GeneratedWritesTest(unittest.TestCase):
         self.assertIsNone(self.client.mutations.rename_user(named("nobody"), UserPatch(name="x")))
 
     def test_pops_one_in_sort_order(self):
-        popped = self.client.mutations.pop_user(UserFilter(age_filter=GlFloatFilter(gt=0)),
+        popped = self.client.mutations.pop_user(UserFilter(age=GlFloatFilter(gt=0)),
                                                 GLPopUserOptions().sort(GlUserSortField.AGE, GlSortDirection.DESC))
         self.assertEqual("ann", popped.name)
         self.assertEqual(2, self.count())
@@ -131,8 +131,8 @@ class GeneratedWritesTest(unittest.TestCase):
         self.assertEqual(3, self.count())
 
     def test_refuses_to_write_with_a_filter_that_matches_every_document(self):
-        excluding_none = UserFilter(name_filter=GlStringFilter(nin=[]))
-        nothing = UserFilter(name_filter=GlStringFilter(in_=[]))
+        excluding_none = UserFilter(name=GlStringFilter(nin=[]))
+        nothing = UserFilter(name=GlStringFilter(in_=[]))
         for filter in [excluding_none, UserFilter(and_=[excluding_none]), UserFilter(or_=[named("bob"), excluding_none]),
                        UserFilter(not_=nothing), UserFilter(not_=UserFilter(or_=[]))]:
             with self.assertRaisesRegex(ValueError, "matches every document"):
@@ -142,17 +142,15 @@ class GeneratedWritesTest(unittest.TestCase):
 
     def test_writes_when_another_condition_narrows_the_filter(self):
         self.assertEqual(0, self.client.mutations.delete_users(
-            UserFilter(not_=named("bob"), name_filter=GlStringFilter(in_=[]))).deleted)
+            UserFilter(not_=named("bob"), name=GlStringFilter(in_=[]))).deleted)
         self.assertEqual(0, self.client.mutations.delete_users(UserFilter(not_=UserFilter())).deleted)
         self.assertEqual(1, self.client.mutations.delete_users(
-            UserFilter(name="bob", name_filter=GlStringFilter(nin=[]))).deleted)
+            UserFilter(name=GlStringFilter(eq="bob", nin=[]))).deleted)
         self.assertEqual(2, self.count())
 
     def test_refuses_a_patch_that_cannot_be_applied(self):
         with self.assertRaisesRegex(ValueError, "changes nothing"):
             self.client.mutations.ban_users(named("bob"), UserPatch())
-        with self.assertRaisesRegex(ValueError, "twice"):
-            self.client.mutations.ban_users(named("bob"), UserPatch(age=1, age_update=GlFloatUpdate(inc=1)))
         with self.assertRaisesRegex(ValueError, "only applies to an upsert"):
-            self.client.mutations.ban_users(named("bob"), UserPatch(age_update=GlFloatUpdate(set_on_insert=1)))
+            self.client.mutations.ban_users(named("bob"), UserPatch(age=GlFloatUpdate(set_on_insert=1)))
         self.assertEqual(25, self.client.queries.find_user(named("bob")).age)

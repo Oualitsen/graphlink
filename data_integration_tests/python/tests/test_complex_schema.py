@@ -137,16 +137,16 @@ class ComplexSchemaTest(unittest.TestCase):
         for field in ["class", "query", "prefix", "update", "tag", "value", "key", "filter", "options", "operators", "document", "sort"]:
             self.matches_ann({field: f"{field}-v"})
         self.matches_ann({"default": True, "new": 7, "limit": 3, "skip": 4})
-        self.matches_ann({"prefixFilter": {"regex": "^prefix"}})
+        self.matches_ann({"prefix": {"regex": "^prefix"}})
         self.matches_ann({"or": [{"query": "query-v"}, {"query": "none"}]})
 
     def test_filters_tagged_values(self):
         for value in [
-            {"since": SINCE}, {"sinceFilter": {"gt": "2026-01-01T00:00:00Z"}}, {"balance": "12.50"}, {"balanceFilter": {"gt": "2"}},
-            {"centsFilter": {"in": [150, 151]}}, {"day": "2026-03-15"}, {"dayFilter": {"lte": "2026-03-15"}}, {"ownerRef": REF_1},
-            {"ownerRefFilter": {"in": [REF_1, REF_3]}}, {"refs": REF_2}, {"refsFilter": {"all": [REF_1, REF_2]}},
-            {"friendIds": "f2"}, {"amounts": "2.25"}, {"days": "2026-02-01"}, {"bigFilter": {"gt": 8000000000}},
-            {"prioritiesFilter": {"all": ["LOW", "HIGH"]}}, {"maybeStatusFilter": {"exists": True}},
+            {"since": SINCE}, {"since": {"gt": "2026-01-01T00:00:00Z"}}, {"balance": "12.50"}, {"balance": {"gt": "2"}},
+            {"cents": {"in": [150, 151]}}, {"day": "2026-03-15"}, {"day": {"lte": "2026-03-15"}}, {"ownerRef": REF_1},
+            {"ownerRef": {"in": [REF_1, REF_3]}}, {"refs": REF_2}, {"refs": {"all": [REF_1, REF_2]}},
+            {"friendIds": "f2"}, {"amounts": "2.25"}, {"days": "2026-02-01"}, {"big": {"gt": 8000000000}},
+            {"priorities": {"all": ["LOW", "HIGH"]}}, {"maybeStatus": {"exists": True}},
         ]:
             self.matches_ann(value)
 
@@ -177,17 +177,17 @@ class ComplexSchemaTest(unittest.TestCase):
 
     def test_patches_tagged_values_and_lists(self):
         self.client.mutations.update_customers(CustomerFilter(id=self.ann), change({
-            "balanceUpdate": {"inc": "0.25"}, "centsUpdate": {"inc": 5}, "dayUpdate": {"max": "2027-01-01"}, "bigUpdate": {"inc": 1},
-            "refsUpdate": {"addToSet": REF_3}, "amounts": ["9.99"], "days": ["2030-01-01"], "friendIdsUpdate": {"pull": "f1"},
-            "prioritiesUpdate": {"pullAll": ["LOW"]}, "ownerRef": REF_2, "matrix": [[9]], "nicknames": [None, "b"],
+            "balance": {"inc": "0.25"}, "cents": {"inc": 5}, "day": {"max": "2027-01-01"}, "big": {"inc": 1},
+            "refs": {"addToSet": REF_3}, "amounts": ["9.99"], "days": ["2030-01-01"], "friendIds": {"pull": "f1"},
+            "priorities": {"pullAll": ["LOW"]}, "ownerRef": REF_2, "matrix": [[9]], "nicknames": [None, "b"],
         }))
         self.assertSubset({
             "balance": "12.75", "cents": 155, "day": "2027-01-01", "big": 9000000001, "refs": [REF_1, REF_2, REF_3],
             "amounts": ["9.99"], "days": ["2030-01-01"], "friendIds": ["f2"], "priorities": [Priority.HIGH], "ownerRef": REF_2,
             "matrix": [[9]], "nicknames": [None, "b"],
         }, self.dumped(self.ann))
-        self.client.mutations.update_customers(CustomerFilter(id=self.ann), change({"refsUpdate": {"pull": REF_1}}))
-        self.client.mutations.update_customers(CustomerFilter(id=self.ann), change({"refsUpdate": {"pullAll": [REF_2]}}))
+        self.client.mutations.update_customers(CustomerFilter(id=self.ann), change({"refs": {"pull": REF_1}}))
+        self.client.mutations.update_customers(CustomerFilter(id=self.ann), change({"refs": {"pullAll": [REF_2]}}))
         self.assertEqual([REF_3], self.customer(self.ann).refs)
 
     def test_patches_embedded_documents(self):
@@ -203,7 +203,7 @@ class ComplexSchemaTest(unittest.TestCase):
         self.client.mutations.replace_customers(CustomerFilter(id=self.ann), CustomerReplace.model_validate({"previous": {"city": "Lyon"}}))
         previous = self.customer(self.ann).previous
         self.assertEqual(("Lyon", None, None), (previous.city, previous.zip, previous.geo))
-        self.client.mutations.update_customers(CustomerFilter(id=self.ann), change({"previousUpdate": {"unset": True}}))
+        self.client.mutations.update_customers(CustomerFilter(id=self.ann), change({"previous": {"unset": True}}))
         self.assertIsNone(self.customer(self.ann).previous)
         self.assertNotIn("previous", self.stored(self.ann))
 
@@ -236,14 +236,14 @@ class ComplexSchemaTest(unittest.TestCase):
         self.assertEqual(["cup"], mutations.create_products([ProductInput(sku="cup", title="Cup", price="3", stock=1)]))
         self.assertEqual("Pen", self.client.queries.find_product(ProductFilter(sku="pen")).title)
         inserted = mutations.save_product(ProductFilter(sku="ink"), ProductPatch.model_validate(
-            {"title": "Ink", "priceUpdate": {"setOnInsert": "2"}, "stockUpdate": {"inc": 4}}))
+            {"title": "Ink", "price": {"setOnInsert": "2"}, "stock": {"inc": 4}}))
         self.assertEqual("ink", inserted.upserted_id)
         self.assertEqual(4, self.client.queries.find_product(ProductFilter(sku="ink")).stock)
 
     def test_works_with_an_int_id(self):
         mutations = self.client.mutations
         self.assertEqual(5, mutations.create_counter(CounterInput(id=5, hits=1)))
-        self.assertEqual(3, mutations.hit(CounterFilter(id=5), CounterPatch.model_validate({"hitsUpdate": {"inc": 2}})).hits)
+        self.assertEqual(3, mutations.hit(CounterFilter(id=5), CounterPatch.model_validate({"hits": {"inc": 2}})).hits)
         self.assertEqual("6", mutations.save_counter(CounterFilter(id=6), CounterPatch(hits=1)).upserted_id)
         self.assertEqual(6, self.client.queries.find_counter(CounterFilter(id=6)).id)
 
@@ -251,7 +251,7 @@ class ComplexSchemaTest(unittest.TestCase):
         id_ = self.client.mutations.create_order(OrderInput.model_validate({
             "customerId": self.ann, "createdAt": SINCE, "state": "DRAFT",
             "lines": [{"sku": "pen", "qty": 2, "price": "1.20"}, {"sku": "cup", "qty": 1, "price": "3"}]}))
-        expensive = OrderFilter.model_validate({"lines": {"sku": "cup", "priceFilter": {"gte": "3"}}})
+        expensive = OrderFilter.model_validate({"lines": {"sku": "cup", "price": {"gte": "3"}}})
         self.assertEqual(id_, self.client.queries.find_orders(expensive)[0].id)
         self.assertIsNotNone(self.client.queries.order_lines(expensive)[0].lines[1].price)
         self.assertEqual(OrderState.PAID, self.client.mutations.update_order(OrderFilter(id=id_), OrderPatch(state=OrderState.PAID)).state)

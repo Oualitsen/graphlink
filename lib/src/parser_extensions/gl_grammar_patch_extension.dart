@@ -41,7 +41,16 @@ class GLPatchMember {
   /// The keys, inside the object, of an embedded object kept as columns: replace and unset write them one by one. Empty otherwise.
   final List<String> columnKeys;
 
-  const GLPatchMember(this.kind, {required this.entityField, required this.storedName, this.columnKeys = const []});
+  /// The `xUpdate` member this one also stands for, on a target with unions, and the update type it takes then.
+  final GLPatchMember? alternative;
+  final GLType? alternativeType;
+
+  const GLPatchMember(this.kind,
+      {required this.entityField,
+      required this.storedName,
+      this.columnKeys = const [],
+      this.alternative,
+      this.alternativeType});
 }
 
 /// The end of a list that `pop` removes from.
@@ -203,12 +212,18 @@ extension GLGrammarPatchExtension on GLParser {
 
   void _expandPatch(GLInputDefinition input, Map<GLField, GLField> fields) {
     final members = <GLField>[];
-    void add(GLField field, GLPatchMemberKind kind, GLField entityField) {
+    GLPatchMember memberOf(GLPatchMemberKind kind, GLField entityField, [GLPatchMember? alternative, GLType? type]) {
       final embeddedKeys = kind == GLPatchMemberKind.replace || kind == GLPatchMemberKind.unset;
-      patchMembers[field] = GLPatchMember(kind,
+      return GLPatchMember(kind,
           entityField: entityField,
           storedName: storedNameOf(entityField),
-          columnKeys: embeddedKeys ? _columnKeysOf(entityField) : const []);
+          columnKeys: embeddedKeys ? _columnKeysOf(entityField) : const [],
+          alternative: alternative,
+          alternativeType: type);
+    }
+
+    void add(GLField field, GLPatchMember member) {
+      patchMembers[field] = member;
       members.add(field);
     }
 
@@ -218,13 +233,28 @@ extension GLGrammarPatchExtension on GLParser {
       final embedded = _isEmbedded(entityField);
       final merges = embedded && inputs[field.type.firstType.token]!.hasDirective(glPatch);
       final kind = !embedded ? GLPatchMemberKind.set : (merges ? GLPatchMemberKind.nested : GLPatchMemberKind.replace);
-      add(field, kind, entityField);
-      if (!_hasUpdateMember(field, entityField)) continue;
-      final update = _updateType(entityField, field);
-      add(_patchField(field.name.ofNewName(_updateMemberName(field)), _namedType(update.token)),
+      if (!_hasUpdateMember(field, entityField)) {
+        add(field, memberOf(kind, entityField));
+        continue;
+      }
+      final type = _namedType(_updateType(entityField, field).token);
+      final update = memberOf(
           embedded && !entityField.type.isList ? GLPatchMemberKind.unset : GLPatchMemberKind.update, entityField);
+      if (_mergesUpdate(field)) {
+        add(field, memberOf(kind, entityField, update, type));
+        continue;
+      }
+      add(field, memberOf(kind, entityField));
+      add(_patchField(field.name.ofNewName(_updateMemberName(field)), type), update);
     }
     input.replaceFields(members);
+  }
+
+  bool _mergesUpdate(GLField field) {
+    if (field.type.isList) return unionSupport.mergesLists;
+    final token = field.type.token;
+    if (inputs.containsKey(token)) return unionSupport.mergesObjects;
+    return enums.containsKey(token) ? unionSupport.mergesEnums : unionSupport.mergesScalar(token);
   }
 
   /// A non-null entity field gets a type without `unset`, which would leave the document undecodable.

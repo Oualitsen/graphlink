@@ -102,28 +102,28 @@ describe('the generated TypeScript client of schema/complex.graphql against Mong
       await matchesAnn({ [field]: `${field}-v` } as CustomerFilter);
     }
     await matchesAnn({ default: true, new: 7, limit: 3, skip: 4 });
-    await matchesAnn({ prefixFilter: { regex: '^prefix' } });
+    await matchesAnn({ prefix: { regex: '^prefix' } });
     await matchesAnn({ or: [{ query: 'query-v' }, { query: 'none' }] });
   });
 
   test('filters tagged values', async () => {
     await matchesAnn({ since: SINCE });
-    await matchesAnn({ sinceFilter: { gt: '2026-01-01T00:00:00Z' } });
+    await matchesAnn({ since: { gt: '2026-01-01T00:00:00Z' } });
     await matchesAnn({ balance: '12.50' });
-    await matchesAnn({ balanceFilter: { gt: '2' } });
-    await matchesAnn({ centsFilter: { in: [150, 151] } });
+    await matchesAnn({ balance: { gt: '2' } });
+    await matchesAnn({ cents: { in: [150, 151] } });
     await matchesAnn({ day: '2026-03-15' });
-    await matchesAnn({ dayFilter: { lte: '2026-03-15' } });
+    await matchesAnn({ day: { lte: '2026-03-15' } });
     await matchesAnn({ ownerRef: REF_1 });
-    await matchesAnn({ ownerRefFilter: { in: [REF_1, REF_3] } });
+    await matchesAnn({ ownerRef: { in: [REF_1, REF_3] } });
     await matchesAnn({ refs: REF_2 });
-    await matchesAnn({ refsFilter: { all: [REF_1, REF_2] } });
+    await matchesAnn({ refs: { all: [REF_1, REF_2] } });
     await matchesAnn({ friendIds: 'f2' });
     await matchesAnn({ amounts: '2.25' });
     await matchesAnn({ days: '2026-02-01' });
-    await matchesAnn({ bigFilter: { gt: 8000000000 } });
-    await matchesAnn({ prioritiesFilter: { all: [Priority.Low, Priority.High] } });
-    await matchesAnn({ maybeStatusFilter: { exists: true } });
+    await matchesAnn({ big: { gt: 8000000000 } });
+    await matchesAnn({ priorities: { all: [Priority.Low, Priority.High] } });
+    await matchesAnn({ maybeStatus: { exists: true } });
   });
 
   test('filters embedded documents', async () => {
@@ -156,16 +156,16 @@ describe('the generated TypeScript client of schema/complex.graphql against Mong
 
   test('patches tagged values and lists', async () => {
     await client.mutations.updateCustomers({ id: ann }, {
-      balanceUpdate: { inc: '0.25' }, centsUpdate: { inc: 5 }, dayUpdate: { max: '2027-01-01' }, bigUpdate: { inc: 1 },
-      refsUpdate: { addToSet: REF_3 }, amounts: ['9.99'], days: ['2030-01-01'], friendIdsUpdate: { pull: 'f1' },
-      prioritiesUpdate: { pullAll: [Priority.Low] }, ownerRef: REF_2, matrix: [[9]], nicknames: [null, 'b'],
+      balance: { inc: '0.25' }, cents: { inc: 5 }, day: { max: '2027-01-01' }, big: { inc: 1 },
+      refs: { addToSet: REF_3 }, amounts: ['9.99'], days: ['2030-01-01'], friendIds: { pull: 'f1' },
+      priorities: { pullAll: [Priority.Low] }, ownerRef: REF_2, matrix: [[9]], nicknames: [null, 'b'],
     });
     expect(await customer(ann)).toMatchObject({
       balance: '12.75', cents: 155, day: '2027-01-01', big: 9000000001, refs: [REF_1, REF_2, REF_3], amounts: ['9.99'],
       days: ['2030-01-01'], friendIds: ['f2'], priorities: [Priority.High], ownerRef: REF_2, matrix: [[9]], nicknames: [null, 'b'],
     });
-    await client.mutations.updateCustomers({ id: ann }, { refsUpdate: { pull: REF_1 } });
-    await client.mutations.updateCustomers({ id: ann }, { refsUpdate: { pullAll: [REF_2] } });
+    await client.mutations.updateCustomers({ id: ann }, { refs: { pull: REF_1 } });
+    await client.mutations.updateCustomers({ id: ann }, { refs: { pullAll: [REF_2] } });
     expect((await customer(ann)).refs).toEqual([REF_3]);
   });
 
@@ -218,14 +218,14 @@ describe('the generated TypeScript client of schema/complex.graphql against Mong
     expect(await client.mutations.createProduct({ sku: 'pen', title: 'Pen', price: '1.20', stock: 5 })).toBe('pen');
     expect(await client.mutations.createProducts([{ sku: 'cup', title: 'Cup', price: '3', stock: 1 }])).toEqual(['cup']);
     expect((await client.queries.findProduct({ sku: 'pen' }))?.title).toBe('Pen');
-    const inserted = await client.mutations.saveProduct({ sku: 'ink' }, { title: 'Ink', priceUpdate: { setOnInsert: '2' }, stockUpdate: { inc: 4 } });
+    const inserted = await client.mutations.saveProduct({ sku: 'ink' }, { title: 'Ink', price: { setOnInsert: '2' }, stock: { inc: 4 } });
     expect(inserted.upsertedId).toBe('ink');
     expect((await client.queries.findProduct({ sku: 'ink' }))?.stock).toBe(4);
   });
 
   test('works with an Int id', async () => {
     expect(await client.mutations.createCounter({ id: 5, hits: 1 })).toBe(5);
-    expect((await client.mutations.hit({ id: 5 }, { hitsUpdate: { inc: 2 } }))?.hits).toBe(3);
+    expect((await client.mutations.hit({ id: 5 }, { hits: { inc: 2 } }))?.hits).toBe(3);
     expect((await client.mutations.saveCounter({ id: 6 }, { hits: 1 })).upsertedId).toBe('6');
     expect((await client.queries.findCounter({ id: 6 }))?.id).toBe(6);
   });
@@ -233,7 +233,7 @@ describe('the generated TypeScript client of schema/complex.graphql against Mong
   test('works with an entity that implements an interface', async () => {
     const id = await client.mutations.createOrder({ customerId: ann, createdAt: SINCE, state: OrderState.Draft,
       lines: [{ sku: 'pen', qty: 2, price: '1.20' }, { sku: 'cup', qty: 1, price: '3' }] });
-    const expensive: OrderFilter = { lines: { sku: 'cup', priceFilter: { gte: '3' } } };
+    const expensive: OrderFilter = { lines: { sku: 'cup', price: { gte: '3' } } };
     expect((await client.queries.findOrders(expensive))[0].id).toBe(id);
     expect((await client.queries.orderLines(expensive))[0].lines[1].price).not.toBeNull();
     expect((await client.mutations.updateOrder({ id }, { state: OrderState.Paid }))?.state).toBe(OrderState.Paid);

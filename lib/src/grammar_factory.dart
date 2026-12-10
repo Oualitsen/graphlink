@@ -1,3 +1,5 @@
+import 'package:graphlink/src/model/gl_union_support.dart';
+import 'package:graphlink/src/serializers/typescript/typescript_serializer.dart';
 import 'package:graphlink/src/config.dart';
 import 'package:graphlink/src/constants.dart';
 import 'package:graphlink/src/model/gl_collection_imports.dart';
@@ -136,7 +138,18 @@ GLParser createGrammar(GeneratorConfig config) {
     maxFragmentBodySize: lang.maxFragmentBodySize,
   )
     ..unknownScalarType = config.unknownScalarType
-    ..storeSerialization = config.databaseOnly;
+    ..storeSerialization = config.databaseOnly
+    ..unionSupport = _unionSupportFor(config);
+}
+
+GLUnionSupport _unionSupportFor(GeneratorConfig config) {
+  if (!config.databaseOnly) return GLUnionSupport.none;
+  final lang = config.clientConfig!.language;
+  if (lang is PythonClientConfig) return GLUnionSupport.any;
+  if (lang is! TypeScriptClientConfig) return GLUnionSupport.none;
+  const primitives = {'string', 'number', 'boolean', 'bigint'};
+  final typeMap = {...typeScriptDefaultTypes, ...?config.typeMappings};
+  return GLUnionSupport.primitives((scalar) => primitives.contains(typeMap[scalar] ?? config.unknownScalarType));
 }
 
 String? buildExtraGql(GLParser parser, GeneratorConfig config) {

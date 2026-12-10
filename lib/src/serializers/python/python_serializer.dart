@@ -1,3 +1,4 @@
+import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/serializers/python/python_data_serializer.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
@@ -76,6 +77,12 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
       type = getTypeNameFromGQExternal(token) ?? resolveCodeName(token);
     }
     return def.nullable ? 'Optional[$type]' : type;
+  }
+
+  /// Left to right, [other] first: pydantic would otherwise read a dict as a tolerant enum or an open scalar.
+  String _unionType(GLType value, GLType other) {
+    final members = 'Union[${serializeType(GLType.makeNonNull(other))}, ${serializeType(GLType.makeNonNull(value))}]';
+    return 'Optional[Annotated[$members, Field(union_mode="left_to_right")]]';
   }
 
   String pythonStringLiteral(String value) =>
@@ -180,7 +187,8 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
   bool _isMutableDefault(Object? value) => value is List || value is Map;
 
   String fieldDeclaration(GLField f) {
-    final type = serializeType(f.type);
+    final union = grammar.unionTypeOf(f);
+    final type = union == null ? serializeType(f.type) : _unionType(f.type, union);
     final params = <String>[];
     var plainDefault = '';
     if (f.initialValue != null) {

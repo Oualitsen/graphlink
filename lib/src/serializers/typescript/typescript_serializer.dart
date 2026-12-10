@@ -1,3 +1,4 @@
+import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
 import 'package:graphlink/src/serializers/typescript/typescript_data_serializer.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
@@ -29,22 +30,24 @@ import 'package:graphlink/src/utils.dart';
 const tsDomainErrorBase = 'GraphLinkDomainError';
 const tsDomainErrorModule = 'graph-link-domain-error.js';
 
+const typeScriptDefaultTypes = {
+  'ID': 'string',
+  'String': 'string',
+  'Int': 'number',
+  'Float': 'number',
+  'Boolean': 'boolean',
+  'gqlMapStrObj': 'Record<string, unknown>',
+  'dynamicValue': 'unknown',
+  'void': 'void',
+};
+
 class TypeScriptSerializer extends GLSerializer with JsonExpressions {
   final codeGenUtils = TypeScriptCodeGenUtils();
   final bool immutableTypeFields;
   final bool optionalNullableInputFields;
 
   @override
-  Map<String, String> get defaultTypeMap => const {
-    'ID': 'string',
-    'String': 'string',
-    'Int': 'number',
-    'Float': 'number',
-    'Boolean': 'boolean',
-    'gqlMapStrObj': 'Record<string, unknown>',
-    'dynamicValue': 'unknown',
-    'void': 'void',
-  };
+  Map<String, String> get defaultTypeMap => typeScriptDefaultTypes;
 
   TypeScriptSerializer(
     super.grammar, {
@@ -202,7 +205,8 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
       {bool isOverride = false}) {
     final type = def.type;
     final name = def.codeName;
-    final tsType = serializeType(type);
+    final union = grammar.unionTypeOf(def);
+    final tsType = union == null ? serializeType(type) : '${serializeType(GLType.makeNonNull(type))} | ${serializeType(union)}';
 
     if (!immutable && (def.type.nullable) && optionalNullableInputFields) {
       return '$name?: $tsType;';

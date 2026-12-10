@@ -38,19 +38,19 @@ describe('the generated TypeScript client against MongoDB', () => {
   test('filters by equality and id', async () => {
     expect(await names({ name: 'ann' })).toEqual(['ann']);
     expect(await names({ id: BOB })).toEqual(['bob']);
-    expect(await names({ idFilter: { ne: BOB } })).toEqual(['ann', 'joe']);
+    expect(await names({ id: { ne: BOB } })).toEqual(['ann', 'joe']);
   });
 
   test('filters with operators', async () => {
-    expect(await names({ statusFilter: { in: [UserStatus.Active, UserStatus.Trial] }, ageFilter: { gte: 18, lt: 30 } })).toEqual(['bob']);
-    expect(await names({ age: 25, ageFilter: { gt: 10 } })).toEqual(['bob']);
-    expect(await names({ nameFilter: { regex: '^an' } })).toEqual(['ann']);
-    expect(await names({ statusFilter: { in: [] } })).toEqual([]);
+    expect(await names({ status: { in: [UserStatus.Active, UserStatus.Trial] }, age: { gte: 18, lt: 30 } })).toEqual(['bob']);
+    expect(await names({ age: { eq: 25, gt: 10 } })).toEqual(['bob']);
+    expect(await names({ name: { regex: '^an' } })).toEqual(['ann']);
+    expect(await names({ status: { in: [] } })).toEqual([]);
   });
 
   test('filters lists and embedded documents', async () => {
     expect(await names({ tags: 'vip' })).toEqual(['bob']);
-    expect(await names({ tagsFilter: { size: 0 } })).toEqual(['ann']);
+    expect(await names({ tags: { size: 0 } })).toEqual(['ann']);
     expect(await names({ address: { city: 'Lyon' } })).toEqual(['ann']);
   });
 

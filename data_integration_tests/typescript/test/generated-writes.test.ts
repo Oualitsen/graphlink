@@ -49,11 +49,11 @@ describe('the writes of the generated TypeScript client against MongoDB', () => 
   });
 
   test('updates many', async () => {
-    const result = await client.mutations.banUsers({ ageFilter: { gte: 18 } }, {
+    const result = await client.mutations.banUsers({ age: { gte: 18 } }, {
       status: UserStatus.Banned,
-      ageUpdate: { inc: 1 },
-      tagsUpdate: { pushAll: ['x', 'y'] },
-      createdAtUpdate: { max: '2027-01-01T00:00:00Z' },
+      age: { inc: 1 },
+      tags: { pushAll: ['x', 'y'] },
+      createdAt: { max: '2027-01-01T00:00:00Z' },
       address: { zip: '1000' },
     });
     expect(result.matched).toBe(2);
@@ -68,14 +68,14 @@ describe('the writes of the generated TypeScript client against MongoDB', () => 
   });
 
   test('removes from lists and unsets', async () => {
-    await client.mutations.banUsers(named('bob'), { nameUpdate: { unset: true }, tagsUpdate: { pop: GlPopFrom.Last } });
+    await client.mutations.banUsers(named('bob'), { name: { unset: true }, tags: { pop: GlPopFrom.Last } });
     const bob = (await client.queries.findUser({ id: BOB }))!;
     expect(bob.name).toBeNull();
     expect(bob.tags).toEqual([]);
   });
 
   test('upserts', async () => {
-    const patch: UserPatch = { status: UserStatus.Trial, createdAtUpdate: { setOnInsert: DATE }, tagsUpdate: { setOnInsert: ['new'] } };
+    const patch: UserPatch = { status: UserStatus.Trial, createdAt: { setOnInsert: DATE }, tags: { setOnInsert: ['new'] } };
     const inserted = await client.mutations.saveUser(named('zed'), patch);
     expect(inserted.matched).toBe(0);
     expect((await client.queries.findUser({ id: inserted.upsertedId }))?.name).toBe('zed');
@@ -95,7 +95,7 @@ describe('the writes of the generated TypeScript client against MongoDB', () => 
   });
 
   test('pops one in sort order', async () => {
-    const popped = await client.mutations.popUser({ ageFilter: { gt: 0 } },
+    const popped = await client.mutations.popUser({ age: { gt: 0 } },
       new GLPopUserOptions().sort(GlUserSortField.Age, GlSortDirection.Desc));
     expect(popped?.name).toBe('ann');
     expect(await client.queries.countUsers()).toBe(2);
@@ -109,8 +109,8 @@ describe('the writes of the generated TypeScript client against MongoDB', () => 
   });
 
   test('refuses to write with a filter that matches every document', async () => {
-    const excludingNone: UserFilter = { nameFilter: { nin: [] } };
-    const nothing: UserFilter = { nameFilter: { in: [] } };
+    const excludingNone: UserFilter = { name: { nin: [] } };
+    const nothing: UserFilter = { name: { in: [] } };
     for (const filter of [excludingNone, { and: [excludingNone] }, { or: [named('bob'), excludingNone] }, { not: nothing },
       { not: { or: [] } }] as UserFilter[]) {
       await expect(client.mutations.deleteUsers(filter)).rejects.toThrow('matches every document');
@@ -120,16 +120,15 @@ describe('the writes of the generated TypeScript client against MongoDB', () => 
   });
 
   test('writes when another condition narrows the filter', async () => {
-    expect((await client.mutations.deleteUsers({ not: named('bob'), nameFilter: { in: [] } })).deleted).toBe(0);
+    expect((await client.mutations.deleteUsers({ not: named('bob'), name: { in: [] } })).deleted).toBe(0);
     expect((await client.mutations.deleteUsers({ not: {} })).deleted).toBe(0);
-    expect((await client.mutations.deleteUsers({ name: 'bob', nameFilter: { nin: [] } })).deleted).toBe(1);
+    expect((await client.mutations.deleteUsers({ name: { eq: 'bob', nin: [] } })).deleted).toBe(1);
     expect(await client.queries.countUsers()).toBe(2);
   });
 
   test('refuses a patch that cannot be applied', async () => {
     await expect(client.mutations.banUsers(named('bob'), {})).rejects.toThrow('changes nothing');
-    await expect(client.mutations.banUsers(named('bob'), { age: 1, ageUpdate: { inc: 1 } })).rejects.toThrow('twice');
-    await expect(client.mutations.banUsers(named('bob'), { ageUpdate: { setOnInsert: 1 } })).rejects.toThrow('only applies to an upsert');
+    await expect(client.mutations.banUsers(named('bob'), { age: { setOnInsert: 1 } })).rejects.toThrow('only applies to an upsert');
     expect((await client.queries.findUser(named('bob')))?.age).toBe(25);
   });
 });

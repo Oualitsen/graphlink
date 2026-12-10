@@ -81,8 +81,13 @@ void main() {
   test('filters and patches write stored names and tags', () {
     final filter = files['inputs/user-filter.ts']!;
     expect(filter, contains('export interface UserFilter {'));
-    expect(filter, contains('query.field(prefix + "_id", GLStore.oid(obj.id), obj.idFilter != null ? GlidFilter.toStore(obj.idFilter, GLStore.oid) : null);'));
+    expect(filter, contains('id?: string | GlidFilter | null;'));
+    expect(filter, isNot(contains('idFilter?:')));
+    expect(filter, contains('if (obj.id != null && typeof obj.id === "object") {'));
+    expect(filter, contains('query.field(prefix + "_id", null, GlidFilter.toStore(obj.id, GLStore.oid));'));
+    expect(filter, contains('query.field(prefix + "_id", GLStore.oid(obj.id), null);'));
     final patch = files['inputs/user-patch.ts']!;
+    expect(patch, contains('if (Array.isArray(obj.tags)) {'));
     expect(patch, contains(r'update.add("$set", prefix + "user_name", obj.name);'));
   });
 

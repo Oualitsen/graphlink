@@ -79,8 +79,9 @@ class PythonDataSerializer {
     return [
       'from __future__ import annotations',
       '',
-      'from typing import Any, Callable, Dict, List, NamedTuple, Optional, Protocol, TYPE_CHECKING',
+      'from typing import Annotated, Any, Callable, Dict, List, NamedTuple, Optional, Protocol, TYPE_CHECKING, Union',
       '',
+      if (body.contains('ConfigDict(')) 'from pydantic import ConfigDict',
       if (body.contains('Field(')) 'from pydantic import Field',
       if (body.contains('GraphLinkModel')) 'from ..client.graph_link_model import GraphLinkModel',
       if (data.isNotEmpty) 'from ..client.graph_link_data import ${data.join(', ')}',
@@ -98,7 +99,10 @@ class PythonDataSerializer {
 
   String _model(GLInputDefinition input, List<String> methods) => _module(
       _utils.createClass(className: input.codeName, baseClassNames: ['GraphLinkModel'], statements: [
-        if (input.fields.isEmpty) 'pass' else ...input.fields.map(serializer.fieldDeclaration),
+        // pydantic ignores unknown arguments, which would silently drop a condition or a change.
+        'model_config = ConfigDict(extra="forbid")',
+        '',
+        ...input.fields.map(serializer.fieldDeclaration),
         for (final method in methods) ...['', method],
       ]),
       own: input.codeName);
@@ -144,6 +148,13 @@ class PythonDataSerializer {
             grammar.filterMemberOf(f)!.kind == GLFilterMemberKind.operators &&
             grammar.filterMemberOf(f)!.entityField == member.entityField);
         final value = _stored(input, member.entityField!, field.type, name);
+        final union = member.operatorType;
+        if (union != null) {
+          return _utils.ifStatement(
+              condition: _isInstance(name, union),
+              ifBlockStatements: ['query.field($key, None, $name.to_store(${_tagger(member.entityField!)}))'],
+              elseBlockStatements: ['query.field($key, $value, None)']);
+        }
         if (operators.isEmpty) return 'query.field($key, $value, None)';
         final other = _member(operators.single);
         final encoded = '$other.to_store(${_tagger(member.entityField!)})';
@@ -164,6 +175,8 @@ class PythonDataSerializer {
         throw StateError('written with its equality member');
     }
   }
+
+  String _isInstance(String name, GLType type) => 'isinstance($name, ${serializer.resolveCodeName(type.token)})';
 
   String _tagged(GLInputDefinition input, GLType of, String source) =>
       'tag(${serializer.inStoreForm(() => serializer.toJsonExpr(of, source, context: input))})';
@@ -239,13 +252,25 @@ class PythonDataSerializer {
   String _patchMember(GLInputDefinition input, GLField field) {
     final member = grammar.patchMemberOf(field)!;
     final name = _member(field);
+    final alternative = member.alternative;
+    var statement = _patchStatement(input, member, field.type, name);
+    if (alternative != null) {
+      statement = _utils.ifStatement(
+          condition: _isInstance(name, member.alternativeType!),
+          ifBlockStatements: [_patchStatement(input, alternative, member.alternativeType!, name)],
+          elseBlockStatements: [statement]);
+    }
+    return _ifPresent(name, [statement]);
+  }
+
+  String _patchStatement(GLInputDefinition input, GLPatchMember member, GLType type, String name) {
     final key = 'prefix + ${_literal(member.storedName)}';
     final set = _literal(grammar.store.dialect.setOperator);
     final nested = 'prefix + ${_literal(grammar.nestedStoredPrefixOf(member.entityField))}';
     final String statement;
     switch (member.kind) {
       case GLPatchMemberKind.set:
-        statement = 'update.add($set, $key, ${_stored(input, member.entityField, field.type, name)})';
+        statement = 'update.add($set, $key, ${_stored(input, member.entityField, type, name)})';
         break;
       case GLPatchMemberKind.update:
         statement = '$name.write_to(update, $key, ${_tagger(member.entityField)})';
@@ -255,7 +280,7 @@ class PythonDataSerializer {
         break;
       case GLPatchMemberKind.replace:
         statement = member.columnKeys.isEmpty
-            ? 'update.add($set, $key, ${_stored(input, member.entityField, field.type, name)})'
+            ? 'update.add($set, $key, ${_stored(input, member.entityField, type, name)})'
             : 'update.replace($set, ${_literal(_unsetOperator())}, $nested, $name.to_store(), ${_keys(member)})';
         break;
       case GLPatchMemberKind.unset:
@@ -267,7 +292,7 @@ class PythonDataSerializer {
                 statements: ['$name.write_to(update, $nested + column, ${_tagger(member.entityField)})']);
         break;
     }
-    return _ifPresent(name, [statement]);
+    return statement;
   }
 
   String _unsetOperator() => grammar.store.dialect.updateTerm(GLPatchOperator.unset).name;
