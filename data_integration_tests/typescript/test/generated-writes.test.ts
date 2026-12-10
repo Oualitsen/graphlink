@@ -84,6 +84,20 @@ describe('the writes of the generated TypeScript client against MongoDB', () => 
     expect(matched.upsertedId).toBeNull();
   });
 
+  test('refuses unknown members instead of dropping their condition', async () => {
+    const before = await users.countDocuments();
+    const renamed = { name: 'bob', ageFilter: { lt: 18 } };
+    await expect(client.mutations.deleteUsers(renamed)).rejects.toThrow("UserFilter: unknown member 'ageFilter'");
+    const typo = { name: 'bob', age: { gtt: 18 } } as unknown as UserFilter;
+    await expect(client.mutations.deleteUsers(typo)).rejects.toThrow("unknown member 'gtt'");
+    const nested = { or: [{ nmae: 'bob' }] } as unknown as UserFilter;
+    await expect(client.mutations.deleteUsers(nested)).rejects.toThrow("unknown member 'nmae'");
+    const patch = { agee: 3 } as unknown as UserPatch;
+    await expect(client.mutations.banUsers(named('bob'), patch)).rejects.toThrow("unknown member 'agee'");
+    expect(await users.countDocuments()).toBe(before);
+    expect((await client.mutations.deleteUsers({ name: 'joe', ageFilter: undefined } as UserFilter)).deleted).toBe(1);
+  });
+
   test('deletes', async () => {
     expect((await client.mutations.deleteUsers(named('joe'))).deleted).toBe(1);
     expect(await client.queries.countUsers()).toBe(2);

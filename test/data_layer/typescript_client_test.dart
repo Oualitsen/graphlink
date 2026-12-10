@@ -91,6 +91,13 @@ void main() {
     expect(patch, contains(r'update.add("$set", prefix + "user_name", obj.name);'));
   });
 
+  test('filters, patches and their operators reject unknown members', () {
+    expect(files['inputs/user-filter.ts'], contains('GLQuery.checkMembers(obj, "UserFilter", ["id", "name", "status", "and", "or", "not"]);'));
+    expect(files['inputs/user-patch.ts'], contains('GLQuery.checkMembers(obj, "UserPatch", ["name", "tags"]);'));
+    expect(files['inputs/gl-string-filter.ts'], contains('GLQuery.checkMembers(obj, "GlStringFilter", ["eq", '));
+    expect(files['inputs/gl-string-update.ts'], contains('GLQuery.checkMembers(obj, "GlStringUpdate", ['));
+  });
+
   test('a write guards its filter and its patch', () {
     final mutations = files['client/graph-link-data-mutations.ts']!;
     expect(mutations, contains('if (where == null || GLQuery.matchesAll(where)) {'));
