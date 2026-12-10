@@ -14,7 +14,7 @@ type Order @glEntity(name: "orders") {
   status: Status!
   total: Float! @glField(name: "amount")
   address: Address
-  owner: User @glResolved(by: ["customerId"])
+  owner: User @glResolved(by: ["customerId"], infer: false)
 }
 type User @glEntity(name: "users") { id: ID! @glId }
 type Address { city: String! zip: String }

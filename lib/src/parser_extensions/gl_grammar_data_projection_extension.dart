@@ -148,7 +148,7 @@ extension GLGrammarDataProjectionExtension on GLParser {
     _addProjectedStoreTypes(result, {});
     final whole = result.token == operation.entity.token;
     return GLDataProjection(query, element, operation,
-        resultType: result, storedPaths: whole ? null : _storedPathsOf(result, ''), variables: variables, collection: collection);
+        resultType: result, storedPaths: whole ? null : storedPathsOf(result), variables: variables, collection: collection);
   }
 
   Map<GLArgumentDefinition, String> _variablesOf(
@@ -197,7 +197,7 @@ extension GLGrammarDataProjectionExtension on GLParser {
     }
   }
 
-  List<String> _storedPathsOf(GLTypeDefinition type, String prefix) {
+  List<String> storedPathsOf(GLTypeDefinition type, [String prefix = '']) {
     final origin = type.derivedFromType ?? type;
     final paths = <String>[];
     for (final field in storedFieldsOf(type)) {
@@ -207,7 +207,7 @@ extension GLGrammarDataProjectionExtension on GLParser {
       final selected = field.type.firstType.token;
       final inner = '$prefix${nestedStoredPrefixOf(declaredField)}';
       if (types.containsKey(declared) && selected != declared) {
-        paths.addAll(_storedPathsOf(projectedTypes[selected]!, inner));
+        paths.addAll(storedPathsOf(projectedTypes[selected]!, inner));
       } else if (isColumns(declaredField)) {
         paths.addAll(storedKeysOf(types[declared]!).keys.map((key) => '$inner$key'));
       } else {

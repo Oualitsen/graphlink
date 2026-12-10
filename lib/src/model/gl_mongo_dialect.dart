@@ -4,6 +4,7 @@ import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart
 import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_patch_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_sort_extension.dart';
 
 class GLMongoDialect extends GLStoreDialect {
@@ -57,6 +58,15 @@ class GLMongoDialect extends GLStoreDialect {
         throw StateError('a native operation has its own command');
     }
   }
+
+  @override
+  Map<String, Object> relationCommand(GLRelationQuery query) => {
+        'find': query.collection,
+        'filter': {
+          query.matchedPath: {r'$in': glSlot(glKeysSlot)}
+        },
+        if (query.storedPaths != null) 'projection': _fields(query.storedPaths!),
+      };
 
   @override
   String filterOperator(GLFilterOperator operator) =>

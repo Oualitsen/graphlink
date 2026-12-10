@@ -1,6 +1,7 @@
 # Data layer: inferred resolvers
 
-Status: designed 2026-12-10, not built. Java is the reference implementation; the other data clients follow it.
+Status: designed 2026-12-10; steps 1, 2 and 5 built (IR), no serializer yet, so generation fails on a generated resolver
+with "add infer: false". Java is the reference implementation; the other data clients follow it.
 Builds on `data-layer-resolved-fields.md` (the resolver contract), `data-layer-mongo.md` and the vision's principles 11
 (designed for SQL too, no store emulated on another) and 12 (explicit, errors that state the fix, few concepts).
 
@@ -16,7 +17,7 @@ generated, or when the schema asks for one with `infer: false`.
 type User @glEntity(collection: "users") {
   id: ID! @glId
   region: String!
-  orders: [Order!] @glResolved(by: "userId", byType: "Order")   # generated, to-many
+  orders: [Order!] @glResolved(by: ["userId"], byType: "Order")   # generated, to-many
   stats: Stats! @glResolved(by: ["region", "id"], batch: false)  # hand-written: Stats is not an entity
 }
 
@@ -24,8 +25,8 @@ type Order @glEntity(collection: "orders") {
   id: ID! @glId
   userId: ID!
   total: Float!
-  user: User @glResolved(by: "userId")                           # generated, to-one
-  history: [Order!] @glResolved(by: "region", infer: false)      # hand-written, asked for
+  user: User @glResolved(by: ["userId"])                           # generated, to-one
+  history: [Order!] @glResolved(by: ["region"], infer: false)      # hand-written, asked for
 }
 ```
 
@@ -33,7 +34,7 @@ Arguments of `@glResolved`:
 
 | Argument | Meaning | Default |
 |---|---|---|
-| `by` | the key field(s), on `byType` | the `@glId` of `byType` (as today: the `@glId` of the declaring type) |
+| `by` | a list of the key field(s), on `byType` | the `@glId` of `byType` (as today: the `@glId` of the declaring type) |
 | `byType` | the type that holds the `by` field: the declaring type or the field's type, nothing else | the declaring type |
 | `infer` | `false` asks for a hand-written resolver even when one could be generated | `true` |
 | `batch` | hand-written only, as today | `true` |
@@ -52,11 +53,11 @@ The other side of the key is always the `@glId` of the other type, like an SQL f
 
 - Cardinality comes from the field type: a list gets every matching row.
 - To-one with a list field is an error (a `@glId` matches at most one row).
-- To-many with a single field (`profile: Profile @glResolved(by: "userId", byType: "Profile")`) is allowed. Several rows
+- To-many with a single field (`profile: Profile @glResolved(by: ["userId"], byType: "Profile")`) is allowed. Several rows
   for one key **throw** (non-unique result) and fail the whole operation, naming the field and the key. Decided
   2026-12-10: GraphLink can't enforce uniqueness in the data, so it reports it. There is no sort on relations, so the
   "first with a sort" rule of find-one does not apply yet.
-- Self-references (`Employee.manager` / `Employee.reports`, both `by: "managerId"`): `byType` can't tell the sides
+- Self-references (`Employee.manager` / `Employee.reports`, both `by: ["managerId"]`): `byType` can't tell the sides
   apart, so the field type does: a single field is to-one (`manager`), a list is to-many (`reports`). The rare reverse
   one-to-one on the same type needs `infer: false`.
 - A bare `@glResolved` on a single entity field (`profile: Profile @glResolved`) matches `Profile.id = User.id`, a
@@ -95,13 +96,16 @@ Each names the field (`Type.field`) and says the fix. All at generation time.
 | Case | Message says |
 |---|---|
 | `byType` is neither the declaring type nor the field type | the two allowed types |
+| `byType` is the field type on a hand-written resolver | `byType` is for generated resolvers: name fields of the declaring type |
+| `by` field missing on the declaring type, present on the target, no `byType` | add `byType: "Order"` |
+| list of lists on a generated resolver | `infer: false` |
 | `by` field not on `byType` | `'x' is not a field of Order` (exists today, now looked up on `byType`) |
 | key types differ (`String` vs `ID`), nullability ignored | both fields and their types |
 | key type not `ID`, `String`, `Int`, `Long` or an enum (Float, BigDecimal, DateTime, Boolean, other scalars, lists, objects) | the allowed types, or `infer: false` |
 | several names in `by` on a generated resolver | one field, or `infer: false` |
 | `batch` on a generated resolver | `batch` is for hand-written resolvers: add `infer: false` or remove it |
 | to-one with a list field (not a self-reference) | make it single, or set `byType` to the target |
-| target entity in another store (when there are several) | `infer: false` |
+| target entity in another store (not built: there is one store) | `infer: false` |
 
 Why those key types: rows are grouped by comparing keys in code, and the comparison must be exact in every language and
 store (`1.0` vs `1.00`, rounding, Mongo milliseconds vs Postgres microseconds).
@@ -122,8 +126,9 @@ store (`1.0` vs `1.00`, rounding, Mongo milliseconds vs Postgres microseconds).
 - **Level by level.** Generated results are store maps, so GraphLink keeps resolving below them: one query per resolved
   field per level, for all documents of that level. A hand-written resolver below a generated one is called once with
   every key of its level. Below a hand-written resolver nothing changes: it owns its subtree, as today.
-- Cycles: no new logic. GraphLink already breaks cycles of projected selections (the user will check how this applies to
-  data-layer selections and fragments). Explicit selections go exactly as deep as written.
+- Cycles: explicit selections go exactly as deep as written. A whole-entity result (auto-generated operations) can hold
+  itself (`User.orders` → `Order.user` → `User.orders`), so a generated resolver is not followed again with the same
+  selected type: the repeated field is left unfilled. **Open**: what a non-null field there should do.
 - Native queries, finds and findAndModify all go through the same resolve method, so they get generated resolvers with
   no extra work (`data-layer-native-queries.md`: resolvers run on returned entities).
 
@@ -136,7 +141,7 @@ class GLResolver {
   final GLTypeDefinition entity;          // declaring type
   final GLField field;
   final GLTypeDefinition byType;          // filled by the defaults pass
-  final List<GLField> keyFields;          // on byType
+  final List<GLField> keyFields;          // on the declaring type: where the keys are read
   final GLRelation? relation;             // non-null: generated
   final bool batch;
   final GLMissingResult onMissing;
@@ -147,7 +152,6 @@ class GLResolver {
 class GLRelation {
   final GLTypeDefinition target;          // the entity queried
   final GLField matchedField;             // queried: target @glId (to-one) or the by field on the target (to-many)
-  final GLField keyField;                 // read from the declaring documents: the by field (to-one) or declaring @glId (to-many)
   final bool many;                        // the field is a list
 }
 ```

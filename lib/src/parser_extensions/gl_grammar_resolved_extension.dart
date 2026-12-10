@@ -14,13 +14,21 @@ import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart
 /// What a resolved field gets when its resolver returns nothing for a key.
 enum GLMissingResult { nullValue, emptyList, error }
 
+const _matchableKeys = {'ID', 'String', 'Int', 'Long'};
+
 /// How a `@glResolved` field gets its value.
 class GLResolver {
   final GLTypeDefinition entity;
   final GLField field;
 
-  /// The stored fields whose values are the key, in the order `by` names them.
+  /// The type that holds the fields `by` names: [entity], or the type of [field].
+  final GLTypeDefinition byType;
+
+  /// The stored fields of [entity] whose values are the key.
   final List<GLField> keyFields;
+
+  /// Non-null when the resolver is generated.
+  final GLRelation? relation;
 
   /// One call with every key of a level, or one call per key.
   final bool batch;
@@ -32,7 +40,9 @@ class GLResolver {
   const GLResolver(
       {required this.entity,
       required this.field,
+      required this.byType,
       required this.keyFields,
+      this.relation,
       required this.batch,
       required this.onMissing,
       this.keyClassName});
@@ -42,6 +52,36 @@ class GLResolver {
 
   /// The resolver is not asked about a parent with a null key.
   bool get hasNullableKey => keyFields.any((f) => f.type.nullable);
+}
+
+/// What a generated resolver reads: the rows of [target] whose [matchedField] is one of the keys.
+class GLRelation {
+  final GLTypeDefinition target;
+  final GLField matchedField;
+
+  /// The field is a list.
+  final bool many;
+
+  const GLRelation(this.target, this.matchedField, {required this.many});
+}
+
+/// The read a generated resolver makes for one level.
+class GLRelationQuery {
+  final String collection;
+
+  /// The stored name of the matched field.
+  final String matchedPath;
+
+  /// The target, or the projected type of it that the field selects.
+  final GLTypeDefinition resultType;
+
+  /// The stored paths to fetch; null for whole documents.
+  final List<String>? storedPaths;
+
+  /// The resolved fields of the rows.
+  final List<GLResolvedCall> calls;
+
+  const GLRelationQuery(this.collection, this.matchedPath, this.resultType, this.storedPaths, this.calls);
 }
 
 /// A resolved field of the documents an operation returns: the resolver method that fills it.
@@ -57,7 +97,19 @@ class GLResolvedCall {
   /// The selection under the field: schema path to stored path, null for what is not stored with the target.
   final Map<String, String?> selection;
 
-  const GLResolvedCall(this.resolver, this.resultField, this.method, this.selection);
+  /// Non-null when the resolver is generated.
+  final GLRelationQuery? query;
+
+  const GLResolvedCall(this.resolver, this.resultField, this.method, this.selection, [this.query]);
+}
+
+class _ResolverSpec {
+  final GLTypeDefinition byType;
+  final List<GLField> keyFields;
+  final GLRelation? relation;
+  final bool batch;
+
+  const _ResolverSpec(this.byType, this.keyFields, this.relation, this.batch);
 }
 
 extension GLGrammarResolvedExtension on GLParser {
@@ -82,24 +134,76 @@ extension GLGrammarResolvedExtension on GLParser {
     if (interfaces.containsKey(token) || unions.containsKey(token)) {
       fail("'$token' is an interface or union, which cannot be resolved yet");
     }
-    _keyFieldsOf(entity, field);
+    _specOf(entity, field);
   }
 
-  List<GLField> _keyFieldsOf(GLTypeDefinition entity, GLField field) {
+  /// Reads `@glResolved` with every default filled in. Nothing else reads its arguments.
+  _ResolverSpec _specOf(GLTypeDefinition entity, GLField field) {
     final path = '${entity.token}.${field.name.token}';
     Never fail(String message) => throw ParseException('$path: $message', info: field.name);
 
-    final by = field.getDirectiveByName(glResolved)!.getArgValue(glResolvedByArg) as List?;
-    if (by == null) return [entity.fields.firstWhere((f) => f.hasDirective(glId))];
-    final names = by.map((e) => e.toString().removeQuotes()).toList();
+    final directive = field.getDirectiveByName(glResolved)!;
+    final targetName = field.type.firstType.token;
+    final target = types[targetName];
+    final infer = directive.getArgValue(glResolvedInferArg) as bool? ?? true;
+    final generated = infer && target != null && isEntity(target);
+    final batch = directive.getArgValue(glBatch) as bool?;
+
+    final byTypeName = directive.getArgValueAsString(glResolvedByTypeArg);
+    if (byTypeName != null && byTypeName != entity.token && byTypeName != targetName) {
+      fail("'$glResolvedByTypeArg' must be ${entity.token} or $targetName");
+    }
+    final byType = byTypeName == null || byTypeName == entity.token ? entity : target;
+    if (byType == null || (byType != entity && !generated)) {
+      fail("'$glResolvedByTypeArg' is for generated resolvers: name fields of ${entity.token} in '$glResolvedByArg'");
+    }
+
+    final by = directive.getArgValue(glResolvedByArg);
+    final names = by == null
+        ? [idFieldOf(byType).name.token]
+        : (by as List).map((e) => e.toString().removeQuotes()).toList();
     if (names.isEmpty) fail("'$glResolvedByArg' must name at least one field");
     if (names.toSet().length != names.length) fail("'$glResolvedByArg' names a field twice");
-    return names.map((name) {
-      final key = entity.getFieldByName(name) ?? fail("'$name' is not a field of ${entity.token}");
+    if (generated && names.length > 1) fail('a generated resolver takes one field: name one, or set infer: false');
+    if (generated && batch != null) {
+      fail("'$glBatch' is for hand-written resolvers: add infer: false or remove it");
+    }
+    final byFields = names.map((name) {
+      final key = byType.getFieldByName(name);
+      if (key == null) {
+        final forgotten = generated && byTypeName == null && target.getFieldByName(name) != null;
+        fail("'$name' is not a field of ${byType.token}${forgotten ? ': add byType: "$targetName"' : ''}");
+      }
       if (isResolved(key)) fail("'$name' is resolved itself, so it cannot be a key");
-      if (key.type.isList || types.containsKey(key.type.token)) fail("'$name' cannot be a key: use a scalar or an enum");
+      if (generated) {
+        final token = key.type.token;
+        if (key.type.isList || !(_matchableKeys.contains(token) || enums.containsKey(token))) {
+          fail("'$name' cannot be matched: use ${_matchableKeys.join(', ')} or an enum, or set infer: false");
+        }
+      } else if (key.type.isList || types.containsKey(key.type.token)) {
+        fail("'$name' cannot be a key: use a scalar or an enum");
+      }
       return key;
     }).toList();
+
+    if (!generated) return _ResolverSpec(byType, byFields, null, batch ?? true);
+
+    final type = field.type;
+    if (type is GLListType && type.type.isList) {
+      fail('a generated resolver fills one list, not a list of lists: set infer: false');
+    }
+    // On a self-reference byType cannot tell the sides apart, so the field does.
+    final onTarget = target == entity ? field.type.isList : byType == target;
+    if (!onTarget && field.type.isList) {
+      fail('the id of $targetName matches one row: make the field single, or set byType: "$targetName"');
+    }
+    final matched = onTarget ? byFields.single : idFieldOf(target);
+    final key = onTarget ? idFieldOf(entity) : byFields.single;
+    if (matched.type.token != key.type.token) {
+      fail('$targetName.${matched.name.token} is ${matched.type.token} and ${entity.token}.${key.name.token} is '
+          '${key.type.token}: the two sides of a key need the same type');
+    }
+    return _ResolverSpec(byType, [key], GLRelation(target, matched, many: field.type.isList), true);
   }
 
   /// Adds the resolver of every `@glResolved` field, for database output.
@@ -108,10 +212,13 @@ extension GLGrammarResolvedExtension on GLParser {
     final generated = <String>{};
     for (final entity in entityTypes) {
       for (final field in entity.fields.where(isResolved)) {
-        if (generated.add(resolverInterfaceName(entity))) _rejectDeclaredName(resolverInterfaceName(entity));
-        final keyFields = _keyFieldsOf(entity, field);
+        final spec = _specOf(entity, field);
+        final handWritten = spec.relation == null;
+        if (handWritten && generated.add(resolverInterfaceName(entity))) {
+          _rejectDeclaredName(resolverInterfaceName(entity));
+        }
         String? keyClassName;
-        if (keyFields.length > 1) {
+        if (spec.keyFields.length > 1) {
           keyClassName = '${entity.token}${field.name.token.firstUp}Key';
           _rejectDeclaredName(keyClassName);
           if (!generated.add(keyClassName)) {
@@ -121,26 +228,43 @@ extension GLGrammarResolvedExtension on GLParser {
         resolvers[field] = GLResolver(
             entity: entity,
             field: field,
-            keyFields: keyFields,
-            batch: field.getDirectiveByName(glResolved)!.getArgValue(glBatch) as bool? ?? true,
+            byType: spec.byType,
+            keyFields: spec.keyFields,
+            relation: spec.relation,
+            batch: spec.batch,
             onMissing: _missingResultOf(field),
             keyClassName: keyClassName);
       }
     }
   }
 
-  /// The resolvers to call on the documents of [projection]. Resolved fields below them are theirs to fill.
+  /// The resolvers to call on the documents of [projection]. What is below a generated one is listed in its query;
+  /// what is below a hand-written one is its own to fill.
   List<GLResolvedCall> resolvedCallsOf(GLDataProjection projection) {
     final result = projection.resultType;
     if (result == null) return const [];
-    return [
-      for (final field in result.fields)
-        if (resolvers[projection.operation.entity.getFieldByName(field.name.token)] != null) _callOf(projection, field)
-    ];
+    return _callsOn(projection.operation.entity, result, const {});
   }
 
-  GLResolvedCall _callOf(GLDataProjection projection, GLField resultField) {
-    final source = projection.operation.entity.getFieldByName(resultField.name.token)!;
+  /// The command of a generated resolver, in the words of the store.
+  Map<String, Object> relationCommandOf(GLRelationQuery query) => store.dialect.relationCommand(query);
+
+  List<GLResolvedCall> _callsOn(GLTypeDefinition entity, GLTypeDefinition result, Set<String> followed) {
+    final calls = <GLResolvedCall>[];
+    for (final field in result.fields) {
+      final source = entity.getFieldByName(field.name.token);
+      final resolver = source == null ? null : resolvers[source];
+      if (resolver == null) continue;
+      // Only a whole type can hold itself, and following it again would never end.
+      final step = '${entity.token}.${field.name.token}:${field.type.firstType.token}';
+      if (resolver.relation != null && followed.contains(step)) continue;
+      calls.add(_callOf(resolver, field, {...followed, step}));
+    }
+    return calls;
+  }
+
+  GLResolvedCall _callOf(GLResolver resolver, GLField resultField, Set<String> followed) {
+    final source = resolver.field;
     final declared = source.type.firstType.token;
     final selected = resultField.type.firstType.token;
     var method = source.codeName;
@@ -148,9 +272,18 @@ extension GLGrammarResolvedExtension on GLParser {
       method += selected.startsWith('${declared}_') ? selected.substring(declared.length) : '_$selected';
     }
     final selection = <String, String?>{};
-    final target = _typeNamed(selected);
-    if (target != null) _addSelection(selection, target, '', '', {});
-    return GLResolvedCall(resolvers[source]!, resultField, method, selection);
+    final type = _typeNamed(selected);
+    if (type != null) _addSelection(selection, type, '', '', {});
+    final relation = resolver.relation;
+    final query = relation == null
+        ? null
+        : GLRelationQuery(
+            collectionNameOf(relation.target),
+            storedNameOf(relation.matchedField),
+            type!,
+            selected == declared ? null : storedPathsOf(type),
+            _callsOn(relation.target, type, followed));
+    return GLResolvedCall(resolver, resultField, method, selection, query);
   }
 
   GLTypeDefinition? _typeNamed(String token) => projectedTypes[token] ?? types[token];
@@ -173,13 +306,17 @@ extension GLGrammarResolvedExtension on GLParser {
     visiting.remove(type);
   }
 
-  /// The resolver interface of each entity whose resolved fields the generated operations return, with its methods.
+  /// The resolver interface of each entity with hand-written resolved fields the generated operations return.
   Map<GLTypeDefinition, List<GLResolvedCall>> get resolverInterfaces {
     final methods = <GLTypeDefinition, Map<String, GLResolvedCall>>{};
+    void add(GLResolvedCall call) {
+      final query = call.query;
+      if (query != null) return query.calls.forEach(add);
+      methods.putIfAbsent(call.resolver.entity, () => {}).putIfAbsent(call.method, () => call);
+    }
+
     for (final projection in generatedDataOperations) {
-      for (final call in resolvedCallsOf(projection)) {
-        methods.putIfAbsent(call.resolver.entity, () => {}).putIfAbsent(call.method, () => call);
-      }
+      resolvedCallsOf(projection).forEach(add);
     }
     return {
       for (final entity in entityTypes)
