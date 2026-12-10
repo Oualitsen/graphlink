@@ -110,7 +110,7 @@ class ColumnsTest(unittest.TestCase):
 
     def test_unsets_the_columns(self):
         id_ = self.create("a", "W1", 2, 7, {"name": "Ann", "shift": "night"})
-        self.client.mutations.update_bookings(by_id(id_), patch({"nurseUpdate": {"unset": True}}))
+        self.client.mutations.update_bookings(by_id(id_), patch({"nurse": {"unset": True}}))
         document = self.stored(id_)
         self.assertNotIn("rn_name", document)
         self.assertNotIn("rn_shift", document)
@@ -124,21 +124,21 @@ class ColumnsTest(unittest.TestCase):
         self.client.mutations.replace_bookings(by_id(id_), replace({"stays": []}))
         self.assertEqual([], self.found(id_).stays)
         self.assertIn("stays", self.stored(id_))
-        self.client.mutations.update_bookings(by_id(id_), patch({"staysUpdate": {"unset": True}}))
+        self.client.mutations.update_bookings(by_id(id_), patch({"stays": {"unset": True}}))
         self.assertNotIn("stays", self.stored(id_))
         self.assertIsNone(self.found(id_).stays)
 
     def test_changes_a_list_of_embedded_documents_element_by_element(self):
         id_ = self.create("a", "W1", 2, 7, None)
         update = self.client.mutations.update_bookings
-        update(by_id(id_), patch({"staysUpdate": {"push": {"room": "1", "nights": 2}}}))
-        update(by_id(id_), patch({"staysUpdate": {"pushAll": [{"room": "2"}, {"room": "3", "nights": 1}]}}))
+        update(by_id(id_), patch({"stays": {"push": {"room": "1", "nights": 2}}}))
+        update(by_id(id_), patch({"stays": {"pushAll": [{"room": "2"}, {"room": "3", "nights": 1}]}}))
         self.assertEqual(["1", "2", "3"], self.rooms(id_))
-        update(by_id(id_), patch({"staysUpdate": {"pop": GlPopFrom.FIRST}}))
+        update(by_id(id_), patch({"stays": {"pop": GlPopFrom.FIRST}}))
         self.assertEqual(["2", "3"], self.rooms(id_))
-        update(by_id(id_), patch({"staysUpdate": {"pull": {"nights": 1}}}))
+        update(by_id(id_), patch({"stays": {"pull": {"nights": 1}}}))
         self.assertEqual(["2"], self.rooms(id_))
-        update(by_id(id_), patch({"staysUpdate": {"pullAll": [{"room": "2"}]}}))
+        update(by_id(id_), patch({"stays": {"pullAll": [{"room": "2"}]}}))
         self.assertEqual([], self.rooms(id_))
 
     def test_sorts_on_the_columns(self):

@@ -91,7 +91,7 @@ describe('fields stored as columns, against MongoDB', () => {
     await client.mutations.replaceBookings({ id }, { stays: [] });
     expect((await found(id)).stays).toEqual([]);
     expect('stays' in (await stored(id))).toBe(true);
-    await client.mutations.updateBookings({ id }, { staysUpdate: { unset: true } });
+    await client.mutations.updateBookings({ id }, { stays: { unset: true } });
     expect('stays' in (await stored(id))).toBe(false);
     expect((await found(id)).stays).toBeNull();
   });
@@ -99,14 +99,14 @@ describe('fields stored as columns, against MongoDB', () => {
   test('changes a list of embedded documents element by element', async () => {
     const id = await client.mutations.createBooking(booking('a', 'W1', 2, 7, null));
     const two: StayInput = { room: '2' };
-    await client.mutations.updateBookings({ id }, { staysUpdate: { push: { room: '1', nights: 2 } } });
-    await client.mutations.updateBookings({ id }, { staysUpdate: { pushAll: [two, { room: '3', nights: 1 }] } });
+    await client.mutations.updateBookings({ id }, { stays: { push: { room: '1', nights: 2 } } });
+    await client.mutations.updateBookings({ id }, { stays: { pushAll: [two, { room: '3', nights: 1 }] } });
     expect(await rooms(id)).toEqual(['1', '2', '3']);
-    await client.mutations.updateBookings({ id }, { staysUpdate: { pop: GlPopFrom.First } });
+    await client.mutations.updateBookings({ id }, { stays: { pop: GlPopFrom.First } });
     expect(await rooms(id)).toEqual(['2', '3']);
-    await client.mutations.updateBookings({ id }, { staysUpdate: { pull: { nights: 1 } } });
+    await client.mutations.updateBookings({ id }, { stays: { pull: { nights: 1 } } });
     expect(await rooms(id)).toEqual(['2']);
-    await client.mutations.updateBookings({ id }, { staysUpdate: { pullAll: [two] } });
+    await client.mutations.updateBookings({ id }, { stays: { pullAll: [two] } });
     expect(await rooms(id)).toEqual([]);
   });
 

@@ -1,3 +1,4 @@
+import 'package:graphlink/src/model/gl_union_support.dart';
 import 'package:graphlink/src/exceptions/parse_exception.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_keyword_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_normalization_extension.dart';
@@ -253,6 +254,9 @@ class GLParser {
 
   /// Generates `toStore` / `fromStore` on entities and embedded types.
   bool storeSerialization = false;
+
+  /// Which filter and patch members take their filter / update type too, instead of a second `xFilter` / `xUpdate` member.
+  GLUnionSupport unionSupport = GLUnionSupport.none;
 
   /// The types that get `toStore` / `fromStore`: filled by `validateEntities` when [storeSerialization] is on.
   Set<GLTypeDefinition> storeTypes = const {};

@@ -137,6 +137,13 @@ class TypeScriptDataSerializer {
             grammar.filterMemberOf(f)!.kind == GLFilterMemberKind.operators &&
             grammar.filterMemberOf(f)!.entityField == member.entityField);
         final value = _stored(input, member.entityField!, field.type, name);
+        final union = member.operatorType;
+        if (union != null) {
+          return _utils.ifStatement(
+              condition: '$name != null && ${_isObject(name)}',
+              ifBlockStatements: ['query.field($key, null, ${_typeName(union)}.toStore($name, ${_tagger(member.entityField!)}));'],
+              elseBlockStatements: ['query.field($key, $value, null);']);
+        }
         if (operators.isEmpty) return 'query.field($key, $value, null);';
         final other = operators.single;
         final encoded = '${_typeName(other.type)}.toStore(${_member(other)}, ${_tagger(member.entityField!)})';
@@ -157,6 +164,8 @@ class TypeScriptDataSerializer {
         throw StateError('written with its equality member');
     }
   }
+
+  String _isObject(String name) => 'typeof $name === "object"';
 
   String _child(String filter) => 'toStore($filter, prefix)';
 
@@ -241,14 +250,26 @@ class TypeScriptDataSerializer {
   String _patchMember(GLInputDefinition input, GLField field) {
     final member = grammar.patchMemberOf(field)!;
     final name = _member(field);
+    final alternative = member.alternative;
+    var statement = _patchStatement(input, member, field.type, name);
+    if (alternative != null) {
+      final update = _patchStatement(input, alternative, member.alternativeType!, name);
+      statement = field.type.isList
+          ? _utils.ifStatement(condition: 'Array.isArray($name)', ifBlockStatements: [statement], elseBlockStatements: [update])
+          : _utils.ifStatement(condition: _isObject(name), ifBlockStatements: [update], elseBlockStatements: [statement]);
+    }
+    return _utils.ifStatement(condition: '$name != null', ifBlockStatements: [statement]);
+  }
+
+  String _patchStatement(GLInputDefinition input, GLPatchMember member, GLType type, String name) {
     final key = 'prefix + ${_literal(member.storedName)}';
     final set = _literal(grammar.store.dialect.setOperator);
     final nested = 'prefix + ${_literal(grammar.nestedStoredPrefixOf(member.entityField))}';
-    final memberType = _typeName(field.type);
+    final memberType = _typeName(type);
     final String statement;
     switch (member.kind) {
       case GLPatchMemberKind.set:
-        statement = 'update.add($set, $key, ${_stored(input, member.entityField, field.type, name)});';
+        statement = 'update.add($set, $key, ${_stored(input, member.entityField, type, name)});';
         break;
       case GLPatchMemberKind.update:
         statement = '$memberType.writeTo($name, update, $key, ${_tagger(member.entityField)});';
@@ -258,7 +279,7 @@ class TypeScriptDataSerializer {
         break;
       case GLPatchMemberKind.replace:
         statement = member.columnKeys.isEmpty
-            ? 'update.add($set, $key, ${_stored(input, member.entityField, field.type, name)});'
+            ? 'update.add($set, $key, ${_stored(input, member.entityField, type, name)});'
             : 'update.replace($set, ${_literal(_unsetOperator())}, $nested, $memberType.toStore($name), ${_keys(member)});';
         break;
       case GLPatchMemberKind.unset:
@@ -270,7 +291,7 @@ class TypeScriptDataSerializer {
                 statements: ['$memberType.writeTo($name, update, $nested + column, ${_tagger(member.entityField)});']);
         break;
     }
-    return _utils.ifStatement(condition: '$name != null', ifBlockStatements: [statement]);
+    return statement;
   }
 
   String _unsetOperator() => grammar.store.dialect.updateTerm(GLPatchOperator.unset).name;

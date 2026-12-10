@@ -47,18 +47,18 @@ class GeneratedClientTest(unittest.TestCase):
     def test_filters_by_equality_and_id(self):
         self.assertEqual(["ann"], self.names(UserFilter(name="ann")))
         self.assertEqual(["bob"], self.names(UserFilter(id=BOB)))
-        self.assertEqual(["ann", "joe"], self.names(UserFilter(id_filter=GlidFilter(ne=BOB))))
+        self.assertEqual(["ann", "joe"], self.names(UserFilter(id=GlidFilter(ne=BOB))))
 
     def test_filters_with_operators(self):
         self.assertEqual(["bob"], self.names(UserFilter(
-            status_filter=GlUserStatusFilter(in_=[UserStatus.ACTIVE, UserStatus.TRIAL]), age_filter=GlFloatFilter(gte=18, lt=30))))
-        self.assertEqual(["bob"], self.names(UserFilter(age=25, age_filter=GlFloatFilter(gt=10))))
-        self.assertEqual(["ann"], self.names(UserFilter(name_filter=GlStringFilter(regex="^an"))))
-        self.assertEqual([], self.names(UserFilter(status_filter=GlUserStatusFilter(in_=[]))))
+            status=GlUserStatusFilter(in_=[UserStatus.ACTIVE, UserStatus.TRIAL]), age=GlFloatFilter(gte=18, lt=30))))
+        self.assertEqual(["bob"], self.names(UserFilter(age=GlFloatFilter(eq=25, gt=10))))
+        self.assertEqual(["ann"], self.names(UserFilter(name=GlStringFilter(regex="^an"))))
+        self.assertEqual([], self.names(UserFilter(status=GlUserStatusFilter(in_=[]))))
 
     def test_filters_lists_and_embedded_documents(self):
         self.assertEqual(["bob"], self.names(UserFilter(tags="vip")))
-        self.assertEqual(["ann"], self.names(UserFilter(tags_filter=GlStringListFilter(size=0))))
+        self.assertEqual(["ann"], self.names(UserFilter(tags=GlStringListFilter(size=0))))
         self.assertEqual(["ann"], self.names(UserFilter(address=AddressFilter(city="Lyon"))))
 
     def test_combines_filters(self):

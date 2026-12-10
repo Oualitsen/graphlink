@@ -63,6 +63,11 @@ class GLType extends GLToken {
     if (type is GLListType) return GLListType(type.type, true);
     return GLType(type.tokenInfo, true);
   }
+
+  static GLType makeNonNull(GLType type) {
+    if (type is GLListType) return GLListType(type.type, false);
+    return GLType(type.tokenInfo, false);
+  }
 }
 
 /// Target-language `List`/`Map` import strings needed by [type] and every

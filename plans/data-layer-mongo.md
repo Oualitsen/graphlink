@@ -221,6 +221,19 @@ new UserFilter()
   "$or": [ { "tags": "vip" }, { "address.city": "Paris" } ] }
 ```
 
+## One member on targets with unions (built)
+
+TypeScript and Python merge `x` + `xFilter` (and `x` + `xUpdate`) into one member: `age: 18` or `age: { gt: 10 }`; both
+at once is `{ eq: 18, gt: 10 }`. The other languages keep two members. `GLUnionSupport`, set by `grammar_factory`, tells
+the IR what the target can tell apart; a merged member keeps its kind and names the extra type (`parser.unionTypeOf`).
+
+- Python merges every member.
+- TypeScript merges primitives and enums, and lists in patches. A scalar mapped to an object (`Date`) and embedded objects
+  in patches keep two members.
+- A merged member cannot be set twice, so the "changed twice" error only remains for the others.
+- Python filter, patch and update models reject unknown members (a leftover `age_filter=` would drop the condition), and
+  try the filter / update type before the value (a tolerant enum accepts any dict).
+
 ## Operations
 
 Database operations are marked `@glData(entity:)`, which names the entity they target (see "Target entity" and

@@ -297,23 +297,9 @@ extension GLGrammarOperationExtension on GLParser {
     for (final field in patch.fields) {
       final member = patchMemberOf(field);
       if (member == null) continue;
-      switch (member.kind) {
-        case GLPatchMemberKind.update:
-          final update = inputs[field.type.token]!;
-          if (update.fields.any((f) => patchOperatorOf(f) == GLPatchOperator.setOnInsert)) covered.add(member.entityField);
-          break;
-        case GLPatchMemberKind.set:
-        case GLPatchMemberKind.replace:
-          if (!field.type.nullable) covered.add(member.entityField);
-          break;
-        case GLPatchMemberKind.nested:
-          final target = types[member.entityField.type.firstType.token]!;
-          if (!field.type.nullable && firstUnsetRequiredMember(inputs[field.type.token]!, target) == null) {
-            covered.add(member.entityField);
-          }
-          break;
-        case GLPatchMemberKind.unset:
-          break;
+      final alternative = member.alternative;
+      if (_covers(member, field.type) || (alternative != null && _covers(alternative, member.alternativeType!))) {
+        covered.add(member.entityField);
       }
     }
     for (final field in filter.fields) {
@@ -326,6 +312,22 @@ extension GLGrammarOperationExtension on GLParser {
       if (field.type.nullable || field.hasDirective(glId) || covered.contains(field)) continue;
       s.fail('an upsert can insert, and ${entity.token}.${field.name.token} is required: set it in ${patch.token} with a '
           'non-null field or setOnInsert, or filter on it');
+    }
+  }
+
+  /// True when [member], of type [type], always gives its entity field a value on insert.
+  bool _covers(GLPatchMember member, GLType type) {
+    switch (member.kind) {
+      case GLPatchMemberKind.update:
+        return inputs[type.token]!.fields.any((f) => patchOperatorOf(f) == GLPatchOperator.setOnInsert);
+      case GLPatchMemberKind.set:
+      case GLPatchMemberKind.replace:
+        return !type.nullable;
+      case GLPatchMemberKind.nested:
+        final target = types[member.entityField.type.firstType.token]!;
+        return !type.nullable && firstUnsetRequiredMember(inputs[type.token]!, target) == null;
+      case GLPatchMemberKind.unset:
+        return false;
     }
   }
 

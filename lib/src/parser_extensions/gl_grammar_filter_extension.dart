@@ -42,7 +42,10 @@ class GLFilterMember {
   /// A nested filter on a list: one element must match all of it.
   final bool elementMatch;
 
-  const GLFilterMember(this.kind, {this.entityField, this.storedName, this.elementMatch = false});
+  /// The comparison type an equality member also takes, on a target with unions.
+  final GLType? operatorType;
+
+  const GLFilterMember(this.kind, {this.entityField, this.storedName, this.elementMatch = false, this.operatorType});
 }
 
 const _textOperators = [
@@ -86,6 +89,9 @@ extension GLGrammarFilterExtension on GLParser {
   GLFilterMember? filterMemberOf(GLField field) => filterMembers[field];
 
   GLFilterOperator? filterOperatorOf(GLField field) => filterOperators[field];
+
+  /// The filter or update type [member] takes besides its value; null for a member of one type.
+  GLType? unionTypeOf(GLField member) => filterMembers[member]?.operatorType ?? patchMembers[member]?.alternativeType;
 
   /// Validates the `@glFilter` inputs and, for database output, adds their generated members and comparison types.
   void processFilters() {
@@ -172,13 +178,19 @@ extension GLGrammarFilterExtension on GLParser {
       final entityField = entry.value;
       final storedName = storedNameOf(entityField);
       final nested = _isNested(entityField);
+      final comparison = _hasOperatorMember(field, entityField)
+          ? _named(_comparisonType(field.type.token, entityField.type.isList, field).token)
+          : null;
+      final merged = comparison != null && _mergesValue(field.type.token);
       add(
           field,
           GLFilterMember(nested ? GLFilterMemberKind.nested : GLFilterMemberKind.equality,
-              entityField: entityField, storedName: storedName, elementMatch: nested && entityField.type.isList));
-      if (!_hasOperatorMember(field, entityField)) continue;
-      final comparison = _comparisonType(field.type.token, entityField.type.isList, field);
-      add(_member(field.name.ofNewName(_operatorMemberName(field)), _named(comparison.token)),
+              entityField: entityField,
+              storedName: storedName,
+              elementMatch: nested && entityField.type.isList,
+              operatorType: merged ? comparison : null));
+      if (comparison == null || merged) continue;
+      add(_member(field.name.ofNewName(_operatorMemberName(field)), comparison),
           GLFilterMember(GLFilterMemberKind.operators, entityField: entityField, storedName: storedName));
     }
     for (final entry in _logicalMembers.entries) {
@@ -190,6 +202,9 @@ extension GLGrammarFilterExtension on GLParser {
     }
     input.replaceFields(members);
   }
+
+  bool _mergesValue(String valueType) =>
+      enums.containsKey(valueType) ? unionSupport.mergesEnums : unionSupport.mergesScalar(valueType);
 
   GLInputDefinition _comparisonType(String valueType, bool list, GLField usedBy) {
     final name = 'GL${valueType[0].toUpperCase()}${valueType.substring(1)}${list ? 'List' : ''}Filter';
