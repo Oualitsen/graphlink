@@ -27,6 +27,7 @@ as part of your schema. This is the output, for reference:
 enum GLRestMethod { GET POST PUT PATCH DELETE }
 enum GLRestEncoding { FLAT JSON SPREAD }
 enum GLRestResponseKind { JSON TEXT BINARY }
+enum GLStorage { DOCUMENT COLUMNS }
 scalar GLDuration
 scalar GLMap
 
@@ -59,11 +60,12 @@ directive @glUpload on SCALAR
 directive @glValidate on FIELD_DEFINITION
 directive @glInternal on OBJECT | INTERFACE | ENUM | INPUT_OBJECT | SCALAR
 directive @glInterfaceFieldAsProperties on INTERFACE
+directive @glJson(toJson: Boolean, fromJson: Boolean) on OBJECT | INPUT_OBJECT | INTERFACE | UNION
 
 # Data layer
 directive @glEntity(name: String) on OBJECT
 directive @glId on FIELD_DEFINITION
-directive @glField(name: String) on FIELD_DEFINITION | INPUT_FIELD_DEFINITION
+directive @glField(name: String, storage: GLStorage, prefix: String) on FIELD_DEFINITION | INPUT_FIELD_DEFINITION
 directive @glFilter(entity: String!) on INPUT_OBJECT
 directive @glPatch(entity: String!) on INPUT_OBJECT
 directive @glAllowEmptyFilter on FIELD_DEFINITION
