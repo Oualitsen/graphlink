@@ -69,7 +69,7 @@ class CommandContractTest {
         }
         assertEquals(comparable(expected), comparable(actual));
         if (testCase.containsKey("after")) {
-            List<Document> stored = database.getCollection("users").find()
+            List<Document> stored = database.getCollection(testCase.get("collection", "users")).find()
                     .sort(new Document("_id", 1)).into(new ArrayList<>());
             assertEquals(comparable(testCase.get("after")), comparable(stored));
         }

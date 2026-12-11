@@ -201,11 +201,57 @@ function isEmptyList(value: unknown): boolean {
 export class GLUpdate {
   private readonly operators: Record<string, Doc> = {};
   private readonly paths = new Set<string>();
+  private readonly filters: Doc[] = [];
+  private elements = 0;
+  private changes = 0;
 
   add(operator: string, path: string, value: unknown): void {
+    if (this.elements > 0 && operator === '$setOnInsert') throw new Error(`setOnInsert cannot change an element of '${path}'`);
+    this.claim(path);
+    this.changes++;
+    (this.operators[operator] ??= {})[path] = value;
+  }
+
+  private claim(path: string): void {
     if (this.paths.has(path)) throw new Error(`The patch changes '${path}' twice`);
     this.paths.add(path);
-    (this.operators[operator] ??= {})[path] = value;
+  }
+
+  /** Changes the elements of the list at path that match the filter. */
+  edit(path: string, filter: Doc, patch: (prefix: string) => void): void {
+    if (GLQuery.matchesAll(filter)) {
+      throw new Error(`The element filter of '${path}' is empty or matches every element: use updateAll`);
+    }
+    this.claim(path);
+    const identifier = `e${this.filters.length}`;
+    this.filters.push(GLUpdate.prefixed(filter, `${identifier}.`));
+    this.element(path, `${path}.$[${identifier}].`, patch);
+  }
+
+  /** Changes every element of the list at path. */
+  editAll(path: string, patch: (prefix: string) => void): void {
+    this.claim(path);
+    this.element(path, `${path}.$[].`, patch);
+  }
+
+  private element(path: string, prefix: string, patch: (prefix: string) => void): void {
+    const before = this.changes;
+    this.elements++;
+    patch(prefix);
+    this.elements--;
+    if (this.changes === before) throw new Error(`The element patch of '${path}' changes nothing`);
+  }
+
+  /** The keys of a filter name fields of the element; the logical operators hold more filters. */
+  private static prefixed(filter: Doc, prefix: string): Doc {
+    return Object.fromEntries(Object.entries(filter).map(([key, value]) => key.startsWith('$')
+      ? [key, (value as Doc[]).map((child) => GLUpdate.prefixed(child, prefix))]
+      : [prefix + key, value]));
+  }
+
+  /** One filter per edit, in the order of their identifiers; null when there is none. */
+  arrayFilters(): Doc[] | null {
+    return this.filters.length === 0 ? null : this.filters;
   }
 
   /** Writes the columns of an object: the ones the document holds are set, the others are removed. */
@@ -437,7 +483,10 @@ export class GLMongoAdapter implements GLDbAdapter {
     }
     if ('updateMany' in command) {
       return updated(await this.collection(command, 'updateMany')
-        .updateMany(filter(command), update(command), { upsert: command['upsert'] === true }));
+        .updateMany(filter(command), update(command), {
+          upsert: command['upsert'] === true,
+          arrayFilters: command['arrayFilters'] == null ? undefined : toBson(command['arrayFilters']) as Document[],
+        }));
     }
     if ('deleteMany' in command) {
       return { deleted: (await this.collection(command, 'deleteMany').deleteMany(filter(command))).deletedCount };
@@ -445,6 +494,7 @@ export class GLMongoAdapter implements GLDbAdapter {
     if ('findOneAndUpdate' in command) {
       const found = await this.collection(command, 'findOneAndUpdate').findOneAndUpdate(filter(command), update(command), {
         returnDocument: 'after', sort: sort(command), projection: projection(command), includeResultMetadata: false,
+        arrayFilters: command['arrayFilters'] == null ? undefined : toBson(command['arrayFilters']) as Document[],
       });
       return { document: found == null ? null : row(found) };
     }

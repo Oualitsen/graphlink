@@ -208,7 +208,8 @@ input CustomerPatch @glPatch(entity: "Customer") {
 }
 
 input ProductPatch @glPatch(entity: "Product") { title: String price: BigDecimal stock: Int }
-input OrderPatch @glPatch(entity: "Order") { state: OrderState }
+input LinePatch @glPatch(entity: "Line") { qty: Int price: BigDecimal }
+input OrderPatch @glPatch(entity: "Order") { state: OrderState lines: [LineInput!] }
 input CounterPatch @glPatch(entity: "Counter") { hits: Long }
 input DocumentPatch @glPatch(entity: "Document") { list: [String!] map: String }
 
@@ -280,8 +281,13 @@ type Booking @glEntity(name: "bookings") {
   stays: [Stay!]
 }
 
-type Stay { room: String! nights: Int }
-input StayInput { room: String! nights: Int }
+type Guest { name: String! @glField(name: "n") age: Int }
+type Stay { room: String! nights: Int guests: [Guest!] }
+input GuestInput { name: String! age: Int }
+input StayInput { room: String! nights: Int guests: [GuestInput!] }
+input GuestFilter @glFilter(entity: "Guest") { name: String age: Int }
+input GuestPatch @glPatch(entity: "Guest") { name: String age: Int }
+input StayPatch @glPatch(entity: "Stay") { room: String nights: Int guests: [GuestInput!] }
 input StayFilter @glFilter(entity: "Stay") { room: String nights: Int }
 
 type Ward { code: String! @glField(name: "c") floor: Int bed: Bed @glField(storage: COLUMNS) }
@@ -330,6 +336,7 @@ extend type Mutation {
   saveProduct(filter: ProductFilter!, patch: ProductPatch!): GLUpsertResult! @glData(entity: "Product")
   createOrder(order: OrderInput!): ID! @glData(entity: "Order")
   updateOrder(filter: OrderFilter!, patch: OrderPatch!): Order @glData(entity: "Order")
+  updateOrders(filter: OrderFilter!, patch: OrderPatch!): GLUpdateResult! @glData(entity: "Order")
   createCounter(counter: CounterInput!): Int! @glData(entity: "Counter")
   hit(filter: CounterFilter!, patch: CounterPatch!): Counter @glData(entity: "Counter")
   saveCounter(filter: CounterFilter!, patch: CounterPatch!): GLUpsertResult! @glData(entity: "Counter")

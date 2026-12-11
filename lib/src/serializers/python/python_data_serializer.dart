@@ -233,6 +233,7 @@ class PythonDataSerializer {
   }
 
   String serializePatch(GLInputDefinition input) {
+    if (grammar.generatedEditTypes.contains(input)) return _model(input, [_writeEdit(input)]);
     if (grammar.generatedUpdateTypes.containsKey(input)) {
       return _model(input, [
         _method('write_to', ['update: GLUpdate', 'key: str', 'tag: $_tagFunction'], 'None',
@@ -247,6 +248,13 @@ class PythonDataSerializer {
       ]),
       _method('write_to', ['update: GLUpdate', 'prefix: str'], 'None', [for (final f in input.fields) _patchMember(input, f)]),
     ]);
+  }
+
+  String _writeEdit(GLInputDefinition input) {
+    final filter = _member(input.getFieldByName('filter')!);
+    final patch = _member(input.getFieldByName('patch')!);
+    return _method('write_to', ['update: GLUpdate', 'key: str'], 'None',
+        ['update.edit(key, $filter.to_store(), lambda prefix: $patch.write_to(update, prefix))']);
   }
 
   String _patchMember(GLInputDefinition input, GLField field) {
@@ -301,6 +309,14 @@ class PythonDataSerializer {
 
   String _updateOperator(GLInputDefinition input, GLField field) {
     final operator = grammar.patchOperatorOf(field)!;
+    if (operator.isElementEdit) {
+      final member = _member(field);
+      return _utils.ifStatement(condition: '$member is not None', ifBlockStatements: [
+        operator == GLPatchOperator.update
+            ? '$member.write_to(update, key)'
+            : 'update.edit_all(key, lambda prefix: $member.write_to(update, prefix))'
+      ]);
+    }
     final term = grammar.store.dialect.updateTerm(operator);
     final name = _member(field);
     final type = field.type;
@@ -608,7 +624,13 @@ class PythonDataSerializer {
     if (operation.patch == null) return const [];
     final setOnInsert = grammar.store.dialect.updateTerm(GLPatchOperator.setOnInsert).name;
     return [
-      'changes = patch.to_store()',
+      if (operation.editsElements) ...[
+        'update = GLUpdate()',
+        'patch.write_to(update, "")',
+        'changes = update.to_map()',
+        'variables["$glArrayFiltersSlot"] = update.array_filters()',
+      ] else
+        'changes = patch.to_store()',
       if (operation.rejectsSetOnInsert)
         _raiseIf('${_literal(setOnInsert)} in changes', '${methodName(projection)}: setOnInsert only applies to an upsert'),
       'variables["patch"] = changes',

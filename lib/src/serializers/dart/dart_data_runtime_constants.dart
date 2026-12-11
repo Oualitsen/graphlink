@@ -195,11 +195,57 @@ class GLQuery {
 class GLUpdate {
   final _operators = <String, Map<String, dynamic>>{};
   final _paths = <String>{};
+  final _filters = <Map<String, dynamic>>[];
+  var _elements = 0;
+  var _changes = 0;
 
   void add(String operator, String path, Object? value) {
-    if (!_paths.add(path)) throw GLDbException("The patch changes '$path' twice");
+    if (_elements > 0 && operator == r'$setOnInsert') throw GLDbException("setOnInsert cannot change an element of '$path'");
+    _claim(path);
+    _changes++;
     (_operators[operator] ??= <String, dynamic>{})[path] = value;
   }
+
+  void _claim(String path) {
+    if (!_paths.add(path)) throw GLDbException("The patch changes '$path' twice");
+  }
+
+  /// Changes the elements of the list at [path] that match [filter].
+  void edit(String path, Map<String, dynamic> filter, void Function(String prefix) patch) {
+    if (GLQuery.matchesAll(filter)) {
+      throw GLDbException("The element filter of '$path' is empty or matches every element: use updateAll");
+    }
+    _claim(path);
+    final identifier = 'e${_filters.length}';
+    _filters.add(_prefixed(filter, '$identifier.'));
+    _element(path, '$path.\$[$identifier].', patch);
+  }
+
+  /// Changes every element of the list at [path].
+  void editAll(String path, void Function(String prefix) patch) {
+    _claim(path);
+    _element(path, '$path.\$[].', patch);
+  }
+
+  void _element(String path, String prefix, void Function(String prefix) patch) {
+    final before = _changes;
+    _elements++;
+    patch(prefix);
+    _elements--;
+    if (_changes == before) throw GLDbException("The element patch of '$path' changes nothing");
+  }
+
+  /// The keys of a filter name fields of the element; the logical operators hold more filters.
+  static Map<String, dynamic> _prefixed(Map<String, dynamic> filter, String prefix) => {
+        for (final entry in filter.entries)
+          if (entry.key.startsWith(r'$'))
+            entry.key: [for (final child in entry.value as List) _prefixed(child as Map<String, dynamic>, prefix)]
+          else
+            '$prefix${entry.key}': entry.value
+      };
+
+  /// One filter per edit, in the order of their identifiers; null when there is none.
+  List<Map<String, dynamic>>? arrayFilters() => _filters.isEmpty ? null : _filters;
 
   /// Writes the columns of an object: the ones the document holds are set, the others are removed.
   void replace(String set, String unset, String prefix, Map<String, dynamic> document, List<String> columns) {
@@ -413,7 +459,8 @@ class GLMongoAdapter implements GLDbAdapter {
     }
     if (command.containsKey('updateMany')) {
       return _updated(await _collection(command, 'updateMany')
-          .updateMany(_filter(command), _update(command), upsert: command['upsert'] == true));
+          .updateMany(_filter(command), _update(command),
+              upsert: command['upsert'] == true, arrayFilters: _toBson(command['arrayFilters']) as List<dynamic>?));
     }
     if (command.containsKey('deleteMany')) {
       return {'deleted': _check(await _collection(command, 'deleteMany').deleteMany(_filter(command))).nRemoved};
@@ -424,6 +471,7 @@ class GLMongoAdapter implements GLDbAdapter {
           update: _update(command),
           sort: _sort(command),
           fields: _projection(command),
+          arrayFilters: _toBson(command['arrayFilters']) as List<dynamic>?,
           returnNew: true);
       return {'document': found.value == null ? null : _row(found.value!)};
     }

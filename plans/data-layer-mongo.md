@@ -340,7 +340,7 @@ Update types, one per value type, generated only when used, named `GL<Type>Updat
 - One IR mechanism serves `@glFilter` and `@glPatch`; only the operator table and the rules above differ.
 - One vs many: a `GL*Result` return updates or deletes every match (`updateMany` / `deleteMany`); a single document is
   the findAndModify form (entity return).
-- **Not decided:** patching one element of a list of embedded documents.
+- **Not decided:** patching one element of a list of embedded documents. Planned 2026-12-11 in `data-layer-element-edits.md`.
 
 #### Embedded objects: replace or merge (decided 2026-12-05, not built)
 

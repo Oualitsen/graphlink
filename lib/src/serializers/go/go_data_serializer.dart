@@ -211,6 +211,7 @@ class GoDataSerializer {
 
   String serializePatch(GLInputDefinition input) {
     final name = input.codeName;
+    if (grammar.generatedEditTypes.contains(input)) return _file([_struct(input), _writeEdit(input)]);
     if (grammar.generatedUpdateTypes.containsKey(input)) {
       return _file([
         _struct(input),
@@ -228,6 +229,17 @@ class GoDataSerializer {
         'return update.ToMap()',
       ]),
       _method('v $name', 'WriteTo', ['update *GLUpdate', 'prefix string'], '', [for (final f in input.fields) _patchMember(f)]),
+    ]);
+  }
+
+  String _writeEdit(GLInputDefinition input) {
+    final filter = _member(input.getFieldByName('filter')!);
+    final patch = _member(input.getFieldByName('patch')!);
+    final apply = _utils.functionLiteral(['prefix string'], ['$patch.WriteTo(update, prefix)']);
+    return _method('v *${input.codeName}', 'WriteTo', ['update *GLUpdate', 'key string'], '', [
+      _utils.ifStatement(condition: 'v == nil', ifBlockStatements: ['return']),
+      'filter, err := $filter.ToStore()',
+      'update.Edit(key, update.Value(filter, err), $apply)',
     ]);
   }
 
@@ -272,6 +284,12 @@ class GoDataSerializer {
 
   String _updateOperator(GLField field) {
     final operator = grammar.patchOperatorOf(field)!;
+    if (operator.isElementEdit) {
+      final member = _member(field);
+      final apply = _utils.functionLiteral(['prefix string'], ['$member.WriteTo(update, prefix)']);
+      return _ifPresent(field.type, member,
+          [operator == GLPatchOperator.update ? '$member.WriteTo(update, key)' : 'update.EditAll(key, $apply)']);
+    }
     final term = grammar.store.dialect.updateTerm(operator);
     final name = _member(field);
     final type = field.type;
@@ -609,8 +627,16 @@ class GoDataSerializer {
     if (operation.patch == null) return const [];
     final setOnInsert = grammar.store.dialect.updateTerm(GLPatchOperator.setOnInsert).name;
     return [
-      'changes, err := patch.ToStore()',
-      _fail(zero),
+      if (operation.editsElements) ...[
+        'update := NewGLUpdate()',
+        'patch.WriteTo(update, "")',
+        'changes, err := update.ToMap()',
+        _fail(zero),
+        'variables["$glArrayFiltersSlot"] = update.ArrayFilters()',
+      ] else ...[
+        'changes, err := patch.ToStore()',
+        _fail(zero),
+      ],
       if (operation.rejectsSetOnInsert)
         _failWith('changes[${_literal(setOnInsert)}] != nil', zero,
             '${projection.query.tokenInfo.token}: setOnInsert only applies to an upsert'),

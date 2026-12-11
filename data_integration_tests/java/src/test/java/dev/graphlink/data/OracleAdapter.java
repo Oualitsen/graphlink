@@ -44,7 +44,12 @@ final class OracleAdapter {
                         documents.stream().map(d -> d.get("_id")).collect(Collectors.toList()));
             }
             case "updateMany": {
-                UpdateResult updated = collection.updateMany(filter, update, new UpdateOptions().upsert(upsert));
+                UpdateOptions options = new UpdateOptions().upsert(upsert);
+                List<Document> arrayFilters = command.getList("arrayFilters", Document.class);
+                if (arrayFilters != null) {
+                    options.arrayFilters(arrayFilters);
+                }
+                UpdateResult updated = collection.updateMany(filter, update, options);
                 Document result = new Document("matched", updated.getMatchedCount())
                         .append("modified", updated.getModifiedCount());
                 if (updated.getUpsertedId() != null) {

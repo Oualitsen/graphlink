@@ -285,6 +285,9 @@ class GLParser {
   final Map<GLField, GLPatchMember> patchMembers = {};
   final Map<GLField, GLPatchOperator> patchOperators = {};
   final Map<GLInputDefinition, String> generatedUpdateTypes = {};
+
+  /// The operands of `update` on a list of embedded objects; also in [generatedUpdateTypes].
+  final Set<GLInputDefinition> generatedEditTypes = {};
   final Map<GLEnumValue, GLPopPosition> popPositions = {};
 
   /// Filled by `generateSortEnums`.

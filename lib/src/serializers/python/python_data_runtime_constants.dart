@@ -185,12 +185,56 @@ class GLUpdate:
     def __init__(self) -> None:
         self._operators: Dict[str, Doc] = {}
         self._paths: Set[str] = set()
+        self._filters: List[Doc] = []
+        self._elements = 0
+        self._changes = 0
 
     def add(self, operator: str, path: str, value: Any) -> None:
+        if self._elements > 0 and operator == "$setOnInsert":
+            raise ValueError(f"setOnInsert cannot change an element of '{path}'")
+        self._claim(path)
+        self._changes += 1
+        self._operators.setdefault(operator, {})[path] = value
+
+    def _claim(self, path: str) -> None:
         if path in self._paths:
             raise ValueError(f"The patch changes '{path}' twice")
         self._paths.add(path)
-        self._operators.setdefault(operator, {})[path] = value
+
+    def edit(self, path: str, filter: Doc, patch: Callable[[str], None]) -> None:
+        """Changes the elements of the list at path that match the filter."""
+        if GLQuery.matches_all(filter):
+            raise ValueError(f"The element filter of '{path}' is empty or matches every element: use updateAll")
+        self._claim(path)
+        identifier = f"e{len(self._filters)}"
+        self._filters.append(GLUpdate._prefixed(filter, f"{identifier}."))
+        self._element(path, f"{path}.$[{identifier}].", patch)
+
+    def edit_all(self, path: str, patch: Callable[[str], None]) -> None:
+        """Changes every element of the list at path."""
+        self._claim(path)
+        self._element(path, f"{path}.$[].", patch)
+
+    def _element(self, path: str, prefix: str, patch: Callable[[str], None]) -> None:
+        before = self._changes
+        self._elements += 1
+        patch(prefix)
+        self._elements -= 1
+        if self._changes == before:
+            raise ValueError(f"The element patch of '{path}' changes nothing")
+
+    @staticmethod
+    def _prefixed(filter: Doc, prefix: str) -> Doc:
+        """The keys of a filter name fields of the element; the logical operators hold more filters."""
+        return {
+            (key if key.startswith("$") else prefix + key):
+                ([GLUpdate._prefixed(child, prefix) for child in value] if key.startswith("$") else value)
+            for key, value in filter.items()
+        }
+
+    def array_filters(self) -> Optional[List[Doc]]:
+        """One filter per edit, in the order of their identifiers; None when there is none."""
+        return self._filters or None
 
     def replace(self, set: str, unset: str, prefix: str, document: Doc, columns: List[str]) -> None:
         """Writes the columns of an object: the ones the document holds are set, the others are removed."""
@@ -410,13 +454,14 @@ class GLMongoAdapter:
             return {"insertedIds": [_from_bson(document["_id"]) for document in documents]}
         if "updateMany" in command:
             return _updated(self._collection(command, "updateMany").update_many(
-                _filter(command), _to_bson(command["update"]), upsert=command.get("upsert") is True))
+                _filter(command), _to_bson(command["update"]), upsert=command.get("upsert") is True,
+                array_filters=_to_bson(command.get("arrayFilters"))))
         if "deleteMany" in command:
             return {"deleted": self._collection(command, "deleteMany").delete_many(_filter(command)).deleted_count}
         if "findOneAndUpdate" in command:
             found = self._collection(command, "findOneAndUpdate").find_one_and_update(
                 _filter(command), _to_bson(command["update"]), projection=_projection(command), sort=_sort(command),
-                return_document=ReturnDocument.AFTER)
+                return_document=ReturnDocument.AFTER, array_filters=_to_bson(command.get("arrayFilters")))
             return {"document": None if found is None else _from_bson(found)}
         if "findOneAndDelete" in command:
             found = self._collection(command, "findOneAndDelete").find_one_and_delete(

@@ -25,9 +25,14 @@ enum GLPatchOperator {
   pullAll,
   pop,
   unset,
-  setOnInsert;
+  setOnInsert,
+  update,
+  updateAll;
 
   String get memberName => name;
+
+  /// Changes elements in place: written as paths into them, not as one operator on the list.
+  bool get isElementEdit => this == update || this == updateAll;
 }
 
 enum GLPatchMemberKind { set, update, nested, replace, unset }
@@ -82,6 +87,21 @@ extension GLGrammarPatchExtension on GLParser {
   GLPatchOperator? patchOperatorOf(GLField field) => patchOperators[field];
 
   GLPopPosition? popPositionOf(GLEnumValue value) => popPositions[value];
+
+  /// Whether [patch] can change the elements of a list in place, itself or through a merged object.
+  bool hasElementEdits(GLInputDefinition patch) => _editsElements(patch, {});
+
+  bool _editsElements(GLInputDefinition patch, Set<GLInputDefinition> visited) {
+    if (!visited.add(patch)) return false;
+    return patch.fields.any((field) {
+      final member = patchMemberOf(field);
+      if (member == null) return false;
+      if (member.kind == GLPatchMemberKind.nested && _editsElements(inputs[field.type.token]!, visited)) return true;
+      final update = member.kind == GLPatchMemberKind.update ? field.type : member.alternativeType;
+      return update != null &&
+          (inputs[update.token]?.fields.any((f) => patchOperatorOf(f) == GLPatchOperator.update) ?? false);
+    });
+  }
 
   /// Validates the `@glPatch` inputs and, for database output, adds their generated members and update types.
   void processPatches() {
@@ -293,19 +313,25 @@ extension GLGrammarPatchExtension on GLParser {
     return inputs[name] = input;
   }
 
+  /// The only input of [role] for [type]; null when there is none or more than one.
+  String? _onlyInputFor(String type, String role, String entityArg) {
+    final found = [
+      for (final input in inputs.values)
+        if (input.getDirectiveByName(role)?.getArgValueAsString(entityArg) == type) input.token
+    ];
+    return found.length == 1 ? found.single : null;
+  }
+
   /// `push`, `pushAll`, `pop`, `pullAll` take the input the patch declares; `pull` takes the only filter of the type.
+  /// `update` and `updateAll` need that filter and the only patch of the type.
   GLInputDefinition _embeddedListUpdateType(GLField entityField, GLField usedBy) {
     final element = usedBy.type.firstType.token;
+    final elementType = entityField.type.firstType.token;
     final required = !entityField.type.nullable;
-    final filters = [
-      for (final input in inputs.values)
-        if (input.hasDirective(glFilter) &&
-            input.getDirectiveByName(glFilter)!.getArgValueAsString(glFilterEntityArg) == entityField.type.firstType.token)
-          input
-    ];
-    final filter = filters.length == 1 ? filters.single.token : null;
+    final filter = _onlyInputFor(elementType, glFilter, glFilterEntityArg);
+    final patch = filter == null ? null : _onlyInputFor(elementType, glPatch, glPatchEntityArg);
     final name = 'GL${element[0].toUpperCase()}${element.substring(1)}List${required ? 'Required' : ''}Update';
-    final shape = '$element $filter $required';
+    final shape = '$element $filter $patch $required';
     final existing = inputs[name];
     if (existing != null && generatedUpdateTypes.containsKey(existing)) {
       if (generatedUpdateTypes[existing] == shape) return existing;
@@ -318,6 +344,10 @@ extension GLGrammarPatchExtension on GLParser {
       GLPatchOperator.pop: _popType(usedBy.name),
       GLPatchOperator.pullAll: GLListType(_namedType(element, nullable: false), true),
       if (filter != null) GLPatchOperator.pull: _namedType(filter),
+      if (patch != null) ...{
+        GLPatchOperator.update: _namedType(_editType(elementType, filter!, patch, usedBy).token),
+        GLPatchOperator.updateAll: _namedType(patch),
+      },
       if (!required) GLPatchOperator.unset: _namedType('Boolean'),
     };
     final fields = [
@@ -329,6 +359,26 @@ extension GLGrammarPatchExtension on GLParser {
     final input = GLInputDefinition(
         directives: [], name: usedBy.name.ofNewName(name), declaredName: name, fields: fields, extension: false);
     generatedUpdateTypes[input] = shape;
+    return inputs[name] = input;
+  }
+
+  /// The operand of `update`: which elements, and what changes in them.
+  GLInputDefinition _editType(String elementType, String filter, String patch, GLField usedBy) {
+    final name = 'GL${elementType[0].toUpperCase()}${elementType.substring(1)}Edit';
+    final existing = inputs[name];
+    if (existing != null && generatedEditTypes.contains(existing)) return existing;
+    _rejectDeclared(name);
+    final input = GLInputDefinition(
+        directives: [],
+        name: usedBy.name.ofNewName(name),
+        declaredName: name,
+        fields: [
+          _patchField(TokenInfo.ofString('filter'), _namedType(filter, nullable: false)),
+          _patchField(TokenInfo.ofString('patch'), _namedType(patch, nullable: false)),
+        ],
+        extension: false);
+    generatedEditTypes.add(input);
+    generatedUpdateTypes[input] = elementType;
     return inputs[name] = input;
   }
 

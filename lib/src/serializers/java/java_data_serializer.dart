@@ -240,7 +240,12 @@ class JavaDataSerializer {
           '',
           if (required.isNotEmpty) _constructor(input, required),
           for (final f in fields) ..._setters(input, f),
-          if (update) _writeUpdate(input) else ..._writePatch(input),
+          if (grammar.generatedEditTypes.contains(input))
+            _writeEdit()
+          else if (update)
+            _writeUpdate(input)
+          else
+            ..._writePatch(input),
         ]));
   }
 
@@ -294,6 +299,12 @@ class JavaDataSerializer {
 
   String _keys(GLPatchMember member) => 'new String[] {${member.columnKeys.map(javaLiteral).join(', ')}}';
 
+  String _writeEdit() => serializer.codeGenUtils.createMethod(
+      returnType: 'public void',
+      methodName: 'writeTo',
+      arguments: ['GLUpdate update', 'String key'],
+      statements: ['update.edit(key, this.filter.toStore(), prefix -> this.patch.writeTo(update, prefix));']);
+
   String _writeUpdate(GLInputDefinition input) => serializer.codeGenUtils.createMethod(
       returnType: 'public void',
       methodName: 'writeTo',
@@ -302,6 +313,14 @@ class JavaDataSerializer {
 
   String _updateOperator(GLInputDefinition input, GLField field) {
     final operator = grammar.patchOperatorOf(field)!;
+    if (operator.isElementEdit) {
+      final member = _memberRef(field);
+      return serializer.codeGenUtils.ifStatement(condition: '$member != null', ifBlockStatements: [
+        operator == GLPatchOperator.update
+            ? '$member.writeTo(update, key);'
+            : 'update.editAll(key, prefix -> $member.writeTo(update, prefix));'
+      ]);
+    }
     final dialect = grammar.store.dialect;
     final term = dialect.updateTerm(operator);
     final name = field.codeName;
@@ -673,7 +692,13 @@ class JavaDataSerializer {
     final setOnInsert = grammar.store.dialect.updateTerm(GLPatchOperator.setOnInsert).name;
     return [
       'java.util.Objects.requireNonNull(patch, "patch");',
-      '$_map changes = patch.toStore();',
+      if (operation.editsElements) ...[
+        'GLUpdate update = new GLUpdate();',
+        'patch.writeTo(update, "");',
+        '$_map changes = update.toMap();',
+        'variables.put("$glArrayFiltersSlot", update.arrayFilters());',
+      ] else
+        '$_map changes = patch.toStore();',
       if (operation.rejectsSetOnInsert)
         _throwIf('changes.containsKey("$setOnInsert")', 'IllegalArgumentException',
             '${methodName(projection)}: setOnInsert only applies to an upsert'),

@@ -235,6 +235,7 @@ class TypeScriptDataSerializer {
 
   String serializePatch(GLInputDefinition input) {
     final type = input.codeName;
+    if (grammar.generatedEditTypes.contains(input)) return _input(input, [_writeEdit(input)]);
     if (grammar.generatedUpdateTypes.containsKey(input)) {
       return _input(input, [
         _function('writeTo', ['obj: $type', 'update: GLUpdate', 'key: string', 'tag: $_tagFunction'], 'void',
@@ -249,6 +250,16 @@ class TypeScriptDataSerializer {
       ]),
       _function('writeTo', ['obj: $type', 'update: GLUpdate', 'prefix: string'], 'void',
           [_checkMembers(input), for (final f in input.fields) _patchMember(input, f)]),
+    ]);
+  }
+
+  String _writeEdit(GLInputDefinition input) {
+    final filter = input.getFieldByName('filter')!;
+    final patch = input.getFieldByName('patch')!;
+    final apply = '${_typeName(patch.type)}.writeTo(${_member(patch)}, update, prefix)';
+    return _function('writeTo', ['obj: ${input.codeName}', 'update: GLUpdate', 'key: string'], 'void', [
+      _checkMembers(input),
+      'update.edit(key, ${_typeName(filter.type)}.toStore(${_member(filter)}), (prefix) => $apply);',
     ]);
   }
 
@@ -305,6 +316,15 @@ class TypeScriptDataSerializer {
 
   String _updateOperator(GLInputDefinition input, GLField field) {
     final operator = grammar.patchOperatorOf(field)!;
+    if (operator.isElementEdit) {
+      final member = _member(field);
+      final type = _typeName(field.type);
+      return _utils.ifStatement(condition: '$member != null', ifBlockStatements: [
+        operator == GLPatchOperator.update
+            ? '$type.writeTo($member, update, key);'
+            : 'update.editAll(key, (prefix) => $type.writeTo($member!, update, prefix));'
+      ]);
+    }
     final term = grammar.store.dialect.updateTerm(operator);
     final name = _member(field);
     final type = field.type;
@@ -602,7 +622,13 @@ class TypeScriptDataSerializer {
     if (operation.patch == null) return const [];
     final setOnInsert = grammar.store.dialect.updateTerm(GLPatchOperator.setOnInsert).name;
     return [
-      'const changes = ${serializer.resolveCodeName(operation.patch!.type.token)}.toStore(patch);',
+      if (operation.editsElements) ...[
+        'const update = new GLUpdate();',
+        '${serializer.resolveCodeName(operation.patch!.type.token)}.writeTo(patch, update, "");',
+        'const changes = update.toMap();',
+        'variables["$glArrayFiltersSlot"] = update.arrayFilters();',
+      ] else
+        'const changes = ${serializer.resolveCodeName(operation.patch!.type.token)}.toStore(patch);',
       if (operation.rejectsSetOnInsert)
         _throwIf('${_literal(setOnInsert)} in changes', '${methodName(projection)}: setOnInsert only applies to an upsert'),
       'variables["patch"] = changes;',
