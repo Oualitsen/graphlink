@@ -37,12 +37,15 @@ extension GLGrammarEntityExtension on GLParser {
 
   GLField idFieldOf(GLTypeDefinition entity) => entity.fields.firstWhere((f) => f.hasDirective(glId));
 
+  bool isValidStoredName(String name) => _validStoredName.hasMatch(name);
+
   String storedNameOf(GLField field) {
     if (field.hasDirective(glId)) return mongoIdName;
     return field.getDirectiveByName(glField)?.getArgValueAsString(glFieldNameArg) ?? field.name.token;
   }
 
   void validateEntities() {
+    _rejectRenamedInputs();
     final embedded = embeddedTypes;
     final resolvedPlain = resolvedPlainTypes;
     if (storeSerialization) storeTypes = {...entityTypes, ...embedded, ...resolvedPlain};
@@ -62,6 +65,16 @@ extension GLGrammarEntityExtension on GLParser {
         } else {
           _rejectDirective(type, glField, 'entity and embedded types');
         }
+      }
+    }
+  }
+
+  void _rejectRenamedInputs() {
+    final renaming = nativeWriteInputs;
+    for (final input in inputs.values.where((i) => !renaming.contains(i))) {
+      for (final field in input.fields.where((f) => f.hasDirective(glField))) {
+        throw ParseException('${input.token}.${field.name.token}: $glField only applies to the inputs of native writes',
+            info: field.name);
       }
     }
   }
@@ -125,7 +138,7 @@ extension GLGrammarEntityExtension on GLParser {
             "$path: stored name '$storedName' is not allowed: it cannot be empty or contain . \$ \\ quotes or control characters",
             info: field.name);
       }
-      if (storeSerialization) validateStoreCodec(type, field);
+      if (storeSerialization) validateStoreCodec(type.token, field);
       final other = storedNames[storedName];
       if (other != null) {
         throw ParseException("$path: stored name '$storedName' is already used by ${_pathOf(type, other)}", info: field.name);

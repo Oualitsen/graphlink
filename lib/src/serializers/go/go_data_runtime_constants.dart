@@ -9,8 +9,10 @@ import (
 )
 
 // GLDbAdapter runs a command and returns its result. Values that JSON lacks are Extended JSON tags, such as
-// {"$oid": "..."}. A command written in the schema arrives as {"native": <command>} (find, aggregate, distinct or
-// count in MongoDB's own words) and returns {"documents": [...]}, {"values": [...]} or {"n": ...}.
+// {"$oid": "..."}. A command written in the schema arrives as {"native": <command>} in MongoDB's own words; an adapter you write must
+// handle it too. find and aggregate return {"documents": [...]}, distinct {"values": [...]}, count {"n": ...}, update
+// {"matched", "modified", "upsertedId"}, delete {"deleted"} and findAndModify {"document"}. Inside a native command,
+// an object of several keys is a JsonObject, which keeps their order.
 type GLDbAdapter interface {
 	Execute(ctx context.Context, command map[string]any) (map[string]any, error)
 }
@@ -28,8 +30,50 @@ func GLDbBind(template map[string]any, variables map[string]any) map[string]any 
 	return command
 }
 
+// glDbOrdered is an object of a native command, with its keys in the order written.
+func glDbOrdered(pairs ...any) JsonObject {
+	object := NewJsonObject()
+	for i := 0; i+1 < len(pairs); i += 2 {
+		key, _ := pairs[i].(string)
+		object.Set(key, pairs[i+1])
+	}
+	return object
+}
+
+// glDbUnordered is value with every JsonObject as a map, for the checks that read it.
+func glDbUnordered(value any) any {
+	switch v := value.(type) {
+	case JsonObject:
+		return glDbUnordered(v.Map())
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for key, item := range v {
+			out[key] = glDbUnordered(item)
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = glDbUnordered(item)
+		}
+		return out
+	}
+	return value
+}
+
 func glDbResolveSlot(value any, variables map[string]any) any {
 	switch v := value.(type) {
+	case JsonObject:
+		bound := NewJsonObject()
+		for _, key := range v.Keys() {
+			if resolved := glDbResolveSlot(v.Get(key), variables); resolved != nil {
+				bound.Set(key, resolved)
+			}
+		}
+		if len(bound.Keys()) == 0 && len(v.Keys()) > 0 {
+			return nil
+		}
+		return bound
 	case map[string]any:
 		if path, ok := v[glDbSlot].(string); ok {
 			return glDbLookup(variables, path)
@@ -85,6 +129,48 @@ func GLDbPlain(value any) any {
 		}
 	}
 	return v.Interface()
+}
+
+// GLDbPart is a part of a write: in its one statement under statements, or in the command itself when statements is "".
+func GLDbPart(command map[string]any, statements string, key string) any {
+	if statements == "" {
+		return command[key]
+	}
+	list, _ := GLDbPlain(command[statements]).([]any)
+	if len(list) == 0 {
+		return nil
+	}
+	statement, _ := list[0].(map[string]any)
+	return statement[key]
+}
+
+func GLDbRequireFilter(filter any, operation string) error {
+	if where, ok := GLDbPlain(glDbUnordered(filter)).(map[string]any); ok && !GLQueryMatchesAll(where) {
+		return nil
+	}
+	return errors.New(operation + ": the filter is empty or matches every document")
+}
+
+// GLDbRequireUpdate refuses no update at all, no stage, or only operators without a field.
+func GLDbRequireUpdate(update any, operation string) error {
+	empty := false
+	switch v := GLDbPlain(glDbUnordered(update)).(type) {
+	case nil:
+		empty = true
+	case []any:
+		empty = len(v) == 0
+	case map[string]any:
+		empty = true
+		for _, value := range v {
+			if fields, ok := GLDbPlain(value).(map[string]any); !ok || len(fields) > 0 {
+				empty = false
+			}
+		}
+	}
+	if empty {
+		return errors.New(operation + ": the update changes nothing")
+	}
+	return nil
 }
 
 func GLDbDocument(result map[string]any) map[string]any {
@@ -893,11 +979,7 @@ func (a *GLMongoAdapter) Execute(ctx context.Context, command map[string]any) (m
 		if err != nil {
 			return nil, err
 		}
-		result := map[string]any{"matched": updated.MatchedCount, "modified": updated.ModifiedCount}
-		if updated.UpsertedID != nil {
-			result["upsertedId"] = glMongoPlain(updated.UpsertedID)
-		}
-		return result, nil
+		return glMongoUpdated(updated), nil
 	case command["deleteMany"] != nil:
 		deleted, err := a.collection(command, "deleteMany").DeleteMany(ctx, glMongoFilter(command["filter"]))
 		if err != nil {
@@ -930,6 +1012,25 @@ func (a *GLMongoAdapter) Execute(ctx context.Context, command map[string]any) (m
 
 func (a *GLMongoAdapter) native(ctx context.Context, command map[string]any) (map[string]any, error) {
 	switch {
+	case command["findAndModify"] != nil:
+		return a.findAndModify(ctx, command)
+	case command["update"] != nil:
+		return a.nativeUpdate(ctx, command)
+	case command["delete"] != nil:
+		statement := glMongoStatement(command["deletes"])
+		collection := a.collection(command, "delete")
+		filter := glMongoFilter(statement["q"])
+		var deleted *mongo.DeleteResult
+		var err error
+		if limit, _ := glMongoInt(statement["limit"]); limit == 1 {
+			deleted, err = collection.DeleteOne(ctx, filter)
+		} else {
+			deleted, err = collection.DeleteMany(ctx, filter)
+		}
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"deleted": deleted.DeletedCount}, nil
 	case command["find"] != nil:
 		find := options.Find()
 		if projection := command["projection"]; projection != nil {
@@ -1002,6 +1103,92 @@ func (a *GLMongoAdapter) native(ctx context.Context, command map[string]any) (ma
 		return map[string]any{"n": n}, nil
 	}
 	return nil, fmt.Errorf("unknown native command: %v", command)
+}
+
+func (a *GLMongoAdapter) nativeUpdate(ctx context.Context, command map[string]any) (map[string]any, error) {
+	statement := glMongoStatement(command["updates"])
+	collection := a.collection(command, "update")
+	filter := glMongoFilter(statement["q"])
+	update := glMongoUpdate(statement["u"])
+	upsert := statement["upsert"] == true
+	arrayFilters, _ := glMongoBson(statement["arrayFilters"]).(bson.A)
+	var updated *mongo.UpdateResult
+	var err error
+	if statement["multi"] == true {
+		many := options.UpdateMany().SetUpsert(upsert)
+		if arrayFilters != nil {
+			many.SetArrayFilters(arrayFilters)
+		}
+		updated, err = collection.UpdateMany(ctx, filter, update, many)
+	} else {
+		one := options.UpdateOne().SetUpsert(upsert)
+		if arrayFilters != nil {
+			one.SetArrayFilters(arrayFilters)
+		}
+		updated, err = collection.UpdateOne(ctx, filter, update, one)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return glMongoUpdated(updated), nil
+}
+
+func (a *GLMongoAdapter) findAndModify(ctx context.Context, command map[string]any) (map[string]any, error) {
+	collection := a.collection(command, "findAndModify")
+	filter := glMongoFilter(command["query"])
+	if command["remove"] == true {
+		remove := options.FindOneAndDelete()
+		if sort := command["sort"]; sort != nil {
+			remove.SetSort(glMongoBson(sort))
+		}
+		if fields := command["fields"]; fields != nil {
+			remove.SetProjection(glMongoBson(fields))
+		}
+		return glMongoOne(collection.FindOneAndDelete(ctx, filter, remove))
+	}
+	update := options.FindOneAndUpdate().SetUpsert(command["upsert"] == true).SetReturnDocument(options.Before)
+	if command["new"] == true {
+		update.SetReturnDocument(options.After)
+	}
+	if sort := command["sort"]; sort != nil {
+		update.SetSort(glMongoBson(sort))
+	}
+	if fields := command["fields"]; fields != nil {
+		update.SetProjection(glMongoBson(fields))
+	}
+	if arrayFilters, ok := glMongoBson(command["arrayFilters"]).(bson.A); ok {
+		update.SetArrayFilters(arrayFilters)
+	}
+	return glMongoOne(collection.FindOneAndUpdate(ctx, filter, glMongoUpdate(command["update"]), update))
+}
+
+func glMongoStatement(statements any) map[string]any {
+	list, _ := GLDbPlain(statements).([]any)
+	if len(list) == 0 {
+		return map[string]any{}
+	}
+	statement, _ := list[0].(map[string]any)
+	return statement
+}
+
+// glMongoUpdate is an update document, or the stages of a pipeline.
+func glMongoUpdate(value any) any {
+	if stages, ok := GLDbPlain(value).([]any); ok {
+		pipeline := bson.A{}
+		for _, stage := range stages {
+			pipeline = append(pipeline, glMongoBson(stage))
+		}
+		return pipeline
+	}
+	return glMongoFilter(value)
+}
+
+func glMongoUpdated(updated *mongo.UpdateResult) map[string]any {
+	result := map[string]any{"matched": updated.MatchedCount, "modified": updated.ModifiedCount}
+	if updated.UpsertedID != nil {
+		result["upsertedId"] = glMongoPlain(updated.UpsertedID)
+	}
+	return result
 }
 
 func (a *GLMongoAdapter) collection(command map[string]any, name string) *mongo.Collection {

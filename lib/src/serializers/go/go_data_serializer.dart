@@ -348,7 +348,7 @@ class GoDataSerializer {
     final resolves = _resolves(operations);
     final entities = resolvedEntitiesOf(operations);
     return _file([
-      for (final operation in operations) 'var ${_constantName(operation)} = ${_goLiteral(grammar.commandOf(operation))}',
+      for (final operation in operations) 'var ${_constantName(operation)} = ${_commandLiteral(operation)}',
       for (final operation in operations)
         for (final step in grammar.resolutionStepsOf(operation))
           if (step.call.query == null)
@@ -437,6 +437,28 @@ class GoDataSerializer {
     return '$value';
   }
 
+  /// A native command is written by hand, where the order of keys can matter, as in a `sort`. The command and the
+  /// statement of an update or delete stay maps, which is what the adapter reads.
+  String _commandLiteral(GLDataProjection projection) {
+    final command = grammar.commandOf(projection);
+    final native = projection.operation.native;
+    if (native == null) return _goLiteral(command);
+    String plain(Map<Object?, Object?> map, String Function(Object? key, Object? value) member) =>
+        '$_doc{${[for (final e in map.entries) '${_literal('${e.key}')}: ${member(e.key, e.value)}'].join(', ')}}';
+    return plain(command, (key, value) {
+      if (key != native.statementKey) return _orderedLiteral(value);
+      return '[]any{${[for (final statement in value as List) plain(statement as Map, (_, v) => _orderedLiteral(v))].join(', ')}}';
+    });
+  }
+
+  String _orderedLiteral(Object? value) {
+    if (value is List) return '[]any{${value.map(_orderedLiteral).join(', ')}}';
+    if (value is! Map) return _goLiteral(value);
+    final members = [for (final e in value.entries) MapEntry(_literal('${e.key}'), _orderedLiteral(e.value))];
+    if (members.length < 2) return '$_doc{${members.map((e) => '${e.key}: ${e.value}').join(', ')}}';
+    return 'glDbOrdered(${members.map((e) => '${e.key}, ${e.value}').join(', ')})';
+  }
+
   String methodName(GLDataProjection projection) => projection.query.tokenInfo.token.firstUp;
 
   // The rows twins share the method names of the queries, in the same package.
@@ -455,7 +477,7 @@ class GoDataSerializer {
   String _returnType(GLDataProjection projection) {
     final field = projection.operation.field;
     final result = projection.resultType?.codeName;
-    switch (projection.operation.kind) {
+    switch (projection.operation.resultKind) {
       case GLOperationKind.findMany:
         return '[]$result';
       case GLOperationKind.findOne:
@@ -498,6 +520,7 @@ class GoDataSerializer {
 
   String _operation(String className, GLDataProjection projection) {
     final native = projection.operation.native != null;
+    final writes = projection.operation.native?.command.isWrite ?? false;
     final options = grammar.optionsTypeOf(projection.operation);
     final returnType = _returnType(projection);
     final zero = _zero(returnType);
@@ -509,18 +532,35 @@ class GoDataSerializer {
       if (options != null) 'options *${options.name}',
     ], '($returnType, error)', [
       'variables := $_doc{}',
-      if (native)
-        ..._bindNative(projection, zero)
-      else ...[
+      if (native) ...[
+        ..._bindNative(projection, zero),
+        if (writes) 'bound := $command',
+        ..._guardNative(projection, zero),
+      ] else ...[
         ..._bindFilter(projection, zero),
         ..._bindPatch(projection, zero),
         ..._bindDocument(projection, zero),
         ..._bindOptions(projection),
       ],
-      'result, err := c.adapter.Execute(ctx, ${native ? '$_doc{"native": $command}' : command})',
+      'result, err := c.adapter.Execute(ctx, ${native ? '$_doc{"native": ${writes ? 'bound' : command}}' : command})',
       _fail(zero),
       ..._decode(className, projection, zero),
     ]);
+  }
+
+  /// A native write is refused when its bound filter or update is empty, as a built write is.
+  List<String> _guardNative(GLDataProjection projection, String zero) {
+    final native = projection.operation.native!;
+    if (!native.command.isWrite) return const [];
+    final statements = native.statementKey == null ? '""' : _literal(native.statementKey!);
+    String guard(String function, String key) => _utils.ifStatement(
+        condition: 'err := $function(GLDbPart(bound, $statements, ${_literal(key)}), '
+            '${_literal(projection.query.tokenInfo.token)}); err != nil',
+        ifBlockStatements: ['return $zero, err']);
+    return [
+      if (projection.operation.rejectsEmptyFilter) guard('GLDbRequireFilter', native.filterKey),
+      if (native.updateKey != null) guard('GLDbRequireUpdate', native.updateKey!),
+    ];
   }
 
   String _fail(String zero, [String error = 'err']) =>
@@ -624,7 +664,7 @@ class GoDataSerializer {
     List<String> resolved(String documents, String into) => resolves
         ? ['$into, err := c.${resolveMethodName(projection)}(ctx, $documents)', _fail(zero)]
         : ['$into := $documents'];
-    switch (operation.kind) {
+    switch (operation.resultKind) {
       case GLOperationKind.findMany:
         return [...resolved('GLDbDocuments(result)', 'documents'), 'return GLDbDecodeAll(documents, ${type}FromStore)'];
       case GLOperationKind.findOne:

@@ -4,8 +4,9 @@ type Doc = Record<string, unknown>;
 
 /**
  * Runs a command and returns its result. Values that JSON lacks are Extended JSON tags, such as {"$oid": "..."}.
- * A command written in the schema arrives as {"native": <command>} (find, aggregate, distinct or count in MongoDB's own
- * words) and returns {"documents": [...]}, {"values": [...]} or {"n": ...}; an adapter you write must handle it too.
+ * A command written in the schema arrives as {"native": <command>} in MongoDB's own words; an adapter you write must
+ * handle it too. find and aggregate return {"documents": [...]}, distinct {"values": [...]}, count {"n": ...}, update
+ * {"matched", "modified", "upsertedId"}, delete {"deleted"} and findAndModify {"document"}.
  */
 export interface GLDbAdapter {
   execute(command: Doc): Promise<Doc>;
@@ -26,6 +27,26 @@ export const GLDbBinder = {
       if (resolved != null) command[key] = resolved;
     }
     return command;
+  },
+
+  /** A part of a write: in its one statement under statements, or in the command itself when statements is null. */
+  part(command: Doc, statements: string | null, key: string): unknown {
+    const holder = statements == null ? command : (command[statements] as Doc[] | undefined)?.[0];
+    return holder?.[key];
+  },
+
+  requireFilter(filter: unknown, operation: string): void {
+    if (filter == null || GLQuery.matchesAll(filter as Doc)) {
+      throw new Error(`${operation}: the filter is empty or matches every document`);
+    }
+  },
+
+  /** Empty: no update at all, no stage, or only operators without a field. */
+  requireUpdate(update: unknown, operation: string): void {
+    const empty = update == null
+      || (Array.isArray(update) && update.length === 0)
+      || (isDoc(update) && Object.values(update).every((value) => isDoc(value) && Object.keys(value).length === 0));
+    if (empty) throw new Error(`${operation}: the update changes nothing`);
   },
 
   document(result: Doc): Doc | null {
@@ -386,7 +407,7 @@ export class GLDbContext {
 
 /// `adapters/gl-mongo-adapter.ts`: the adapter on the official `mongodb` driver.
 const typeScriptMongoAdapter = r'''
-import { Decimal128, ObjectId, type Collection, type Db, type Document } from 'mongodb';
+import { Decimal128, ObjectId, type Collection, type Db, type Document, type UpdateResult } from 'mongodb';
 import type { GLDbAdapter } from '../client/graph-link-data.js';
 
 type Doc = Record<string, unknown>;
@@ -415,11 +436,8 @@ export class GLMongoAdapter implements GLDbAdapter {
       return { insertedIds: documents.map((document) => fromBson(document['_id'])) };
     }
     if ('updateMany' in command) {
-      const updated = await this.collection(command, 'updateMany')
-        .updateMany(filter(command), update(command), { upsert: command['upsert'] === true });
-      const result: Doc = { matched: updated.matchedCount, modified: updated.modifiedCount };
-      if (updated.upsertedId != null) result['upsertedId'] = fromBson(updated.upsertedId);
-      return result;
+      return updated(await this.collection(command, 'updateMany')
+        .updateMany(filter(command), update(command), { upsert: command['upsert'] === true }));
     }
     if ('deleteMany' in command) {
       return { deleted: (await this.collection(command, 'deleteMany').deleteMany(filter(command))).deletedCount };
@@ -440,6 +458,16 @@ export class GLMongoAdapter implements GLDbAdapter {
   }
 
   private async nativeCommand(command: Doc): Promise<Doc> {
+    if ('findAndModify' in command) return this.findAndModify(command);
+    if ('update' in command) return this.nativeUpdate(command);
+    if ('delete' in command) {
+      const statement = (command['deletes'] as Doc[])[0];
+      const collection = this.collection(command, 'delete');
+      const filtered = optional(statement['q']);
+      const deleted = Number(statement['limit']) === 1
+        ? await collection.deleteOne(filtered) : await collection.deleteMany(filtered);
+      return { deleted: deleted.deletedCount };
+    }
     if ('find' in command) {
       const found = this.collection(command, 'find').find(filter(command), {
         sort: command['sort'] == null ? undefined : toBson(command['sort']) as Document,
@@ -465,9 +493,50 @@ export class GLMongoAdapter implements GLDbAdapter {
     throw new Error(`Unknown native command: ${Object.keys(command)}`);
   }
 
+  private async nativeUpdate(command: Doc): Promise<Doc> {
+    const statement = (command['updates'] as Doc[])[0];
+    const collection = this.collection(command, 'update');
+    const options = {
+      upsert: statement['upsert'] === true,
+      arrayFilters: statement['arrayFilters'] == null ? undefined : toBson(statement['arrayFilters']) as Document[],
+    };
+    const changes = toBson(statement['u']) as Document;
+    return updated(statement['multi'] === true
+      ? await collection.updateMany(optional(statement['q']), changes, options)
+      : await collection.updateOne(optional(statement['q']), changes, options));
+  }
+
+  private async findAndModify(command: Doc): Promise<Doc> {
+    const collection = this.collection(command, 'findAndModify');
+    const options = {
+      sort: command['sort'] == null ? undefined : toBson(command['sort']) as Document,
+      projection: command['fields'] == null ? undefined : toBson(command['fields']) as Document,
+      includeResultMetadata: false as const,
+    };
+    const found = command['remove'] === true
+      ? await collection.findOneAndDelete(query(command), options)
+      : await collection.findOneAndUpdate(query(command), toBson(command['update']) as Document, {
+        ...options,
+        upsert: command['upsert'] === true,
+        returnDocument: command['new'] === true ? 'after' : 'before',
+        arrayFilters: command['arrayFilters'] == null ? undefined : toBson(command['arrayFilters']) as Document[],
+      });
+    return { document: found == null ? null : row(found) };
+  }
+
   private collection(command: Doc, name: string): Collection<Document> {
     return this.database.collection(command[name] as string);
   }
+}
+
+function updated(result: UpdateResult): Doc {
+  const decoded: Doc = { matched: result.matchedCount, modified: result.modifiedCount };
+  if (result.upsertedId != null) decoded['upsertedId'] = fromBson(result.upsertedId);
+  return decoded;
+}
+
+function optional(map: unknown): Document {
+  return map == null ? {} : toBson(map) as Document;
 }
 
 function number(value: unknown): number | undefined {

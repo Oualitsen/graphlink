@@ -105,7 +105,7 @@ void main() {
     });
 
     test('an unknown command and a key it does not map', () {
-      rejected('a: [Order!]! @glData(native: """{ "update": "orders" }""")', 'use find, aggregate, distinct or count');
+      rejected('a: [Order!]! @glData(native: """{ "insert": "orders" }""")', 'use find, aggregate, distinct, count');
       rejected('a: [Order!]! @glData(native: """{ "find": "orders", "hint": "x" }""")',
           "'hint' is not supported in a find yet");
     });
@@ -144,10 +144,10 @@ void main() {
 
     test('the allow-empty-filter directive', () {
       rejected('a: [Order!]! @glData(native: """{ "find": "orders" }""") @glAllowEmptyFilter',
-          'does not apply to a native operation');
+          'does not apply to a native read');
     });
 
-    test('a field of Mutation', () {
+    test('a read on a field of Mutation', () {
       final config = GeneratorConfig.fromJson({
         'mongodbConfig': {
           'java': {'packageName': 'com.example.db'}
@@ -158,7 +158,7 @@ void main() {
           () => parser.parse('${model.replaceAll('type Mutation { logout: Boolean }', '')}'
               'type Query { a: Int } $returned type Mutation { logout: Boolean } '
               'extend type Mutation @glData(entity: "Order") { b: Int @glData(native: """{ "find": "orders" }""") }'),
-          rejects('read-only'));
+          rejects('declare it on Query'));
     });
   });
 

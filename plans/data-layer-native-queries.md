@@ -1,5 +1,7 @@
 # Data layer: native queries (MongoDB, Java, read-only)
 
+> Extended 2026-12-11 by `data-layer-native-writes.md`: `update`, `delete`, `findAndModify` on `Mutation`; checks 6 and 11 change there.
+
 Decided with the user on 2026-12-06. Built 2026-12-06 for Java (IR, runtime, serializer, `NativeQueriesTest`); see "Built" at the end. Read `CLAUDE.md`, `plans/data-layer-mongo.md` ("Target entity",
 "Storage layout") and `plans/data-layer-vision.md` (principles 11 and 12) first.
 
@@ -171,7 +173,7 @@ More keys (`collation`, `hint`, `maxTimeMS`) are added when someone needs them, 
 
   Don't pick one without asking.
 - `nativeFile` and watch mode: whether `glink --watch` should regenerate when the file changes.
-- Writes (`update`, `delete`, `findAndModify`, `$merge`) come later; Spring Data MongoDB does not allow updates in its native queries.
+- Writes (`update`, `delete`, `findAndModify`) are in `data-layer-native-writes.md`; `$merge` comes later; Spring Data MongoDB does not allow updates in its native queries.
 - The other six languages: decide after Java works.
 
 ## Built (2026-12-06)

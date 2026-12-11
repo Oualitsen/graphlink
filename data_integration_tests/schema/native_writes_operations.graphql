@@ -1,0 +1,20 @@
+query orderById($id: ID!) { orderById(id: $id) { id status total items { sku qty addedAt priority note { text } } paidAt createdAt } }
+
+mutation markPaid($id: ID!, $at: DateTime!) { markPaid(id: $id, at: $at) { matched modified } }
+mutation cancelAll($status: OrderStatus) { cancelAll(status: $status) { matched modified } }
+mutation setItemQty($id: ID!, $sku: String!, $qty: Int!) { setItemQty(id: $id, sku: $sku, qty: $qty) { matched modified } }
+mutation addItem($id: ID!, $item: OrderItemInput!) { addItem(id: $id, item: $item) { matched modified } }
+mutation addItems($id: ID!, $items: [OrderItemInput!]!) { addItems(id: $id, items: $items) { matched modified } }
+mutation saveTotals($id: ID!, $total: Float) { saveTotals(id: $id, total: $total) { matched modified upsertedId } }
+mutation rename($id: ID!, $total: Float, $status: OrderStatus) { rename(id: $id, total: $total, status: $status) { matched modified } }
+mutation recompute($id: ID!, $total: Float) { recompute(id: $id, total: $total) { matched modified } }
+mutation purgeOne($status: OrderStatus!) { purgeOne(status: $status) { deleted } }
+mutation purgeBefore($before: DateTime) { purgeBefore(before: $before) { deleted } }
+mutation wipe($status: OrderStatus) { wipe(status: $status) { deleted } }
+
+mutation claimNext($worker: String!) { claimNext(worker: $worker) { id status rank worker orderId order { id status total items { sku qty addedAt priority note { text } } paidAt createdAt } } }
+mutation peekNext($worker: String!) { peekNext(worker: $worker) { id status rank worker orderId } }
+mutation takeJob($status: JobStatus!) { takeJob(status: $status) { status } }
+
+query jobsByState { jobsByState { id status rank worker orderId } }
+mutation reserveNext($worker: String!) { reserveNext(worker: $worker) { id status rank worker orderId } }

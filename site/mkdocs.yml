@@ -94,6 +94,8 @@ nav:
     - NestJS / Apollo: nestjs-apollo.md
     - FastAPI / Ariadne: fastapi-ariadne.md
     - Django / Ariadne: django-ariadne.md
+  - Database:
+    - Data Layer (MongoDB): data-layer.md
   - Features:
     - Custom Queries & Mutations: custom-queries.md
     - Caching: caching.md

@@ -95,7 +95,7 @@ extension GLGrammarDataProjectionExtension on GLParser {
   /// The generated results of the writes to many documents that [generatedDataOperations] return.
   Set<GLTypeDefinition> get writeResultTypes => {
         for (final projection in generatedDataOperations)
-          if (_resultKinds.contains(projection.operation.kind)) types[projection.operation.field.type.token]!
+          if (_resultKinds.contains(projection.operation.resultKind)) types[projection.operation.field.type.token]!
       };
 
   /// The command of [projection], with its slots, in the words of the store.
@@ -161,7 +161,7 @@ extension GLGrammarDataProjectionExtension on GLParser {
     }
     final collection = collectionNameOf(operation.entity);
     if (element.block != null) _rejectUnsupportedSelections(element.block!.projections, fail);
-    if (_resultKinds.contains(operation.kind)) {
+    if (_resultKinds.contains(operation.resultKind)) {
       final returned = operation.field.type.token;
       if (element.projectedType?.token != returned) fail('$returned is returned whole: select all of its fields');
       return GLDataProjection(query, element, operation, variables: variables, collection: collection);
