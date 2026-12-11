@@ -484,7 +484,7 @@ class TypeScriptDataSerializer {
   String _returnType(GLDataProjection projection) {
     final field = projection.operation.field;
     final result = projection.resultType?.codeName;
-    switch (projection.operation.kind) {
+    switch (projection.operation.resultKind) {
       case GLOperationKind.findMany:
         return '$result[]';
       case GLOperationKind.findOne:
@@ -529,6 +529,7 @@ class TypeScriptDataSerializer {
 
   String _method(GLDataProjection projection) {
     final native = projection.operation.native != null;
+    final writes = projection.operation.native?.command.isWrite ?? false;
     final command = 'GLDbBinder.bind(${_constantName(projection)}, variables)';
     return _utils.createMethod(
         async: true,
@@ -537,17 +538,32 @@ class TypeScriptDataSerializer {
         returnType: _returnType(projection),
         statements: [
           'const variables: $_doc = {};',
-          if (native)
-            ..._bindNative(projection)
-          else ...[
+          if (native) ...[
+            ..._bindNative(projection),
+            if (writes) 'const bound = $command;',
+            ..._guardNative(projection),
+          ] else ...[
             ..._bindFilter(projection),
             ..._bindPatch(projection),
             ..._bindDocument(projection),
             ..._bindOptions(projection),
           ],
-          'const result = await this.adapter.execute(${native ? '{ native: $command }' : command});',
+          'const result = await this.adapter.execute(${native ? '{ native: ${writes ? 'bound' : command} }' : command});',
           ..._decode(projection),
         ]);
+  }
+
+  /// A native write is refused when its bound filter or update is empty, as a built write is.
+  List<String> _guardNative(GLDataProjection projection) {
+    final native = projection.operation.native!;
+    if (!native.command.isWrite) return const [];
+    final statements = native.statementKey == null ? 'null' : _literal(native.statementKey!);
+    String guard(String method, String key) =>
+        'GLDbBinder.$method(GLDbBinder.part(bound, $statements, ${_literal(key)}), ${_literal(methodName(projection))});';
+    return [
+      if (projection.operation.rejectsEmptyFilter) guard('requireFilter', native.filterKey),
+      if (native.updateKey != null) guard('requireUpdate', native.updateKey!),
+    ];
   }
 
   String _throwIf(String condition, String message) =>
@@ -636,7 +652,7 @@ class TypeScriptDataSerializer {
     final resolves = grammar.resolvedCallsOf(projection).isNotEmpty;
     String resolved(String documents) => resolves ? '(await this.${resolveMethodName(projection)}($documents))' : documents;
     final type = projection.resultType?.codeName;
-    switch (operation.kind) {
+    switch (operation.resultKind) {
       case GLOperationKind.findMany:
         return [_decodeAll(type!, resolved('GLDbBinder.documents(result)'))];
       case GLOperationKind.findOne:

@@ -1,0 +1,15 @@
+{
+  "schemaPaths": [
+    "../schema/native_writes.graphql",
+    "../schema/native_writes_operations.graphql"
+  ],
+  "typeMappings": {
+    "DateTime": "String"
+  },
+  "outputDir": "src/main/kotlin/dev/graphlink/data/nativew",
+  "mongodbConfig": {
+    "kotlin": {
+      "packageName": "dev.graphlink.data.nativew"
+    }
+  }
+}

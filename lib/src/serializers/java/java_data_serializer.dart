@@ -503,7 +503,7 @@ class JavaDataSerializer {
 
   String _returnType(GLDataProjection projection) {
     final field = projection.operation.field;
-    switch (projection.operation.kind) {
+    switch (projection.operation.resultKind) {
       case GLOperationKind.findMany:
         return 'List<${projection.resultType!.codeName}>';
       case GLOperationKind.findOne:
@@ -552,8 +552,13 @@ class JavaDataSerializer {
         ? [
             '$_map variables = new LinkedHashMap<>();',
             ..._bindNative(projection),
-            '$_map result = adapter.execute(GLDoc.of("native", GLDbBinder.bind(${_constantName(projection)}, variables)));',
-            ..._decodeNative(projection, returnType),
+            if (native.command.isWrite) ...[
+              '$_map bound = GLDbBinder.bind(${_constantName(projection)}, variables);',
+              ..._guardNative(projection),
+              '$_map result = adapter.execute(GLDoc.of("native", bound));',
+            ] else
+              '$_map result = adapter.execute(GLDoc.of("native", GLDbBinder.bind(${_constantName(projection)}, variables)));',
+            ...native.writesAs == null ? _decodeNative(projection, returnType) : _decode(projection, returnType),
           ]
         : [
       '$_map variables = new LinkedHashMap<>();',
@@ -607,6 +612,19 @@ class JavaDataSerializer {
           'variables.put("${_parameter(projection, argument)}", '
               '${_nativeValue(projection, argument, _parameter(projection, argument))});'
       ];
+
+  /// A native write is refused when its bound filter or update is empty, as a built write is.
+  List<String> _guardNative(GLDataProjection projection) {
+    final native = projection.operation.native!;
+    if (!native.command.isWrite) return const [];
+    final statements = native.statementKey == null ? 'null' : '"${native.statementKey}"';
+    String guard(String method, String key) =>
+        'GLDbBinder.$method(GLDbBinder.part(bound, $statements, "$key"), "${methodName(projection)}");';
+    return [
+      if (projection.operation.rejectsEmptyFilter) guard('requireFilter', native.filterKey),
+      if (native.updateKey != null) guard('requireUpdate', native.updateKey!),
+    ];
+  }
 
   List<String> _decodeNative(GLDataProjection projection, String returnType) {
     final utils = serializer.codeGenUtils;
@@ -701,7 +719,7 @@ class JavaDataSerializer {
     final resolves = grammar.resolvedCallsOf(projection).isNotEmpty;
     String resolved(String documents) => resolves ? '${resolving.resolveMethodName(projection)}($documents)' : documents;
     String one(String document) => resolves ? '${resolved('Collections.singletonList($document)')}.get(0)' : document;
-    switch (projection.operation.kind) {
+    switch (projection.operation.resultKind) {
       case GLOperationKind.findMany:
         final type = projection.resultType!.codeName;
         return [

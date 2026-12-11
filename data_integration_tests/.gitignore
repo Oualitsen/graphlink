@@ -18,6 +18,7 @@ java/src/main/java/dev/graphlink/data/engine/
 
 # Generated from schema/native.graphql
 java/src/main/java/dev/graphlink/data/nativeq/
+java/src/main/java/dev/graphlink/data/nativew/
 
 # Generated clients of the Kotlin harness
 kotlin/src/main/kotlin/dev/graphlink/data/users/
@@ -25,6 +26,7 @@ kotlin/src/main/kotlin/dev/graphlink/data/complex/
 kotlin/src/main/kotlin/dev/graphlink/data/resolved/
 kotlin/src/main/kotlin/dev/graphlink/data/engine/
 kotlin/src/main/kotlin/dev/graphlink/data/nativeq/
+kotlin/src/main/kotlin/dev/graphlink/data/nativew/
 
 # Generated clients of the TypeScript harness
 typescript/lib/clients/

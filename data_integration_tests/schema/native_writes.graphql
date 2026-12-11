@@ -1,0 +1,131 @@
+scalar DateTime
+
+enum OrderStatus { NEW PAID CANCELLED }
+enum Priority { LOW HIGH }
+enum JobStatus { PENDING RUNNING DONE }
+
+type OrderItem {
+  sku: String! @glField(name: "s")
+  qty: Int!
+  addedAt: DateTime!
+  priority: Priority
+  note: ItemNote
+}
+
+type ItemNote { text: String! @glField(name: "t") }
+
+type Order @glEntity(name: "orders") {
+  id: ID! @glId
+  status: OrderStatus!
+  total: Float!
+  items: [OrderItem!]!
+  paidAt: DateTime
+  createdAt: DateTime!
+}
+
+type Job @glEntity(name: "jobs") {
+  id: ID! @glId
+  status: JobStatus!
+  rank: Int!
+  worker: String
+  orderId: ID
+  order: Order @glResolved(by: ["orderId"])
+}
+
+type JobState { status: JobStatus! }
+
+input OrderItemInput {
+  sku: String! @glField(name: "s")
+  qty: Int!
+  addedAt: DateTime!
+  priority: Priority
+  note: ItemNoteInput
+}
+
+input ItemNoteInput { text: String! @glField(name: "t") }
+
+extend type Query @glData(entity: "Order") {
+  orderById(id: ID!): Order @glData(native: """ { "find": "orders", "filter": { "_id": {"$gl": "id"} } } """)
+}
+
+extend type Query @glData(entity: "Job") {
+  jobsByState: [Job!]! @glData(native: """
+    { "aggregate": "jobs", "pipeline": [ { "$sort": { "status": -1, "rank": 1 } } ] }
+  """)
+}
+
+extend type Mutation @glData(entity: "Order") {
+  reserveNext(worker: String!): Job @glData(entity: "Job", native: """
+    { "findAndModify": "jobs", "query": { "rank": { "$gte": 0 } }, "sort": { "status": -1, "rank": 1 },
+      "update": { "$set": { "worker": {"$gl": "worker"} } }, "new": true }
+  """)
+
+  markPaid(id: ID!, at: DateTime!): GLUpdateResult! @glData(native: """
+    { "update": "orders", "updates": [ {
+        "q": { "_id": {"$gl": "id"} },
+        "u": { "$set": { "status": "PAID", "paidAt": {"$gl": "at"} } } } ] }
+  """)
+
+  cancelAll(status: OrderStatus): GLUpdateResult! @glData(native: """
+    { "update": "orders", "updates": [ {
+        "q": { "status": {"$gl": "status"} }, "u": { "$set": { "status": "CANCELLED" } }, "multi": true } ] }
+  """)
+
+  setItemQty(id: ID!, sku: String!, qty: Int!): GLUpdateResult! @glData(native: """
+    { "update": "orders", "updates": [ {
+        "q": { "_id": {"$gl": "id"} },
+        "u": { "$set": { "items.$[i].qty": {"$gl": "qty"} } },
+        "arrayFilters": [ { "i.s": {"$gl": "sku"} } ] } ] }
+  """)
+
+  addItem(id: ID!, item: OrderItemInput!): GLUpdateResult! @glData(native: """
+    { "update": "orders", "updates": [ { "q": { "_id": {"$gl": "id"} }, "u": { "$push": { "items": {"$gl": "item"} } } } ] }
+  """)
+
+  addItems(id: ID!, items: [OrderItemInput!]!): GLUpdateResult! @glData(native: """
+    { "update": "orders", "updates": [ {
+        "q": { "_id": {"$gl": "id"} }, "u": { "$push": { "items": { "$each": {"$gl": "items"} } } } } ] }
+  """)
+
+  saveTotals(id: ID!, total: Float): GLUpsertResult! @glData(native: """
+    { "update": "orders", "updates": [ { "q": { "_id": {"$gl": "id"} },
+        "u": [ { "$set": { "total": {"$gl": "total"} } }, { "$set": { "paidAt": "$$NOW" } } ], "upsert": true } ] }
+  """)
+
+  rename(id: ID!, total: Float, status: OrderStatus): GLUpdateResult! @glData(native: """
+    { "update": "orders", "updates": [ { "q": { "_id": {"$gl": "id"} },
+        "u": { "$set": { "total": {"$gl": "total"}, "status": {"$gl": "status"} } } } ] }
+  """)
+
+  recompute(id: ID!, total: Float): GLUpdateResult! @glData(native: """
+    { "update": "orders", "updates": [ { "q": { "_id": {"$gl": "id"} },
+        "u": [ { "$set": { "total": {"$gl": "total"} } } ] } ] }
+  """)
+
+  purgeOne(status: OrderStatus!): GLDeleteResult! @glData(native: """
+    { "delete": "orders", "deletes": [ { "q": { "status": {"$gl": "status"} }, "limit": 1 } ] }
+  """)
+
+  purgeBefore(before: DateTime): GLDeleteResult! @glData(native: """
+    { "delete": "orders", "deletes": [ { "q": { "createdAt": {"$lt": {"$gl": "before"}} }, "limit": 0 } ] }
+  """)
+
+  wipe(status: OrderStatus): GLDeleteResult! @glData(native: """
+    { "delete": "orders", "deletes": [ { "q": { "status": {"$gl": "status"} }, "limit": 0 } ] }
+  """) @glAllowEmptyFilter
+
+  claimNext(worker: String!): Job @glData(entity: "Job", native: """
+    { "findAndModify": "jobs", "query": { "status": "PENDING" }, "sort": { "rank": 1 },
+      "update": { "$set": { "status": "RUNNING", "worker": {"$gl": "worker"} } }, "new": true }
+  """)
+
+  peekNext(worker: String!): Job @glData(entity: "Job", native: """
+    { "findAndModify": "jobs", "query": { "status": "PENDING" }, "sort": { "rank": 1 },
+      "update": { "$set": { "worker": {"$gl": "worker"} } } }
+  """)
+
+  takeJob(status: JobStatus!): JobState @glData(entity: "Job", native: """
+    { "findAndModify": "jobs", "query": { "status": {"$gl": "status"} }, "sort": { "rank": 1 }, "remove": true,
+      "fields": { "status": 1 } }
+  """)
+}

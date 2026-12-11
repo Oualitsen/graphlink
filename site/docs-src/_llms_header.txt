@@ -52,6 +52,13 @@ client and server code. Developers define their API once in a `.graphql` schema 
   fields generate per-request DataLoaders instead of Spring's `@BatchMapping`. Same strict-nullability
   and `toJson()`-boundary-serialization model as the Spring targets.
 
+## Data layer (alpha, unreleased)
+
+A `mongodbConfig` section generates a typed MongoDB client (Java, Kotlin, TypeScript, Python, Go, Dart) from
+`@glEntity` types, `@glFilter` / `@glPatch` inputs and `@glData` operations, with generated resolvers for
+`@glResolved` fields and checked native commands (`@glData(native:)`) for reads and writes.
+https://graphlink.dev/data-layer.html
+
 ## Key differentiators
 
 - **Classes and client operations, generated together.** Other generators stop at types (or types plus typed

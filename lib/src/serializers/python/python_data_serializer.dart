@@ -499,7 +499,7 @@ class PythonDataSerializer {
   String _returnType(GLDataProjection projection) {
     final field = projection.operation.field;
     final result = projection.resultType?.codeName;
-    switch (projection.operation.kind) {
+    switch (projection.operation.resultKind) {
       case GLOperationKind.findMany:
         return 'List[$result]';
       case GLOperationKind.findOne:
@@ -543,20 +543,36 @@ class PythonDataSerializer {
 
   String _operation(GLDataProjection projection) {
     final native = projection.operation.native != null;
+    final writes = projection.operation.native?.command.isWrite ?? false;
     final command = 'GLDbBinder.bind(${_constantName(projection)}, variables)';
     return _method(methodName(projection), _arguments(projection), _returnType(projection), [
       'variables: $_doc = {}',
-      if (native)
-        ..._bindNative(projection)
-      else ...[
+      if (native) ...[
+        ..._bindNative(projection),
+        if (writes) 'bound = $command',
+        ..._guardNative(projection),
+      ] else ...[
         ..._bindFilter(projection),
         ..._bindPatch(projection),
         ..._bindDocument(projection),
         ..._bindOptions(projection),
       ],
-      'result = self._adapter.execute(${native ? '{"native": $command}' : command})',
+      'result = self._adapter.execute(${native ? '{"native": ${writes ? 'bound' : command}}' : command})',
       ..._decode(projection),
     ]);
+  }
+
+  /// A native write is refused when its bound filter or update is empty, as a built write is.
+  List<String> _guardNative(GLDataProjection projection) {
+    final native = projection.operation.native!;
+    if (!native.command.isWrite) return const [];
+    final statements = native.statementKey == null ? 'None' : _literal(native.statementKey!);
+    String guard(String method, String key) =>
+        'GLDbBinder.$method(GLDbBinder.part(bound, $statements, ${_literal(key)}), ${_literal(methodName(projection))})';
+    return [
+      if (projection.operation.rejectsEmptyFilter) guard('require_filter', native.filterKey),
+      if (native.updateKey != null) guard('require_update', native.updateKey!),
+    ];
   }
 
   String _raiseIf(String condition, String message) =>
@@ -642,7 +658,7 @@ class PythonDataSerializer {
     final resolves = grammar.resolvedCallsOf(projection).isNotEmpty;
     String resolved(String documents) => resolves ? 'self.${resolveMethodName(projection)}($documents)' : documents;
     final type = projection.resultType?.codeName;
-    switch (operation.kind) {
+    switch (operation.resultKind) {
       case GLOperationKind.findMany:
         return [_decodeAll(type!, resolved('GLDbBinder.documents(result)'))];
       case GLOperationKind.findOne:

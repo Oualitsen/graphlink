@@ -48,13 +48,13 @@ void main() {
       parser.generatedDataOperations.firstWhere((p) => p.query.tokenInfo.token == name);
 
   test('a document input is stored as its entity', () {
-    expect(shape('UserInput').target.token, 'User');
+    expect(shape('UserInput').target!.token, 'User');
     expect(shape('UserInput').members.map((m) => m.storedName), ['user_name', 'at', 'address']);
     expect(parser.storeTagOf(shape('UserInput').members[1].target), GLStoreTag.dateTime);
   });
 
   test('a nested input is stored as its embedded type', () {
-    expect(shape('AddressInput').target.token, 'Address');
+    expect(shape('AddressInput').target!.token, 'Address');
     expect(shape('AddressInput').members.single.storedName, 'town');
   });
 

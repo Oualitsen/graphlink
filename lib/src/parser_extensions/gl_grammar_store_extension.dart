@@ -5,6 +5,7 @@ import 'package:graphlink/src/model/gl_enum_definition.dart';
 import 'package:graphlink/src/model/gl_field.dart';
 import 'package:graphlink/src/model/gl_type_definition.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_native_extension.dart';
 
 /// A value the store holds in a type JSON lacks: `toStore` writes it as an Extended JSON tag.
 enum GLStoreTag {
@@ -60,11 +61,17 @@ extension GLGrammarStoreExtension on GLParser {
     return found;
   }
 
-  /// The enums reachable from the store types.
+  /// The enums written in their stored form: those of the store types and of what native operations take.
   Set<GLEnumDefinition> get storeEnums => {
         for (final type in storeTypes)
           for (final field in type.fields)
             if (enums.containsKey(field.type.firstType.token)) enums[field.type.firstType.token]!,
+        if (storeSerialization) ...[
+          ...nativeArgumentEnums,
+          for (final shape in documentShapes.values.where((s) => s.target == null))
+            for (final member in shape.members)
+              if (enums.containsKey(member.field.type.firstType.token)) enums[member.field.type.firstType.token]!,
+        ],
       };
 
   /// Whether [def] gets `toStore` / `fromStore`, which accept only the values the schema declares.
@@ -85,10 +92,10 @@ extension GLGrammarStoreExtension on GLParser {
           if (storeTagOf(field) != null) storeTagOf(field)!,
       };
 
-  void validateStoreCodec(GLTypeDefinition type, GLField field) {
+  void validateStoreCodec(String owner, GLField field) {
     final token = field.type.firstType.token;
     if (!scalars.containsKey(token)) return;
-    final path = '${type.token}.${field.name.token}';
+    final path = '$owner.${field.name.token}';
     final codec = scalarCodecs[token];
     if (codec != null && !codec.isAlias && !(codec.canDecode && codec.canEncode)) {
       throw ParseException('$path: typeMappings["$token"] needs both "fromJson" and "toJson" to be stored', info: field.name);

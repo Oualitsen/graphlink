@@ -1,0 +1,15 @@
+{
+  "schemaPaths": [
+    "../schema/native_writes.graphql",
+    "../schema/native_writes_operations.graphql"
+  ],
+  "typeMappings": {
+    "DateTime": "String"
+  },
+  "outputDir": "lib/clients/nativew",
+  "mongodbConfig": {
+    "dart": {
+      "packageName": "data_store_tests"
+    }
+  }
+}

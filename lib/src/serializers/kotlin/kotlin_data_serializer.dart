@@ -393,7 +393,7 @@ class KotlinDataSerializer {
 
   String _returnType(GLDataProjection projection) {
     final field = projection.operation.field;
-    switch (projection.operation.kind) {
+    switch (projection.operation.resultKind) {
       case GLOperationKind.findMany:
         return 'List<${projection.resultType!.codeName}>';
       case GLOperationKind.findOne:
@@ -430,21 +430,37 @@ class KotlinDataSerializer {
       if (options != null) 'options: ${options.name}? = null',
     ];
     final native = projection.operation.native != null;
+    final writes = projection.operation.native?.command.isWrite ?? false;
     final command = 'GLDbBinder.bind(${_constantName(projection)}, variables)';
     return [
       _utils.suspendFun(name: methodName(projection), arguments: arguments, returnType: _returnType(projection), statements: [
         'val variables = LinkedHashMap<String, Any?>()',
-        if (native)
-          ..._bindNative(projection)
-        else ...[
+        if (native) ...[
+          ..._bindNative(projection),
+          if (writes) 'val bound = $command',
+          ..._guardNative(projection),
+        ] else ...[
           ..._bindFilter(projection),
           ..._bindPatch(projection),
           ..._bindDocument(projection),
           ..._bindOptions(projection),
         ],
-        'val result = adapter.execute(${native ? 'mapOf("native" to $command)' : command})',
+        'val result = adapter.execute(${native ? 'mapOf("native" to ${writes ? 'bound' : command})' : command})',
         ..._decode(projection),
       ]),
+    ];
+  }
+
+  /// A native write is refused when its bound filter or update is empty, as a built write is.
+  List<String> _guardNative(GLDataProjection projection) {
+    final native = projection.operation.native!;
+    if (!native.command.isWrite) return const [];
+    final statements = native.statementKey == null ? 'null' : _literal(native.statementKey!);
+    String guard(String method, String key) =>
+        'GLDbBinder.$method(GLDbBinder.part(bound, $statements, ${_literal(key)}), ${_literal(methodName(projection))})';
+    return [
+      if (projection.operation.rejectsEmptyFilter) guard('requireFilter', native.filterKey),
+      if (native.updateKey != null) guard('requireUpdate', native.updateKey!),
     ];
   }
 
@@ -543,7 +559,7 @@ class KotlinDataSerializer {
     final resolves = grammar.resolvedCallsOf(projection).isNotEmpty;
     String resolved(String documents) => resolves ? '${resolving.resolveMethodName(projection)}($documents)' : documents;
     final resultType = projection.resultType?.codeName;
-    switch (operation.kind) {
+    switch (operation.resultKind) {
       case GLOperationKind.findMany:
         return [_decodeAll(resultType!, resolved('GLDbBinder.documents(result)'))];
       case GLOperationKind.findOne:

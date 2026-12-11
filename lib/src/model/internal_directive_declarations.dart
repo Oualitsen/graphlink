@@ -53,7 +53,7 @@ directive @glInterfaceFieldAsProperties on INTERFACE
 # Data layer
 directive @glEntity(name: String) on OBJECT
 directive @glId on FIELD_DEFINITION
-directive @glField(name: String, storage: GLStorage, prefix: String) on FIELD_DEFINITION
+directive @glField(name: String, storage: GLStorage, prefix: String) on FIELD_DEFINITION | INPUT_FIELD_DEFINITION
 directive @glFilter(entity: String!) on INPUT_OBJECT
 directive @glPatch(entity: String!) on INPUT_OBJECT
 directive @glAllowEmptyFilter on FIELD_DEFINITION

@@ -5,8 +5,9 @@ import java.util.Map;
 
 /**
  * Runs a command and returns its result. Values that JSON lacks are Extended JSON tags, such as {"$oid": "..."}.
- * A command written in the schema arrives as {"native": <command>} (find, aggregate, distinct or count in MongoDB's own
- * words) and returns {"documents": [...]}, {"values": [...]} or {"n": ...}; an adapter you write must handle it too.
+ * A command written in the schema arrives as {"native": <command>} in MongoDB's own words; an adapter you write must
+ * handle it too. find and aggregate return {"documents": [...]}, distinct {"values": [...]}, count {"n": ...}, update
+ * {"matched", "modified", "upsertedId"}, delete {"deleted"} and findAndModify {"document"}.
  */
 public interface GLDbAdapter {
     Map<String, Object> execute(Map<String, Object> command);
@@ -86,6 +87,33 @@ public final class GLDbBinder {
             value = ((Map<?, ?>) value).get(part);
         }
         return value;
+    }
+
+    /** A part of a write: in its one statement under statements, or in the command itself when statements is null. */
+    public static Object part(Map<String, Object> command, String statements, String key) {
+        Object holder = command;
+        if (statements != null) {
+            List<?> list = (List<?>) command.get(statements);
+            holder = list == null ? null : list.get(0);
+        }
+        return holder == null ? null : ((Map<?, ?>) holder).get(key);
+    }
+
+    public static void requireFilter(Object filter, String operation) {
+        if (filter == null || GLQuery.matchesAll((Map<?, ?>) filter)) {
+            throw new IllegalArgumentException(operation + ": the filter is empty or matches every document");
+        }
+    }
+
+    /** Empty: no update at all, no stage, or only operators without a field. */
+    public static void requireUpdate(Object update, String operation) {
+        boolean empty = update == null
+                || update instanceof List && ((List<?>) update).isEmpty()
+                || update instanceof Map && ((Map<?, ?>) update).values().stream()
+                        .allMatch(value -> value instanceof Map && ((Map<?, ?>) value).isEmpty());
+        if (empty) {
+            throw new IllegalArgumentException(operation + ": the update changes nothing");
+        }
     }
 
     @SuppressWarnings("unchecked")
@@ -604,6 +632,19 @@ public class GLMongoAdapter implements GLDbAdapter {
     }
 
     private Map<String, Object> nativeCommand(Map<String, Object> command) {
+        if (command.containsKey("findAndModify")) {
+            return findAndModify(command);
+        }
+        if (command.containsKey("update")) {
+            return nativeUpdate(command);
+        }
+        if (command.containsKey("delete")) {
+            Map<?, ?> statement = (Map<?, ?>) ((List<?>) command.get("deletes")).get(0);
+            MongoCollection<Document> collection = collection(command, "delete");
+            Document filter = optional(statement.get("q"));
+            boolean one = ((Number) statement.get("limit")).intValue() == 1;
+            return result("deleted", (one ? collection.deleteOne(filter) : collection.deleteMany(filter)).getDeletedCount());
+        }
         if (command.containsKey("find")) {
             FindIterable<Document> found = collection(command, "find").find(filter(command));
             if (command.get("sort") != null) {
@@ -650,6 +691,59 @@ public class GLMongoAdapter implements GLDbAdapter {
         throw new IllegalArgumentException("Unknown native command: " + command.keySet());
     }
 
+    private Map<String, Object> nativeUpdate(Map<String, Object> command) {
+        Map<?, ?> statement = (Map<?, ?>) ((List<?>) command.get("updates")).get(0);
+        MongoCollection<Document> collection = collection(command, "update");
+        Document filter = optional(statement.get("q"));
+        boolean many = Boolean.TRUE.equals(statement.get("multi"));
+        UpdateOptions options = new UpdateOptions().upsert(Boolean.TRUE.equals(statement.get("upsert")));
+        if (statement.get("arrayFilters") != null) {
+            options.arrayFilters(documents(statement.get("arrayFilters")));
+        }
+        Object update = statement.get("u");
+        UpdateResult updated;
+        if (update instanceof List) {
+            List<Document> stages = documents(update);
+            updated = many ? collection.updateMany(filter, stages, options) : collection.updateOne(filter, stages, options);
+        } else {
+            Document changes = optional(update);
+            updated = many ? collection.updateMany(filter, changes, options) : collection.updateOne(filter, changes, options);
+        }
+        return updated(updated);
+    }
+
+    private Map<String, Object> findAndModify(Map<String, Object> command) {
+        MongoCollection<Document> collection = collection(command, "findAndModify");
+        Document filter = query(command);
+        Document sort = command.get("sort") == null ? null : document((Map<?, ?>) command.get("sort"));
+        Document fields = command.get("fields") == null ? null : document((Map<?, ?>) command.get("fields"));
+        if (Boolean.TRUE.equals(command.get("remove"))) {
+            return one(collection.findOneAndDelete(filter, new FindOneAndDeleteOptions().sort(sort).projection(fields)));
+        }
+        FindOneAndUpdateOptions options = new FindOneAndUpdateOptions().sort(sort).projection(fields)
+                .upsert(Boolean.TRUE.equals(command.get("upsert")))
+                .returnDocument(Boolean.TRUE.equals(command.get("new")) ? ReturnDocument.AFTER : ReturnDocument.BEFORE);
+        if (command.get("arrayFilters") != null) {
+            options.arrayFilters(documents(command.get("arrayFilters")));
+        }
+        Object update = command.get("update");
+        return one(update instanceof List
+                ? collection.findOneAndUpdate(filter, documents(update), options)
+                : collection.findOneAndUpdate(filter, optional(update), options));
+    }
+
+    private static Document optional(Object map) {
+        return map == null ? new Document() : document((Map<?, ?>) map);
+    }
+
+    private static List<Document> documents(Object maps) {
+        List<Document> documents = new ArrayList<>();
+        for (Object map : (List<?>) maps) {
+            documents.add(document((Map<?, ?>) map));
+        }
+        return documents;
+    }
+
     private static List<Object> rows(Iterable<Document> found) {
         List<Object> documents = new ArrayList<>();
         for (Document document : found) {
@@ -694,7 +788,10 @@ public class GLMongoAdapter implements GLDbAdapter {
 
     private Map<String, Object> updateMany(Map<String, Object> command) {
         UpdateOptions options = new UpdateOptions().upsert(Boolean.TRUE.equals(command.get("upsert")));
-        UpdateResult updated = collection(command, "updateMany").updateMany(filter(command), update(command), options);
+        return updated(collection(command, "updateMany").updateMany(filter(command), update(command), options));
+    }
+
+    private static Map<String, Object> updated(UpdateResult updated) {
         Map<String, Object> result = result("matched", updated.getMatchedCount());
         result.put("modified", updated.getModifiedCount());
         if (updated.getUpsertedId() != null) {

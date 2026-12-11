@@ -7,6 +7,7 @@ import 'package:graphlink/src/model/gl_input_definition.dart';
 import 'package:graphlink/src/model/gl_queries.dart';
 import 'package:graphlink/src/model/gl_type.dart';
 import 'package:graphlink/src/model/gl_type_definition.dart';
+import 'package:graphlink/src/model/token_info.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_data_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
@@ -62,6 +63,9 @@ class GLDataOperation {
   const GLDataOperation(this.field, this.kind, this.entity,
       {this.filter, this.patch, this.document, this.rejectsEmptyFilter = false, this.native});
 
+  /// What the operation returns: a native write returns what the built mutation of its kind does.
+  GLOperationKind get resultKind => native?.writesAs ?? kind;
+
   /// `setOnInsert` only means something when the operation can insert.
   bool get rejectsSetOnInsert => patch != null && kind != GLOperationKind.upsert;
 
@@ -88,9 +92,10 @@ class GLDocumentMember {
   const GLDocumentMember(this.field, this.target, this.storedName);
 }
 
-/// How an input of an insert, or one nested in it, is stored: as the entity or embedded type [target].
+/// How an input written as a document, or one nested in it, is stored: as the entity or embedded type [target], or, for
+/// an input of a native write, as its own fields say, with no target.
 class GLDocumentShape {
-  final GLTypeDefinition target;
+  final GLTypeDefinition? target;
   final List<GLDocumentMember> members;
 
   const GLDocumentShape(this.target, this.members);
@@ -151,6 +156,7 @@ extension GLGrammarOperationExtension on GLParser {
   /// Works out what each `@glData` field does, for database output. The other fields belong to the API.
   void classifyOperations() {
     if (!storeSerialization) return;
+    final nativeInputs = <MapEntry<String, GLInputDefinition>>[];
     for (final type in [GLQueryType.query, GLQueryType.mutation]) {
       final root = types[schema.getByQueryType(type)];
       if (root == null) continue;
@@ -159,7 +165,12 @@ extension GLGrammarOperationExtension on GLParser {
           final path = '${root.token}.${field.name.token}';
           final entity = _targetOf(path, field);
           final native = nativeOperationOf(field, path, entity, query: type == GLQueryType.query);
-          dataOperations[field] = GLDataOperation(field, GLOperationKind.native, entity, native: native);
+          dataOperations[field] = GLDataOperation(field, GLOperationKind.native, entity,
+              native: native, rejectsEmptyFilter: native.command.isWrite && !field.hasDirective(glAllowEmptyFilter));
+          for (final argument in field.arguments) {
+            final input = inputs[argument.type.firstType.token];
+            if (input != null) nativeInputs.add(MapEntry(path, input));
+          }
           continue;
         }
         final signature = _signatureOf(root.token, field);
@@ -169,7 +180,51 @@ extension GLGrammarOperationExtension on GLParser {
         _addOptionsType(signature, operation);
       }
     }
+    // After every other operation, so that an input with a second role is seen.
+    for (final used in nativeInputs) {
+      _addNativeInput(used.key, used.value);
+    }
   }
+
+  /// An input of a native write describes its own stored form, so it can be nothing else.
+  void _addNativeInput(String path, GLInputDefinition input) {
+    final existing = documentShapes[input];
+    if (existing != null && existing.target == null) return;
+    Never fail(String message, [TokenInfo? info]) => throw ParseException('$path: $message', info: info ?? input.tokenInfo);
+
+    final directive = input.getDirectiveByName(glFilter) ?? input.getDirectiveByName(glPatch);
+    final other = directive != null
+        ? 'a ${directive.token} input'
+        : existing == null
+            ? null
+            : 'stored as ${existing.target!.token} by an insert or a patch';
+    if (other != null) {
+      fail('${input.token} is written by this native write and is also $other, which stores it under other names: '
+          'declare a second input');
+    }
+    final members = <GLDocumentMember>[];
+    final names = <String>{};
+    documentShapes[input] = GLDocumentShape(null, members);
+    for (final field in input.fields) {
+      final member = '${input.token}.${field.name.token}';
+      final rename = field.getDirectiveByName(glField);
+      if (rename != null &&
+          (rename.getArgValue(glFieldStorageArg) != null || rename.getArgValue(glFieldPrefixArg) != null)) {
+        fail('$member: $glField on an input takes only a name', field.name);
+      }
+      final stored = rename?.getArgValueAsString(glFieldNameArg) ?? field.name.token;
+      if (!isValidStoredName(stored)) fail("$member: stored name '$stored' is not allowed", field.name);
+      if (!names.add(stored)) fail("$member: stored name '$stored' is already used", field.name);
+      for (final skip in [glSkipOnClient, glSkipOnServer]) {
+        if (field.hasDirective(skip)) fail('$member: $skip is not allowed on what the data layer writes', field.name);
+      }
+      validateStoreCodec(input.token, field);
+      members.add(GLDocumentMember(field, field, stored));
+      final nested = inputs[field.type.firstType.token];
+      if (nested != null) _addNativeInput(path, nested);
+    }
+  }
+
 
   void _addOptionsType(_Signature s, GLDataOperation operation) {
     if (operation.options == GLOperationOptions.none) return;
@@ -383,7 +438,7 @@ extension GLGrammarOperationExtension on GLParser {
         of.members.map((m) => '${m.field.name.token}:${m.storedName}:${storeTagOf(m.target)}').join(',');
     final existing = documentShapes[input];
     if (existing != null && stored(existing) != stored(shape)) {
-      fail('${input.token} would be stored differently as ${existing.target.token} and as ${shape.target.token}: '
+      fail('${input.token} would be stored differently as ${existing.target!.token} and as ${shape.target!.token}: '
           'declare one input for each');
     }
     documentShapes[input] = shape;

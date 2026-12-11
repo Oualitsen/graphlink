@@ -25,6 +25,9 @@ extend type Query {
   byStatus(status: Status): [User!]! @glData(entity: "User", native: """
     { "find": "users", "filter": { "status": {"\$gl": "status"} } }
   """)
+  latest: [User!]! @glData(entity: "User", native: """
+    { "find": "users", "sort": { "createdAt": -1, "_id": 1 } }
+  """)
 }
 extend type Mutation {
   createUser(user: UserInput!): ID! @glData(entity: "User")
@@ -74,6 +77,11 @@ void main() {
     final queries = files['graph_link_data_queries.go']!;
     expect(queries, contains(r'var glByStatus = map[string]any{"find": "users", "filter": map[string]any{"status": map[string]any{"$gl": "status"}}}'));
     expect(queries, contains('c.adapter.Execute(ctx, map[string]any{"native": GLDbBind(glByStatus, variables)})'));
+  });
+
+  test('a native object of several keys keeps their order', () {
+    expect(files['graph_link_data_queries.go'],
+        contains(r'var glLatest = map[string]any{"find": "users", "sort": glDbOrdered("createdAt", -1, "_id", 1)}'));
   });
 
   test('filters and patches write stored names and tags', () {

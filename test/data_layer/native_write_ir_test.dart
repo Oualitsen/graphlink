@@ -1,0 +1,289 @@
+import 'package:graphlink/src/config.dart';
+import 'package:graphlink/src/exceptions/parse_exception.dart';
+import 'package:graphlink/src/grammar_factory.dart';
+import 'package:graphlink/src/model/new_parser/gl_parser.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_native_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
+import 'package:test/test.dart';
+
+const model = '''
+scalar DateTime
+enum Priority { LOW HIGH }
+type Order @glEntity(name: "orders") {
+  id: ID! @glId
+  status: String!
+  total: Float!
+  items: [OrderItem!]!
+}
+type OrderItem { sku: String! @glField(name: "s") qty: Int! }
+type Job @glEntity(name: "jobs") { id: ID! @glId status: String! worker: String }
+type JobState { status: String! }
+type Query { version: String }
+type Mutation { logout: Boolean }
+''';
+
+const itemInput = '''
+input OrderItemInput { sku: String! @glField(name: "s")  qty: Int!  addedAt: DateTime! }
+''';
+
+GLParser parse(String mutations, {String inputs = '', String queries = ''}) {
+  final config = GeneratorConfig.fromJson({
+    'typeMappings': {'DateTime': 'String'},
+    'mongodbConfig': {
+      'java': {'packageName': 'com.example.db'}
+    },
+  });
+  final parser = createGrammar(config);
+  parser.parse(
+      '$model\n$inputs\n'
+      '${queries.isEmpty ? '' : 'extend type Query @glData(entity: "Order") {\n$queries\n}\n'}'
+      '${mutations.isEmpty ? '' : 'extend type Mutation @glData(entity: "Order") {\n$mutations\n}'}',
+      validate: false);
+  parser.parse(buildExtraGql(parser, config)!);
+  return parser;
+}
+
+Matcher rejects(String message) =>
+    throwsA(isA<ParseException>().having((e) => e.errorMessage, 'message', contains(message)));
+
+String field(String signature, String command) => '$signature @glData(native: """$command""")';
+
+void main() {
+  void rejected(String declaration, String message, {String inputs = ''}) =>
+      expect(() => parse(declaration, inputs: inputs), rejects(message));
+
+  GLDataOperation operation(GLParser parser, String name) =>
+      parser.dataOperationOf(parser.types['Mutation']!.getFieldByName(name)!)!;
+
+  const markPaid = r'''{ "update": "orders", "updates": [ { "q": { "_id": {"$gl": "id"} },
+      "u": { "$set": { "status": "PAID" } } } ] }''';
+  const saveTotals = r'''{ "update": "orders", "updates": [ { "q": { "_id": {"$gl": "id"} },
+      "u": [ { "$set": { "total": {"$gl": "total"}, "updatedAt": "$$NOW" } } ], "upsert": true } ] }''';
+  const purge = r'''{ "delete": "orders", "deletes": [ { "q": { "status": "CANCELLED" }, "limit": 0 } ] }''';
+  const claim = r'''{ "findAndModify": "jobs", "query": { "status": "PENDING" }, "sort": { "status": 1 },
+      "update": { "$set": { "worker": {"$gl": "worker"} } }, "new": true }''';
+  const addItem = r'''{ "update": "orders", "updates": [ { "q": { "_id": {"$gl": "id"} },
+      "u": { "$push": { "items": {"$gl": "item"} } } } ] }''';
+
+  group('accepts', () {
+    test('an update, an upsert, a delete and a findAndModify', () {
+      final parser = parse([
+        field('markPaid(id: ID!): GLUpdateResult!', markPaid),
+        field('saveTotals(id: ID!, total: Float!): GLUpsertResult!', saveTotals),
+        field('purge: GLDeleteResult!', purge),
+        'claim(worker: String!): Job @glData(entity: "Job", native: """$claim""")',
+      ].join('\n'));
+
+      final update = operation(parser, 'markPaid');
+      expect(update.kind, GLOperationKind.native);
+      expect(update.native!.command, GLNativeCommand.update);
+      expect(update.native!.statementKey, 'updates');
+      expect(update.native!.filterKey, 'q');
+      expect(update.native!.updateKey, 'u');
+      expect(update.resultKind, GLOperationKind.updateMany);
+      expect(update.rejectsEmptyFilter, isTrue);
+
+      final upsert = operation(parser, 'saveTotals');
+      expect(upsert.resultKind, GLOperationKind.upsert);
+      expect(upsert.native!.statement['upsert'], isTrue);
+
+      final delete = operation(parser, 'purge');
+      expect(delete.native!.command, GLNativeCommand.delete);
+      expect(delete.native!.statementKey, 'deletes');
+      expect(delete.native!.updateKey, isNull);
+      expect(delete.native!.statement['limit'], 0);
+      expect(delete.resultKind, GLOperationKind.deleteMany);
+
+      final find = operation(parser, 'claim');
+      expect(find.native!.command, GLNativeCommand.findAndModify);
+      expect(find.native!.statementKey, isNull);
+      expect(find.native!.filterKey, 'query');
+      expect(find.native!.updateKey, 'update');
+      expect(find.native!.returnsDocuments, isTrue);
+      expect(find.resultKind, GLOperationKind.updateOne);
+      expect(find.entity.token, 'Job');
+    });
+
+    test('a findAndModify that removes, returning a type that is not an entity', () {
+      final parser = parse('take: JobState @glData(entity: "Job", native: """{ "findAndModify": "jobs", '
+          '"query": { "status": "DONE" }, "remove": true, "fields": { "status": 1 } }""")');
+      expect(operation(parser, 'take').resultKind, GLOperationKind.deleteOne);
+      expect(operation(parser, 'take').native!.updateKey, isNull);
+      expect(parser.storeTypes.map((t) => t.token), contains('JobState'));
+    });
+
+    test('an empty filter, when the field allows it', () {
+      final parser = parse('${field('all: GLDeleteResult!', '{ "delete": "orders", "deletes": [ { "q": {}, "limit": 0 } ] }')}'
+          ' @glAllowEmptyFilter');
+      expect(operation(parser, 'all').rejectsEmptyFilter, isFalse);
+    });
+  });
+
+  group('rejects', () {
+    test('a write on Query and a read on Mutation', () {
+      expect(() => parse('', queries: field('a(id: ID!): GLUpdateResult!', markPaid)), rejects('declare it on Mutation'));
+      rejected(field('a: [Order!]!', '{ "find": "orders" }'), 'declare it on Query');
+    });
+
+    test('an insert', () {
+      rejected(field('a: GLUpdateResult!', '{ "insert": "orders" }'), 'update, delete or findAndModify');
+    });
+
+    test('a collection that is not the entity\'s', () {
+      rejected(field('a: GLDeleteResult!', '{ "delete": "other", "deletes": [ { "q": { "a": 1 }, "limit": 0 } ] }'),
+          "the command writes 'other'");
+    });
+
+    test('a key it does not map', () {
+      rejected(field('a: GLDeleteResult!', '{ "delete": "orders", "deletes": [], "ordered": true }'),
+          "'ordered' is not supported in a delete yet");
+      rejected(field('a: GLDeleteResult!', '{ "delete": "orders", "deletes": [ { "q": { "a": 1 }, "limit": 0, "hint": "x" } ] }'),
+          "'hint' is not supported in a delete statement yet");
+    });
+
+    test('statements that are not exactly one', () {
+      const message = 'exactly one statement';
+      rejected(field('a: GLDeleteResult!', '{ "delete": "orders" }'), message);
+      rejected(field('a: GLDeleteResult!', '{ "delete": "orders", "deletes": [] }'), message);
+      rejected(field('a: GLDeleteResult!', '{ "delete": "orders", "deletes": { "q": {}, "limit": 0 } }'), message);
+      rejected(
+          field('a: GLDeleteResult!',
+              '{ "delete": "orders", "deletes": [ { "q": { "a": 1 }, "limit": 0 }, { "q": { "a": 2 }, "limit": 0 } ] }'),
+          message);
+    });
+
+    test('a statement that misses a key', () {
+      rejected(field('a: GLUpdateResult!', '{ "update": "orders", "updates": [ { "q": { "a": 1 } } ] }'), "needs 'u'");
+      rejected(field('a: GLUpdateResult!', r'{ "update": "orders", "updates": [ { "u": { "$set": { "a": 1 } } } ] }'),
+          "needs 'q'");
+      rejected(field('a: GLDeleteResult!', '{ "delete": "orders", "deletes": [ { "q": { "a": 1 } } ] }'), "needs 'limit'");
+      rejected(field('a: GLDeleteResult!', '{ "delete": "orders", "deletes": [ { "q": { "a": 1 }, "limit": 2 } ] }'),
+          "'limit' is 0 or 1");
+    });
+
+    test('a flag that is not written out', () {
+      rejected(
+          field('a(m: Boolean!): GLUpdateResult!',
+              r'{ "update": "orders", "updates": [ { "q": { "a": 1 }, "u": { "$set": { "a": 1 } }, "multi": {"$gl": "m"} } ] }'),
+          "'multi' is written out as true or false");
+      rejected(
+          field('a(m: Int!): GLDeleteResult!',
+              r'{ "delete": "orders", "deletes": [ { "q": { "a": 1 }, "limit": {"$gl": "m"} } ] }'),
+          "'limit' is 0 or 1");
+      rejected('a: Job @glData(entity: "Job", native: """{ "findAndModify": "jobs", "query": { "a": 1 }, "remove": 1 }""")',
+          "'remove' is written out as true or false");
+    });
+
+    test('a findAndModify with both or neither of update and remove', () {
+      const message = "'update' or \"remove\": true, exactly one";
+      rejected('a: Job @glData(entity: "Job", native: """{ "findAndModify": "jobs", "query": { "a": 1 } }""")', message);
+      rejected(
+          r'a: Job @glData(entity: "Job", native: """{ "findAndModify": "jobs", "query": { "a": 1 }, "remove": true, "update": { "$set": { "a": 1 } } }""")',
+          message);
+    });
+
+    test('a replacement', () {
+      const message = 'would replace the whole document';
+      rejected(field('a: GLUpdateResult!', '{ "update": "orders", "updates": [ { "q": { "a": 1 }, "u": { "a": 2 } } ] }'),
+          message);
+      rejected(
+          field('a(d: String!): GLUpdateResult!',
+              r'{ "update": "orders", "updates": [ { "q": { "a": 1 }, "u": {"$gl": "d"} } ] }'),
+          message);
+      for (final stage in [r'$replaceRoot', r'$replaceWith']) {
+        rejected(
+            field('a: GLUpdateResult!', '{ "update": "orders", "updates": [ { "q": { "a": 1 }, "u": [ { "$stage": {} } ] } ] }'),
+            message);
+      }
+      rejected('a: Job @glData(entity: "Job", native: """{ "findAndModify": "jobs", "query": { "a": 1 }, "update": { "a": 1 } }""")',
+          message);
+    });
+
+    test('a return type that does not fit', () {
+      rejected(field('a(id: ID!): GLUpsertResult!', markPaid), 'returns GLUpdateResult');
+      rejected(field('a(id: ID!, total: Float!): GLUpdateResult!', saveTotals), 'returns GLUpsertResult');
+      rejected(field('a: Int!', purge), 'returns GLDeleteResult');
+      rejected('a(worker: String!): Job! @glData(entity: "Job", native: """$claim""")', 'must be nullable');
+      rejected('a(worker: String!): [Job!] @glData(entity: "Job", native: """$claim""")', 'one document');
+      rejected('a(worker: String!): GLUpdateResult @glData(entity: "Job", native: """$claim""")', 'one document');
+    });
+
+    test('a literal empty filter', () {
+      const message = 'the filter is empty';
+      rejected(field('a: GLDeleteResult!', '{ "delete": "orders", "deletes": [ { "q": {}, "limit": 0 } ] }'), message);
+      rejected(
+          r'a: Job @glData(entity: "Job", native: """{ "findAndModify": "jobs", "update": { "$set": { "a": 1 } } }""")',
+          message);
+    });
+
+    test('a stage that writes to another collection', () {
+      rejected(field('a: GLUpdateResult!', r'{ "update": "orders", "updates": [ { "q": { "a": 1 }, "u": [ { "$merge": "x" } ] } ] }'),
+          r"'$merge' writes");
+    });
+
+    test('a projection that leaves out what the result needs', () {
+      rejected(
+          'a: Job @glData(entity: "Job", native: """{ "findAndModify": "jobs", "query": { "a": 1 }, "remove": true, "fields": { "worker": 1 } }""")',
+          'leaves out Job.status');
+    });
+
+    test('allow-empty-filter on a native read', () {
+      expect(() => parse('', queries: '${field('a: [Order!]!', '{ "find": "orders" }')} @glAllowEmptyFilter'),
+          rejects('does not apply to a native read'));
+    });
+  });
+
+  group('input arguments', () {
+    final add = field('addItem(id: ID!, item: OrderItemInput!): GLUpdateResult!', addItem);
+
+    List<String> keys(GLParser parser, String input) =>
+        [for (final m in parser.documentShapes[parser.inputs[input]!]!.members) m.storedName];
+
+    test('are stored under their own names, or those of glField', () {
+      final parser = parse(add, inputs: itemInput);
+      expect(keys(parser, 'OrderItemInput'), ['s', 'qty', 'addedAt']);
+      final members = parser.documentShapes[parser.inputs['OrderItemInput']!]!.members;
+      expect([for (final m in members) parser.storeTagOf(m.target)], [null, null, GLStoreTag.dateTime]);
+    });
+
+    test('nest, come in lists, and encode each field by its own type', () {
+      final parser = parse(
+          field('a(id: ID!, items: [Line!]!): GLUpdateResult!',
+              r'{ "update": "orders", "updates": [ { "q": { "_id": {"$gl": "id"} }, "u": { "$push": { "items": { "$each": {"$gl": "items"} } } } } ] }'),
+          inputs: 'input Line { id: ID! note: Note priority: Priority } input Note { text: String! @glField(name: "t") }');
+      expect(keys(parser, 'Line'), ['id', 'note', 'priority']);
+      expect(keys(parser, 'Note'), ['t']);
+      // No @glId in an input, so an ID is a string.
+      expect(parser.storeTagOf(parser.documentShapes[parser.inputs['Line']!]!.members.first.target), isNull);
+      expect(parser.storeEnums.map((e) => e.token), contains('Priority'));
+    });
+
+    test('are not accepted by a native read', () {
+      expect(
+          () => parse('', inputs: itemInput.replaceFirst('@glField(name: "s")', ''), queries: field('a(item: OrderItemInput!): [Order!]!', r'{ "find": "orders", "filter": { "items": {"$gl": "item"} } }')),
+          rejects('a native argument is a scalar, an enum or a list of them'));
+    });
+
+    test('are not types', () {
+      rejected(field('a(id: ID!, item: OrderItem!): GLUpdateResult!', addItem), 'an input or a list of one');
+    });
+
+    test('keep glField to themselves', () {
+      rejected(field('markPaid(id: ID!): GLUpdateResult!', markPaid), 'only applies to the inputs of native writes',
+          inputs: 'input Other { a: String @glField(name: "b") }');
+      rejected(add, 'takes only a name', inputs: itemInput.replaceFirst('name: "s"', 'storage: COLUMNS'));
+      rejected(add, "stored name 'qty' is already used", inputs: itemInput.replaceFirst('name: "s"', 'name: "qty"'));
+    });
+
+    test('have one role', () {
+      const insert = 'create(order: NewOrder!): ID!';
+      rejected('$insert\n$add', 'is also',
+          inputs: 'input OrderItemInput { sku: String! qty: Int! } '
+              'input NewOrder { status: String! total: Float! items: [OrderItemInput!]! }');
+      rejected(
+          field('a(id: ID!, item: Filter!): GLUpdateResult!', addItem), 'is also',
+          inputs: 'input Filter @glFilter(entity: "Order") { status: String }');
+    });
+  });
+}

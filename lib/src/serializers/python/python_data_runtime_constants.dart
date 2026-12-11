@@ -12,8 +12,9 @@ _SLOT = "$gl"
 class GLDbAdapter(Protocol):
     """Runs a command and returns its result. Values that JSON lacks are Extended JSON tags, such as {"$oid": "..."}.
 
-    A command written in the schema arrives as {"native": <command>} (find, aggregate, distinct or count in MongoDB's own
-    words) and returns {"documents": [...]}, {"values": [...]} or {"n": ...}; an adapter you write must handle it too.
+    A command written in the schema arrives as {"native": <command>} in MongoDB's own words; an adapter you write must
+    handle it too. find and aggregate return {"documents": [...]}, distinct {"values": [...]}, count {"n": ...}, update
+    {"matched", "modified", "upsertedId"}, delete {"deleted"} and findAndModify {"document"}.
     """
 
     def execute(self, command: Doc) -> Doc: ...
@@ -30,6 +31,27 @@ class GLDbBinder:
             if resolved is not None:
                 command[key] = resolved
         return command
+
+    @staticmethod
+    def part(command: Doc, statements: Optional[str], key: str) -> Any:
+        """A part of a write: in its one statement under statements, or in the command itself when statements is None."""
+        holder = command if statements is None else next(iter(command.get(statements) or []), None)
+        return None if holder is None else holder.get(key)
+
+    @staticmethod
+    def require_filter(filter: Optional[Doc], operation: str) -> None:
+        if filter is None or GLQuery.matches_all(filter):
+            raise ValueError(f"{operation}: the filter is empty or matches every document")
+
+    @staticmethod
+    def require_update(update: Any, operation: str) -> None:
+        """Empty: no update at all, no stage, or only operators without a field."""
+        if isinstance(update, dict):
+            empty = all(value == {} for value in update.values())
+        else:
+            empty = not update
+        if empty:
+            raise ValueError(f"{operation}: the update changes nothing")
 
     @staticmethod
     def document(result: Doc) -> Optional[Doc]:
@@ -387,12 +409,8 @@ class GLMongoAdapter:
             self._collection(command, "insertMany").insert_many(documents)
             return {"insertedIds": [_from_bson(document["_id"]) for document in documents]}
         if "updateMany" in command:
-            updated = self._collection(command, "updateMany").update_many(
-                _filter(command), _to_bson(command["update"]), upsert=command.get("upsert") is True)
-            result: Doc = {"matched": updated.matched_count, "modified": updated.modified_count}
-            if updated.upserted_id is not None:
-                result["upsertedId"] = _from_bson(updated.upserted_id)
-            return result
+            return _updated(self._collection(command, "updateMany").update_many(
+                _filter(command), _to_bson(command["update"]), upsert=command.get("upsert") is True))
         if "deleteMany" in command:
             return {"deleted": self._collection(command, "deleteMany").delete_many(_filter(command)).deleted_count}
         if "findOneAndUpdate" in command:
@@ -407,6 +425,15 @@ class GLMongoAdapter:
         raise ValueError(f"Unknown command: {list(command)}")
 
     def _native(self, command: Doc) -> Doc:
+        if "findAndModify" in command:
+            return self._find_and_modify(command)
+        if "update" in command:
+            return self._native_update(command)
+        if "delete" in command:
+            statement = command["deletes"][0]
+            collection = self._collection(command, "delete")
+            delete = collection.delete_one if int(statement["limit"]) == 1 else collection.delete_many
+            return {"deleted": delete(_optional(statement.get("q"))).deleted_count}
         if "find" in command:
             sort = command.get("sort")
             found = self._collection(command, "find").find(
@@ -426,8 +453,46 @@ class GLMongoAdapter:
             return {"n": self._collection(command, "count").count_documents(_query(command), **options)}
         raise ValueError(f"Unknown native command: {list(command)}")
 
+    def _native_update(self, command: Doc) -> Doc:
+        statement = command["updates"][0]
+        collection = self._collection(command, "update")
+        update = collection.update_many if statement.get("multi") is True else collection.update_one
+        options: Doc = {"upsert": statement.get("upsert") is True}
+        if statement.get("arrayFilters") is not None:
+            options["array_filters"] = _to_bson(statement["arrayFilters"])
+        return _updated(update(_optional(statement.get("q")), _to_bson(statement["u"]), **options))
+
+    def _find_and_modify(self, command: Doc) -> Doc:
+        collection = self._collection(command, "findAndModify")
+        sort = command.get("sort")
+        fields = command.get("fields")
+        options: Doc = {
+            "sort": None if sort is None else list(_to_bson(sort).items()),
+            "projection": None if fields is None else _to_bson(fields),
+        }
+        if command.get("remove") is True:
+            found = collection.find_one_and_delete(_query(command), **options)
+        else:
+            if command.get("arrayFilters") is not None:
+                options["array_filters"] = _to_bson(command["arrayFilters"])
+            found = collection.find_one_and_update(
+                _query(command), _to_bson(command["update"]), upsert=command.get("upsert") is True,
+                return_document=ReturnDocument.AFTER if command.get("new") is True else ReturnDocument.BEFORE, **options)
+        return {"document": None if found is None else _from_bson(found)}
+
     def _collection(self, command: Doc, name: str) -> Collection:
         return self._database[command[name]]
+
+
+def _updated(updated: Any) -> Doc:
+    result: Doc = {"matched": updated.matched_count, "modified": updated.modified_count}
+    if updated.upserted_id is not None:
+        result["upsertedId"] = _from_bson(updated.upserted_id)
+    return result
+
+
+def _optional(value: Any) -> Doc:
+    return {} if value is None else _to_bson(value)
 
 
 def _filter(command: Doc) -> Doc:

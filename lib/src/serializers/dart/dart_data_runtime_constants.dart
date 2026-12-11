@@ -1,8 +1,9 @@
 /// `client/graph_link_data.dart`: the runtime of the Dart database client. `GLQuery` writes MongoDB filters.
 const dartDataRuntime = r'''
 /// Runs a command and returns its result. Values that JSON lacks are Extended JSON tags, such as {"$oid": "..."}.
-/// A command written in the schema arrives as {"native": <command>} (find, aggregate, distinct or count in MongoDB's own
-/// words) and returns {"documents": [...]}, {"values": [...]} or {"n": ...}; an adapter you write must handle it too.
+/// A command written in the schema arrives as {"native": <command>} in MongoDB's own words; an adapter you write must
+/// handle it too. find and aggregate return {"documents": [...]}, distinct {"values": [...]}, count {"n": ...}, update
+/// {"matched", "modified", "upsertedId"}, delete {"deleted"} and findAndModify {"document"}.
 abstract class GLDbAdapter {
   Future<Map<String, dynamic>> execute(Map<String, dynamic> command);
 }
@@ -28,6 +29,26 @@ class GLDbBinder {
       if (resolved != null) command[key] = resolved;
     });
     return command;
+  }
+
+  /// A part of a write: in its one statement under statements, or in the command itself when statements is null.
+  static Object? part(Map<String, dynamic> command, String? statements, String key) {
+    final holder = statements == null ? command : (command[statements] as List?)?.first as Map<String, dynamic>?;
+    return holder?[key];
+  }
+
+  static void requireFilter(Object? filter, String operation) {
+    if (filter == null || GLQuery.matchesAll(filter as Map<String, dynamic>)) {
+      throw GLDbException('$operation: the filter is empty or matches every document');
+    }
+  }
+
+  /// Empty: no update at all, no stage, or only operators without a field.
+  static void requireUpdate(Object? update, String operation) {
+    final empty = update == null ||
+        (update is List && update.isEmpty) ||
+        (update is Map && update.values.every((value) => value is Map && value.isEmpty));
+    if (empty) throw GLDbException('$operation: the update changes nothing');
   }
 
   static Map<String, dynamic>? document(Map<String, dynamic> result) => result['document'] as Map<String, dynamic>?;
@@ -391,13 +412,8 @@ class GLMongoAdapter implements GLDbAdapter {
       };
     }
     if (command.containsKey('updateMany')) {
-      final updated = _check(await _collection(command, 'updateMany')
+      return _updated(await _collection(command, 'updateMany')
           .updateMany(_filter(command), _update(command), upsert: command['upsert'] == true));
-      // mongo_dart reads `matched` from the server's `n`, which counts an upserted document too.
-      final result = <String, dynamic>{'matched': updated.nMatched - updated.nUpserted, 'modified': updated.nModified};
-      final upserted = updated.serverResponses.isEmpty ? null : updated.serverResponses.first['upserted'];
-      if (upserted is List && upserted.isNotEmpty) result['upsertedId'] = _fromBson((upserted.first as Map)['_id']);
-      return result;
     }
     if (command.containsKey('deleteMany')) {
       return {'deleted': _check(await _collection(command, 'deleteMany').deleteMany(_filter(command))).nRemoved};
@@ -420,6 +436,15 @@ class GLMongoAdapter implements GLDbAdapter {
   }
 
   Future<Map<String, dynamic>> _native(Map<String, dynamic> command) async {
+    if (command.containsKey('findAndModify')) return _findAndModify(command);
+    if (command.containsKey('update')) return _nativeUpdate(command);
+    if (command.containsKey('delete')) {
+      final statement = (command['deletes'] as List<dynamic>).first as Map<String, dynamic>;
+      final collection = _collection(command, 'delete');
+      final filter = _optional(statement['q']);
+      final deleted = _int(statement['limit']) == 1 ? await collection.deleteOne(filter) : await collection.deleteMany(filter);
+      return {'deleted': _check(deleted).nRemoved};
+    }
     if (command.containsKey('find')) {
       final found = _collection(command, 'find').modernFind(
           filter: _filter(command),
@@ -451,6 +476,33 @@ class GLMongoAdapter implements GLDbAdapter {
     throw GLDbException('Unknown native command: ${command.keys}');
   }
 
+  Future<Map<String, dynamic>> _nativeUpdate(Map<String, dynamic> command) async {
+    final statement = (command['updates'] as List<dynamic>).first as Map<String, dynamic>;
+    final collection = _collection(command, 'update');
+    final filter = _optional(statement['q']);
+    final changes = _toBson(statement['u']);
+    final upsert = statement['upsert'] == true;
+    final arrayFilters = _toBson(statement['arrayFilters']) as List<dynamic>?;
+    return _updated(statement['multi'] == true
+        ? await collection.updateMany(filter, changes, upsert: upsert, arrayFilters: arrayFilters)
+        : await collection.updateOne(filter, changes, upsert: upsert, arrayFilters: arrayFilters));
+  }
+
+  Future<Map<String, dynamic>> _findAndModify(Map<String, dynamic> command) async {
+    final remove = command['remove'] == true;
+    final found = await _collection(command, 'findAndModify').modernFindAndModify(
+        query: _query(command),
+        sort: _toBson(command['sort']),
+        fields: _toBson(command['fields']),
+        remove: remove,
+        update: remove ? null : _toBson(command['update']),
+        returnNew: command['new'] == true,
+        upsert: command['upsert'] == true,
+        arrayFilters: _toBson(command['arrayFilters']) as List<dynamic>?);
+    if (found.serverResponse['ok'] != 1.0) throw GLDbException('findAndModify failed: ${found.serverResponse['errmsg']}');
+    return {'document': found.value == null ? null : _row(found.value!)};
+  }
+
   DbCollection _collection(Map<String, dynamic> command, String name) => database.collection(command[name] as String);
 }
 
@@ -458,6 +510,18 @@ T _check<T extends WriteResult>(T result) {
   if (result.hasWriteErrors) throw GLDbException('Write failed: ${result.writeError?.errmsg}');
   return result;
 }
+
+Map<String, dynamic> _updated(WriteResult written) {
+  final updated = _check(written);
+  // mongo_dart reads `matched` from the server's `n`, which counts an upserted document too.
+  final result = <String, dynamic>{'matched': updated.nMatched - updated.nUpserted, 'modified': updated.nModified};
+  final upserted = updated.serverResponses.isEmpty ? null : updated.serverResponses.first['upserted'];
+  if (upserted is List && upserted.isNotEmpty) result['upsertedId'] = _fromBson((upserted.first as Map)['_id']);
+  return result;
+}
+
+Map<String, dynamic> _optional(Object? value) =>
+    value == null ? <String, dynamic>{} : _toBson(value) as Map<String, dynamic>;
 
 Map<String, dynamic> _withId(Map<String, dynamic> document) {
   document.putIfAbsent('_id', ObjectId.new);

@@ -3,8 +3,9 @@ const kotlinDataRuntime = <String, String>{
   'GLDbAdapter': r'''
 /**
  * Runs a command and returns its result. Values that JSON lacks are Extended JSON tags, such as {"$oid": "..."}.
- * A command written in the schema arrives as {"native": <command>} (find, aggregate, distinct or count in MongoDB's own
- * words) and returns {"documents": [...]}, {"values": [...]} or {"n": ...}; an adapter you write must handle it too.
+ * A command written in the schema arrives as {"native": <command>} in MongoDB's own words; an adapter you write must
+ * handle it too. find and aggregate return {"documents": [...]}, distinct {"values": [...]}, count {"n": ...}, update
+ * {"matched", "modified", "upsertedId"}, delete {"deleted"} and findAndModify {"document"}.
  */
 interface GLDbAdapter {
     suspend fun execute(command: Map<String, Any?>): Map<String, Any?>
@@ -45,6 +46,25 @@ object GLDbBinder {
             value = (value as Map<*, *>)[part]
         }
         return value
+    }
+
+    /** A part of a write: in its one statement under statements, or in the command itself when statements is null. */
+    fun part(command: Map<String, Any?>, statements: String?, key: String): Any? {
+        val holder = if (statements == null) command else (command[statements] as List<*>?)?.first()
+        return (holder as Map<*, *>?)?.get(key)
+    }
+
+    fun requireFilter(filter: Any?, operation: String) {
+        require(filter != null && !GLQuery.matchesAll(filter as Map<*, *>)) {
+            "$operation: the filter is empty or matches every document"
+        }
+    }
+
+    /** Empty: no update at all, no stage, or only operators without a field. */
+    fun requireUpdate(update: Any?, operation: String) {
+        val empty = update == null || (update is List<*> && update.isEmpty()) ||
+            (update is Map<*, *> && update.values.all { it is Map<*, *> && it.isEmpty() })
+        require(!empty) { "$operation: the update changes nothing" }
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -306,6 +326,7 @@ const kotlinMongoAdapter = r'''
 import com.mongodb.client.model.CountOptions
 import com.mongodb.client.model.FindOneAndDeleteOptions
 import com.mongodb.client.model.FindOneAndUpdateOptions
+import com.mongodb.client.result.UpdateResult
 import com.mongodb.client.model.ReturnDocument
 import com.mongodb.client.model.UpdateOptions
 import com.mongodb.kotlin.client.coroutine.MongoCollection
@@ -348,10 +369,7 @@ open class GLMongoAdapter(private val database: MongoDatabase) : GLDbAdapter {
         }
         if (command.containsKey("updateMany")) {
             val options = UpdateOptions().upsert(command["upsert"] == true)
-            val updated = collection(command, "updateMany").updateMany(filter(command), update(command), options)
-            val result = linkedMapOf<String, Any?>("matched" to updated.matchedCount, "modified" to updated.modifiedCount)
-            updated.upsertedId?.let { result["upsertedId"] = fromBson(value(it)) }
-            return result
+            return updated(collection(command, "updateMany").updateMany(filter(command), update(command), options))
         }
         if (command.containsKey("deleteMany")) {
             return mapOf("deleted" to collection(command, "deleteMany").deleteMany(filter(command)).deletedCount)
@@ -368,6 +386,15 @@ open class GLMongoAdapter(private val database: MongoDatabase) : GLDbAdapter {
     }
 
     private suspend fun nativeCommand(command: Map<String, Any?>): Map<String, Any?> {
+        if (command.containsKey("findAndModify")) return findAndModify(command)
+        if (command.containsKey("update")) return nativeUpdate(command)
+        if (command.containsKey("delete")) {
+            val statement = (command["deletes"] as List<*>)[0] as Map<*, *>
+            val filter = optional(statement["q"])
+            val collection = collection(command, "delete")
+            val deleted = if ((statement["limit"] as Number).toInt() == 1) collection.deleteOne(filter) else collection.deleteMany(filter)
+            return mapOf("deleted" to deleted.deletedCount)
+        }
         if (command.containsKey("find")) {
             val found = collection(command, "find").find(filter(command)).projection(projection(command))
             (command["sort"] as Map<*, *>?)?.let { found.sort(document(it)) }
@@ -396,6 +423,53 @@ open class GLMongoAdapter(private val database: MongoDatabase) : GLDbAdapter {
         }
         throw IllegalArgumentException("Unknown native command: ${command.keys}")
     }
+
+    private suspend fun nativeUpdate(command: Map<String, Any?>): Map<String, Any?> {
+        val statement = (command["updates"] as List<*>)[0] as Map<*, *>
+        val collection = collection(command, "update")
+        val filter = optional(statement["q"])
+        val many = statement["multi"] == true
+        val options = UpdateOptions().upsert(statement["upsert"] == true)
+        statement["arrayFilters"]?.let { options.arrayFilters(documents(it)) }
+        val update = statement["u"]
+        return updated(
+            if (update is List<*>) {
+                val stages = documents(update)
+                if (many) collection.updateMany(filter, stages, options) else collection.updateOne(filter, stages, options)
+            } else {
+                val changes = optional(update)
+                if (many) collection.updateMany(filter, changes, options) else collection.updateOne(filter, changes, options)
+            },
+        )
+    }
+
+    private suspend fun findAndModify(command: Map<String, Any?>): Map<String, Any?> {
+        val collection = collection(command, "findAndModify")
+        val filter = query(command)
+        val sort = (command["sort"] as Map<*, *>?)?.let { document(it) }
+        val fields = (command["fields"] as Map<*, *>?)?.let { document(it) }
+        if (command["remove"] == true) {
+            return one(collection.findOneAndDelete(filter, FindOneAndDeleteOptions().sort(sort).projection(fields)))
+        }
+        val options = FindOneAndUpdateOptions().sort(sort).projection(fields).upsert(command["upsert"] == true)
+            .returnDocument(if (command["new"] == true) ReturnDocument.AFTER else ReturnDocument.BEFORE)
+        command["arrayFilters"]?.let { options.arrayFilters(documents(it)) }
+        val update = command["update"]
+        return one(
+            if (update is List<*>) collection.findOneAndUpdate(filter, documents(update), options)
+            else collection.findOneAndUpdate(filter, optional(update), options),
+        )
+    }
+
+    private fun updated(updated: UpdateResult): Map<String, Any?> {
+        val result = linkedMapOf<String, Any?>("matched" to updated.matchedCount, "modified" to updated.modifiedCount)
+        updated.upsertedId?.let { result["upsertedId"] = fromBson(value(it)) }
+        return result
+    }
+
+    private fun optional(map: Any?): Document = (map as Map<*, *>?)?.let { document(it) } ?: Document()
+
+    private fun documents(maps: Any?): List<Document> = (maps as List<*>).map { document(it as Map<*, *>) }
 
     private fun collection(command: Map<String, Any?>, name: String): MongoCollection<Document> =
         database.getCollection(command[name] as String, Document::class.java)

@@ -155,7 +155,7 @@ extension GLGrammarResolvedExtension on GLParser {
     final target = types[token];
     if (target != null && target.isExternal) fail("'$token' is $glExternal, which cannot be resolved");
     _specOf(entity, field);
-    if (storeSerialization) validateStoreCodec(entity, field);
+    if (storeSerialization) validateStoreCodec(entity.token, field);
   }
 
   /// Reads `@glResolved` with every default filled in. Nothing else reads its arguments.
