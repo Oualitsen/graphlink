@@ -337,5 +337,6 @@ Future<void> handleGeneration(GeneratorConfig config, {bool watching = false}) a
   } catch (ex, st) {
     stderr.writeln(ex);
     stderr.writeln(st);
+    if (!watching) exit(1);
   }
 }
