@@ -16,12 +16,12 @@ import 'package:test/test.dart';
 const _schema = '''
 scalar DateTime
 type Query { now: DateTime! bag: Bag }
-type Bag {
+type Bag @glJson(toJson: true, fromJson: true) {
   at: DateTime!
   maybe: DateTime
   many: [DateTime!]!
 }
-input BagInput {
+input BagInput @glJson(toJson: true, fromJson: true) {
   at: DateTime!
   maybe: DateTime
 }

@@ -5,8 +5,8 @@ import 'package:test/test.dart';
 void main() {
   const schema = r'''
 type Query { media: Media }
-type Photo { id: ID! url: String! width: Int! }
-type Clip { id: ID! secs: Int! }
+type Photo @glJson(toJson: true, fromJson: true) { id: ID! url: String! width: Int! }
+type Clip @glJson(toJson: true, fromJson: true) { id: ID! secs: Int! }
 union Media = Photo | Clip
 query a { media { ... on Photo { id } ... on Clip { secs } } }
 ''';

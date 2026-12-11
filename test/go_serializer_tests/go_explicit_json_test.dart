@@ -20,7 +20,7 @@ String _type(String schema, String name) {
 
 void main() {
   group('input', () {
-    final out = _input('input UserInput { username: String agen: Int class: String! }', 'UserInput');
+    final out = _input('input UserInput @glJson(toJson: true, fromJson: true) { username: String agen: Int class: String! }', 'UserInput');
 
     test('ToJson sets the wire keys in declaration order', () {
       expect(lines(out), containsAllInOrder([
@@ -68,8 +68,8 @@ void main() {
     const schema = '''
       scalar Long
       enum Role { ADMIN USER }
-      type Address { zip: String }
-      type User {
+      type Address @glJson(toJson: true, fromJson: true) { zip: String }
+      type User @glJson(toJson: true, fromJson: true) {
         id: ID!
         role: Role!
         maybeRole: Role
@@ -117,14 +117,14 @@ void main() {
     });
 
     test('a type with no fields declares no error variable', () {
-      final empty = _type('type Empty { a: Int } type Query { e: Empty }', 'Empty');
+      final empty = _type('type Empty @glJson(toJson: true, fromJson: true) { a: Int } type Query { e: Empty }', 'Empty');
       expect(empty, contains('var err error'));
     });
   });
 
   group('typename', () {
     test('types set it first', () {
-      final out = _type('type Query { u: User } interface Node { id: ID! } type User implements Node { id: ID! }', 'User');
+      final out = _type('type Query { u: User } interface Node @glJson(toJson: true, fromJson: true) { id: ID! } type User implements Node @glJson(toJson: true, fromJson: true) { id: ID! }', 'User');
       expect(lines(out), containsAllInOrder([
         'm := NewJsonObject()',
         'm.Set("__typename", "User")',
@@ -147,7 +147,7 @@ void main() {
 
   group('defaults', () {
     test('a non-null field with a default tolerates a missing key', () {
-      final out = _input('input D { a: Int! = 3 b: String! }', 'D');
+      final out = _input('input D @glJson(toJson: true, fromJson: true) { a: Int! = 3 b: String! }', 'D');
       expect(out, contains('v.A, err = glNilable(glInt)(m["a"])'));
       expect(out, contains('v.B, err = glString(m["b"])'));
     });
@@ -167,7 +167,7 @@ void main() {
   });
 
   group('interface', () {
-    const schema = 'interface Node { id: ID! } type User implements Node { id: ID! } type Post implements Node { id: ID! }';
+    const schema = 'interface Node @glJson(toJson: true, fromJson: true) { id: ID! } type User implements Node @glJson(toJson: true, fromJson: true) { id: ID! } type Post implements Node @glJson(toJson: true, fromJson: true) { id: ID! }';
 
     test('FromJson dispatches on the typename and the wrapper keeps the raw entry point', () {
       final out = _type(schema, 'Node');

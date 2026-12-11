@@ -2,7 +2,7 @@ scalar DateTime
 
 enum UserStatus { ACTIVE TRIAL BANNED }
 
-type User @glEntity(name: "users") {
+type User @glEntity(name: "users") @glJson(toJson: true, fromJson: true) {
   id: ID! @glId
   name: String @glField(name: "user_name")
   age: Float

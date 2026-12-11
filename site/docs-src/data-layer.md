@@ -67,6 +67,7 @@ type Address { city: String! zip: String }
 - A type that isn't an entity is stored inside its parent. `@glField(storage: COLUMNS)` flattens it into fields of the
   parent (`address_city`, `address_zip`).
 - Entities and their operations are never part of your API: they aren't served and don't appear in API clients.
+- Entities, embedded types and the inputs of operations get `toStore` / `fromStore` only, no `toJson` / `fromJson`. `@glJson(toJson: true, fromJson: true)` on a type asks for them, for an entity an API operation also returns. See [`@glJson`](directives.md#gljson).
 
 ## Filters and patches
 

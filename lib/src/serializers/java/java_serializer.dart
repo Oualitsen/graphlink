@@ -379,6 +379,8 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
     }
     if (inputsAsRecords) {
       buffer.writeln(serializeRecord(def.codeName, def.fields, {}, def,
+          withToJson: emitsToJson(def),
+          withFromJson: emitsFromJson(def),
           extraStatements: [...JavaDataSerializer(this).documentMethods(def), ...generateMappingMethods(def)]));
       return buffer.toString();
     }
@@ -395,8 +397,8 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
         //check for the next directive here
         return !immutableInputFields;
       }).map((e) => accessors.serializeSetter(e, def, checkForNulls: inputsCheckForNulls)),
-      generateToJson(def.getSerializableFields(grammar.mode), def),
-      generateFromJson(def.getSerializableFields(mode), def.codeName, def),
+      if (emitsToJson(def)) generateToJson(def.getSerializableFields(grammar.mode), def),
+      if (emitsFromJson(def)) generateFromJson(def.getSerializableFields(mode), def.codeName, def),
       ...JavaDataSerializer(this).documentMethods(def),
       ...generateMappingMethods(def),
     ]);
@@ -493,6 +495,7 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
   String generateFromJson(List<GLField> fields, String token, GLToken context) {
     var buffer = StringBuffer();
     context.addImport(JavaImports.suppressWarnings);
+    context.addImport(JavaImports.map);
 
     buffer.writeln('@SuppressWarnings("unchecked")');
     buffer.writeln(
@@ -618,7 +621,8 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
     Set<String> interfaceNames,
     GLToken context, {
     List<String> extraStatements = const [],
-    bool skipJsonMethods = false,
+    bool withToJson = true,
+    bool withFromJson = true,
     List<GLField> requiredFields = const [],
   }) {
     final checks = accessors.requiredChecks(requiredFields, context, owner: recordName);
@@ -634,8 +638,8 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
         interfaces: interfaceNames.toList(),
         statements: [
           if (checks.isNotEmpty) 'public $recordName ${codeGenUtils.block(checks)}',
-          if (!skipJsonMethods) generateToJson(fields, context),
-          if (!skipJsonMethods) generateFromJson(fields, recordName, context),
+          if (withToJson) generateToJson(fields, context),
+          if (withFromJson) generateFromJson(fields, recordName, context),
           ...extraStatements,
         ]);
   }
@@ -693,7 +697,8 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
       return interfaces.serializeInterface(def,
           getters: def.getDirectiveByName(glInterfaceFieldAsProperties) == null && !def.fieldAsMethods,
           forceClassGetters: isInternal,
-          skipJsonConversionMethods: shouldSkipJsonMethods(def));
+          withToJson: emitsToJson(def),
+          withFromJson: emitsFromJson(def));
     } else {
       return _doSerializeTypeDefinition(def);
     }
@@ -711,7 +716,8 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
     if (typesAsRecords && def.getDirectiveByName(glInternal) == null) {
       buffer.writeln(serializeRecord(codeName, def.fields, interfaceNames, def,
           requiredFields: _checksClientNulls ? def.getSerializableFields(grammar.mode) : const [],
-          skipJsonMethods: shouldSkipJsonMethods(def),
+          withToJson: emitsToJson(def),
+          withFromJson: emitsFromJson(def),
           extraStatements: [if (grammar.isStoreType(def)) ..._storeMethods(def), ...generateMappingMethods(def)]));
       return buffer.toString();
     }
@@ -734,10 +740,8 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
         return !immutableTypeFields;
       }).map((e) => accessors.serializeSetter(e, def, checkForNulls: typesCheckForNulls)),
       generateEqualsAndHashCode(def),
-      if (!shouldSkipJsonMethods(def)) ...[
-        generateFromJson(def.getSerializableFields(grammar.mode), codeName, def),
-        generateToJson(def.getSerializableFields(grammar.mode), def),
-      ],
+      if (emitsFromJson(def)) generateFromJson(def.getSerializableFields(grammar.mode), codeName, def),
+      if (emitsToJson(def)) generateToJson(def.getSerializableFields(grammar.mode), def),
       if (grammar.isStoreType(def)) ..._storeMethods(def),
       ...generateMappingMethods(def),
     ]));

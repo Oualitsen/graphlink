@@ -21,7 +21,7 @@ Iterable<String> lines(String s) => s.split('\n').map((l) => l.trim()).where((l)
 
 void main() {
   group('input', () {
-    final out = _input('input UserInput { username: String agen: Int first_name: String! }', 'UserInput');
+    final out = _input('input UserInput @glJson(toJson: true, fromJson: true) { username: String agen: Int first_name: String! }', 'UserInput');
 
     test('to_json builds the wire object from the code names', () {
       expect(lines(out), containsAllInOrder([
@@ -57,12 +57,12 @@ void main() {
     });
 
     test('a type with only optional fields has no check', () {
-      final optional = _input('input O { a: String b: Int }', 'O');
+      final optional = _input('input O @glJson(toJson: true, fromJson: true) { a: String b: Int }', 'O');
       expect(optional, isNot(contains('missing required field')));
     });
 
     test('a field with a default is not required', () {
-      final withDefault = _input('input D { a: Int! = 3 b: String! }', 'D');
+      final withDefault = _input('input D @glJson(toJson: true, fromJson: true) { a: Int! = 3 b: String! }', 'D');
       expect(withDefault, contains('for key in ("b",):'));
       expect(lines(withDefault), contains('a=graph_link_json.expect_int(json.get("a", 3), "D.a"),'));
     });
@@ -79,7 +79,7 @@ void main() {
   });
 
   group('reserved words', () {
-    final out = _input('input I { class: String! return: Int! from: String }', 'I');
+    final out = _input('input I @glJson(toJson: true, fromJson: true) { class: String! return: Int! from: String }', 'I');
 
     test('the wire key stays and the code name gets the suffix', () {
       expect(lines(out), containsAll([
@@ -96,9 +96,9 @@ void main() {
   group('type', () {
     const schema = '''
       enum Role { ADMIN USER }
-      interface Node { id: ID! }
-      type Address { zip: String }
-      type User implements Node {
+      interface Node @glJson(toJson: true, fromJson: true) { id: ID! }
+      type Address @glJson(toJson: true, fromJson: true) { zip: String }
+      type User implements Node  @glJson(toJson: true, fromJson: true) {
         id: ID!
         role: Role!
         maybeRole: Role
@@ -158,7 +158,7 @@ void main() {
     });
 
     test('a self reference needs no import', () {
-      final tree = _type('type Tree { id: ID! child: Tree } type Query { t: Tree }', 'Tree');
+      final tree = _type('type Tree @glJson(toJson: true, fromJson: true) { id: ID! child: Tree } type Query { t: Tree }', 'Tree');
       expect(tree, isNot(contains('import Tree')));
       expect(lines(tree), contains('child=(None if json.get("child") is None else Tree.from_json(json.get("child")))'));
     });
@@ -178,7 +178,7 @@ void main() {
   });
 
   group('interface', () {
-    const schema = 'interface Node { id: ID! } type User implements Node { id: ID! } type Post implements Node { id: ID! }';
+    const schema = 'interface Node @glJson(toJson: true, fromJson: true) { id: ID! } type User implements Node @glJson(toJson: true, fromJson: true) { id: ID! } type Post implements Node @glJson(toJson: true, fromJson: true) { id: ID! }';
 
     test('from_json dispatches on __typename and rejects unknown ones', () {
       final out = _type(schema, 'Node');
@@ -210,8 +210,8 @@ void main() {
       final g = GLParser(naming: NamingConvention.python, reservedWords: pythonReservedWords, generateAllFieldsFragments: true)
         ..parse(r'''
           type Query { node(id: ID!): Node }
-          interface Node { id: ID! }
-          type Article implements Node { id: ID! title: String! }
+          interface Node @glJson(toJson: true, fromJson: true) { id: ID! }
+          type Article implements Node  @glJson(toJson: true, fromJson: true) { id: ID! title: String! }
           query q($id: ID!) { node(id: $id) { id } }
         ''');
       final synthetic = g.projectedInterfaces.values.firstWhere((i) => i.syntheticImplementation != null);

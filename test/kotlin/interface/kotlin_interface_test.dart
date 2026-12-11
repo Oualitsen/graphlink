@@ -13,20 +13,20 @@ KotlinSerializer _serializer(GLParser g) => KotlinSerializer(
 Iterable<String> lines(String s) => s.split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty);
 
 const schema = '''
-interface BaseBase {
+interface BaseBase @glJson(toJson: true, fromJson: true) {
   id: ID!
 }
 
-interface Base implements BaseBase {
+interface Base implements BaseBase  @glJson(toJson: true, fromJson: true) {
   id: ID!
 }
 
-interface Audit implements Base {
+interface Audit implements Base  @glJson(toJson: true, fromJson: true) {
   id: ID!
   createdAt: String!
 }
 
-type Post implements Audit {
+type Post implements Audit  @glJson(toJson: true, fromJson: true) {
   id: ID!
   createdAt: String!
   title: String!

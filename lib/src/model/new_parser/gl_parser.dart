@@ -76,6 +76,7 @@ import 'package:graphlink/src/parser_extensions/gl_grammar_error_extension.dart'
 import 'package:graphlink/src/serializers/gl_graphql_serializer.dart';
 import 'package:graphlink/src/model/built_in_dirctive_definitions.dart';
 import 'package:graphlink/src/constants.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_json_extension.dart';
 export 'package:graphlink/src/parser_extensions/gl_grammar_extension.dart';
 export 'package:graphlink/src/parser_extensions/gl_grammar_annotation_extension.dart';
 export 'package:graphlink/src/parser_extensions/gl_grammar_service_extension.dart';
@@ -251,6 +252,10 @@ class GLParser {
   final Map<String, GLService> services = {};
   final Map<String, GLController> controllers = {};
   final Map<String, GLRestController> restControllers = {};
+
+  /// Filled by `jsonMethodsOf`; [jsonMethodsSignature] tells when the schema changed under it.
+  Map<String, GLJsonMethods>? jsonMethodsTable;
+  int jsonMethodsSignature = -1;
 
   /// Generates `toStore` / `fromStore` on entities and embedded types.
   bool storeSerialization = false;
@@ -580,8 +585,7 @@ class GLParser {
       generateSchemaMappings();
     }
     fillTransitiveInterfaceImplementations();
-
-    
+    validateJsonMethods();
 
     // Last step: (1) apply naming-convention casing, (2) sanitize type names
     // (leading-underscore rule), then (3) keyword-safe.

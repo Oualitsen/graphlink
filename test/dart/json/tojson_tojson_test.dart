@@ -59,10 +59,10 @@ void main() {
     g.parse('''
   scalar Long
   enum Gender {male, female}
-  input CityInput {
+  input CityInput @glJson(toJson: true, fromJson: true) {
     name: String!
   }
-  input UserInput {
+  input UserInput @glJson(toJson: true, fromJson: true) {
     id: ID
     name: String!
     names: [String!]!
@@ -111,7 +111,7 @@ void main() {
   scalar Long
   enum Gender {male, female}
   
-  input UserInput {
+  input UserInput @glJson(toJson: true, fromJson: true) {
     genders: [[Gender]]
   }
 ''');
@@ -137,10 +137,10 @@ void main() {
     g.parse('''
   scalar Long
   enum Gender {male, female}
-  type City {
+  type City @glJson(toJson: true, fromJson: true) {
     name: String!
   }
-  type User {
+  type User @glJson(toJson: true, fromJson: true) {
     id: ID
     name: String!
     middleName: String
@@ -186,10 +186,10 @@ void main() {
     g.parse('''
   scalar Long
   enum Gender {male, female}
-  input CityInput {
+  input CityInput @glJson(toJson: true, fromJson: true) {
     name: String!
   }
-  input UserInput {
+  input UserInput @glJson(toJson: true, fromJson: true) {
     id: ID
     name: String!
     middleName: String
@@ -240,10 +240,10 @@ void main() {
     g.parse('''
   scalar Long
   enum Gender {male, female}
-  type City {
+  type City @glJson(toJson: true, fromJson: true) {
     name: String!
   }
-  type User {
+  type User @glJson(toJson: true, fromJson: true) {
     id: ID
     name: String!
     middleName: String
@@ -292,16 +292,16 @@ void main() {
     final GLParser g = GLParser();
 
     g.parse('''
-  interface BasicEntity {
+  interface BasicEntity @glJson(toJson: true, fromJson: true) {
     id: ID!
   }
 
-  type User implements BasicEntity {
+  type User implements BasicEntity  @glJson(toJson: true, fromJson: true) {
     id: ID!
     name: String!
   }
 
-  type Animal implements BasicEntity {
+  type Animal implements BasicEntity  @glJson(toJson: true, fromJson: true) {
     id: ID!
     name: String!
     ownerId: ID!

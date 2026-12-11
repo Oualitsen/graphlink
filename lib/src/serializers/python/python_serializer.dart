@@ -251,7 +251,7 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
         _modelConfig(),
         '',
         if (fields.isEmpty) 'pass' else ...fields.map(fieldDeclaration),
-        if (!shouldSkipJsonMethods(def)) ..._jsonMethods(def, fields, typename: def.jsonTypeName),
+        ..._jsonMethods(def, fields, typename: def.jsonTypeName),
         if (grammar.isStoreType(def)) ..._storeMethods(def, fields),
         if (identity.isNotEmpty) ..._equalsAndHash(def, identity),
         ...generateMappingMethods(def).expand((m) => ['', m]),
@@ -368,7 +368,8 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
     final fields = interface.getSerializableFields(grammar.mode);
     final bases = interface.interfaces.map((e) => resolveCodeName(e.tokenInfo.token)).toList();
     final implementations = interface.getSerializableImplementations(mode);
-    final skipJson = shouldSkipJsonMethods(interface);
+    final writes = emitsToJson(interface);
+    final reads = emitsFromJson(interface);
     final name = interface.codeName;
     final resolver = '_${name.toSnakeCase()}_implementations';
     final discriminatorResolver = '_${name.toSnakeCase()}_by_discriminator';
@@ -381,9 +382,8 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
         _modelConfig(),
         '',
         if (fields.isEmpty) 'pass' else ...fields.map(fieldDeclaration),
-        if (!skipJson) ...[
-          '',
-          _toJsonMethod(fields),
+        if (writes) ...['', _toJsonMethod(fields)],
+        if (reads) ...[
           '',
           if (implementations.isNotEmpty && interface.syntheticImplementation != null)
             serializeSyntheticInterfaceFromJson(interface)
@@ -392,7 +392,7 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
         ],
       ],
     );
-    if (skipJson || implementations.isEmpty || interface.syntheticImplementation != null) return classSource;
+    if (!reads || implementations.isEmpty || interface.syntheticImplementation != null) return classSource;
     final resolverSource = codeGenUtils.createMethod(
       methodName: resolver,
       returnType: 'Dict[str, Any]',
@@ -479,10 +479,8 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
       ];
 
   List<String> _jsonMethods(GLTokenWithFields def, List<GLField> fields, {String? typename, bool omitNulls = false}) => [
-        '',
-        _toJsonMethod(fields, typename: typename, omitNulls: omitNulls),
-        '',
-        _fromJsonMethod(def, fields),
+        if (emitsToJson(def)) ...['', _toJsonMethod(fields, typename: typename, omitNulls: omitNulls)],
+        if (emitsFromJson(def)) ...['', _fromJsonMethod(def, fields)],
       ];
 
   String _toJsonMethod(List<GLField> fields, {String? typename, bool omitNulls = false}) {

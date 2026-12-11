@@ -44,8 +44,8 @@ void main() {
     test('type: namespace with scalar, enum, nested type, list, nullable fields', () {
       const schema = '''
         enum Role { admin user }
-        type Address { street: String! city: String! }
-        type User {
+        type Address @glJson(toJson: true, fromJson: true) { street: String! city: String! }
+        type User @glJson(toJson: true, fromJson: true) {
           id: ID!
           name: String
           role: Role!
@@ -105,7 +105,7 @@ void main() {
 
     test('input: namespace emitted alongside interface', () {
       const schema = '''
-        input CreateUserInput {
+        input CreateUserInput @glJson(toJson: true, fromJson: true) {
           name: String!
           age: Int
         }
@@ -131,9 +131,9 @@ void main() {
 
     test('union interface: fromJson dispatches on __typename', () {
       const schema = '''
-        interface Animal { name: String! }
-        type Dog implements Animal { name: String! }
-        type Cat implements Animal { name: String! }
+        interface Animal @glJson(toJson: true, fromJson: true) { name: String! }
+        type Dog implements Animal  @glJson(toJson: true, fromJson: true) { name: String! }
+        type Cat implements Animal  @glJson(toJson: true, fromJson: true) { name: String! }
       ''';
 
       final g = GLParser(reservedWords: typescriptReservedWords);
@@ -159,8 +159,8 @@ void main() {
   group('nested list serialization', () {
     test('[[Item]!] — nullable outer list of non-null inner lists of nullable type', () {
       const schema = '''
-        type Item { id: ID! }
-        type Report {
+        type Item @glJson(toJson: true, fromJson: true) { id: ID! }
+        type Report @glJson(toJson: true, fromJson: true) {
           matrix: [[Item]!]
         }
       ''';

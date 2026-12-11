@@ -49,8 +49,8 @@ void main() {
     setUp(() {
       final g = _parser('''
         enum Role { admin user }
-        input AddressInput { city: String! }
-        input CreateUserInput {
+        input AddressInput @glJson(toJson: true, fromJson: true) { city: String! }
+        input CreateUserInput @glJson(toJson: true, fromJson: true) {
           firstName: String!
           age: Int = 18
           role: Role = user
@@ -69,7 +69,7 @@ void main() {
     });
 
     test('mutable models drop frozen', () {
-      final g = _parser('input I { a: String! }');
+      final g = _parser('input I @glJson(toJson: true, fromJson: true) { a: String! }');
       final mutable = _serializer(g, immutableTypeFields: false).doSerializeInputDefinition(g.inputs['I']!);
       expect(mutable, contains('model_config = ConfigDict()'));
     });
@@ -93,7 +93,7 @@ void main() {
 
   group('type', () {
     test('required and nullable fields', () {
-      final g = _parser('type Query { user: User } type User { id: ID! scores: [Int!] address: Address } type Address { zip: String }');
+      final g = _parser('type Query { user: User } type User @glJson(toJson: true, fromJson: true) { id: ID! scores: [Int!] address: Address } type Address @glJson(toJson: true, fromJson: true) { zip: String }');
       final out = _serializer(g).doSerializeTypeDefinition(g.types['User']!);
       expect(lines(out), containsAllInOrder([
         'class User(GraphLinkModel):',
@@ -104,13 +104,13 @@ void main() {
     });
 
     test('nullableFieldsRequired makes nullable fields required', () {
-      final g = GLParser(naming: NamingConvention.python, nullableFieldsRequired: true)..parse('type User { name: String }');
+      final g = GLParser(naming: NamingConvention.python, nullableFieldsRequired: true)..parse('type User @glJson(toJson: true, fromJson: true) { name: String }');
       final out = _serializer(g).doSerializeTypeDefinition(g.types['User']!);
       expect(lines(out), contains('name: Optional[str]'));
     });
 
     test('types implementing an interface inherit from it and carry their typename', () {
-      final g = _parser('interface Node { id: ID! } type User implements Node { id: ID! name: String! }');
+      final g = _parser('interface Node @glJson(toJson: true, fromJson: true) { id: ID! } type User implements Node @glJson(toJson: true, fromJson: true) { id: ID! name: String! }');
       final out = _serializer(g).doSerializeTypeDefinition(g.types['User']!);
       expect(lines(out), containsAllInOrder([
         'class User(Node):',
@@ -134,7 +134,7 @@ void main() {
   group('interface', () {
     late String out;
     setUp(() {
-      final g = _parser('interface Node { id: ID! } type User implements Node { id: ID! } type Post implements Node { id: ID! }');
+      final g = _parser('interface Node @glJson(toJson: true, fromJson: true) { id: ID! } type User implements Node @glJson(toJson: true, fromJson: true) { id: ID! } type Post implements Node @glJson(toJson: true, fromJson: true) { id: ID! }');
       out = _serializer(g).doSerializeTypeDefinition(g.interfaces['Node']!);
     });
 
@@ -165,9 +165,9 @@ void main() {
     test('model files import enums and base interfaces eagerly, other types for type checking only', () {
       final g = _parser('''
         enum Role { admin }
-        interface Node { id: ID! }
-        type Address { city: String }
-        type User implements Node { id: ID! role: Role! address: Address }
+        interface Node @glJson(toJson: true, fromJson: true) { id: ID! }
+        type Address @glJson(toJson: true, fromJson: true) { city: String }
+        type User implements Node  @glJson(toJson: true, fromJson: true) { id: ID! role: Role! address: Address }
       ''');
       final out = _serializer(g).serializeTypeDefinition(g.types['User']!);
       expect(lines(out), containsAllInOrder([
@@ -180,7 +180,7 @@ void main() {
     });
 
     test('file names are snake_case modules, reserved words get a suffix', () {
-      final g = _parser('type UserProfile { id: ID } type Import { id: ID }');
+      final g = _parser('type UserProfile @glJson(toJson: true, fromJson: true) { id: ID } type Import @glJson(toJson: true, fromJson: true) { id: ID }');
       final s = _serializer(g);
       expect(s.getFileNameFor(g.types['UserProfile']!), 'user_profile.py');
       expect(s.getFileNameFor(g.types['Import']!), 'import_.py');
@@ -189,7 +189,7 @@ void main() {
 
   group('naming', () {
     test('keywords and pydantic attributes are escaped', () {
-      final g = _parser('type T { class: String from: String json: String }');
+      final g = _parser('type T @glJson(toJson: true, fromJson: true) { class: String from: String json: String }');
       final out = _serializer(g).doSerializeTypeDefinition(g.types['T']!);
       expect(lines(out), containsAll([
         'class_: Optional[str] = Field(default=None, alias="class")',
@@ -199,7 +199,7 @@ void main() {
     });
 
     test('acronyms are not split letter by letter', () {
-      final g = _parser('type T { HTTPStatus: Int getHTMLParser: String }');
+      final g = _parser('type T @glJson(toJson: true, fromJson: true) { HTTPStatus: Int getHTMLParser: String }');
       final out = _serializer(g).doSerializeTypeDefinition(g.types['T']!);
       expect(lines(out), containsAll([
         'http_status: Optional[int] = Field(default=None, alias="HTTPStatus")',

@@ -49,8 +49,8 @@ void main() {
     setUp(() {
       final g = _parser('''
         enum Role { admin user }
-        input AddressInput { city: String! }
-        input CreateUserInput {
+        input AddressInput @glJson(toJson: true, fromJson: true) { city: String! }
+        input CreateUserInput @glJson(toJson: true, fromJson: true) {
           firstName: String!
           age: Int = 18
           role: Role = user
@@ -84,7 +84,7 @@ void main() {
 
   group('inputs without defaults', () {
     test('have no constructor', () {
-      final g = _parser('input A { x: Int! }');
+      final g = _parser('input A @glJson(toJson: true, fromJson: true) { x: Int! }');
       expect(_serializer(g).doSerializeInputDefinition(g.inputs['A']!), isNot(contains('func New')));
     });
   });
@@ -93,8 +93,8 @@ void main() {
     test('required object fields are values, nullable ones pointers', () {
       final g = _parser('''
         type Query { a: A }
-        type A { b: B! c: B list: [B!]! maybe: [B] }
-        type B { id: ID! }
+        type A @glJson(toJson: true, fromJson: true) { b: B! c: B list: [B!]! maybe: [B] }
+        type B @glJson(toJson: true, fromJson: true) { id: ID! }
       ''');
       final out = _serializer(g).doSerializeTypeDefinition(g.types['A']!);
       expect(out, contains('B B `json:"b"`'));
@@ -106,8 +106,8 @@ void main() {
     test('a type that implements an interface gets a typename marshaller and the interface markers', () {
       final g = _parser('''
         type Query { s: Shape }
-        interface Shape { id: ID! kind: String }
-        type Circle implements Shape { id: ID! kind: String radius: Int! }
+        interface Shape @glJson(toJson: true, fromJson: true) { id: ID! kind: String }
+        type Circle implements Shape  @glJson(toJson: true, fromJson: true) { id: ID! kind: String radius: Int! }
       ''');
       final out = _serializer(g).doSerializeTypeDefinition(g.types['Circle']!);
       expect(out, contains('func (v Circle) IsShape() {'));
@@ -125,8 +125,8 @@ void main() {
     test('a getter matches the interface signature when the type narrows nullability', () {
       final g = _parser('''
         type Query { s: Shape }
-        interface Shape { kind: String }
-        type Circle implements Shape { kind: String! }
+        interface Shape @glJson(toJson: true, fromJson: true) { kind: String }
+        type Circle implements Shape  @glJson(toJson: true, fromJson: true) { kind: String! }
       ''');
       final out = _serializer(g).doSerializeTypeDefinition(g.types['Circle']!);
       expect(lines(out), containsAllInOrder([
@@ -139,9 +139,9 @@ void main() {
     test('a field declared by several implemented interfaces gets one getter', () {
       final g = _parser('''
         type Query { e: Entity }
-        interface Node { id: ID! }
-        interface Entity implements Node { id: ID! createdBy: String! }
-        type Article implements Entity & Node { id: ID! createdBy: String! title: String! }
+        interface Node @glJson(toJson: true, fromJson: true) { id: ID! }
+        interface Entity implements Node  @glJson(toJson: true, fromJson: true) { id: ID! createdBy: String! }
+        type Article implements Entity & Node  @glJson(toJson: true, fromJson: true) { id: ID! createdBy: String! title: String! }
       ''');
       final out = _serializer(g).doSerializeTypeDefinition(g.types['Article']!);
       expect(out, contains('func (v Article) IsEntity() {'));
@@ -156,9 +156,9 @@ void main() {
     setUp(() {
       final g = _parser('''
         type Query { s: Shape }
-        interface Shape { id: ID! }
-        type Circle implements Shape { id: ID! }
-        type Square implements Shape { id: ID! }
+        interface Shape @glJson(toJson: true, fromJson: true) { id: ID! }
+        type Circle implements Shape  @glJson(toJson: true, fromJson: true) { id: ID! }
+        type Square implements Shape  @glJson(toJson: true, fromJson: true) { id: ID! }
       ''');
       out = _serializer(g).doSerializeTypeDefinition(g.interfaces['Shape']!);
     });
@@ -186,8 +186,8 @@ void main() {
       final g = _parser('''
         type Query { m: Media }
         union Media = Photo | Video
-        type Photo { url: String! }
-        type Video { url: String! }
+        type Photo @glJson(toJson: true, fromJson: true) { url: String! }
+        type Video @glJson(toJson: true, fromJson: true) { url: String! }
       ''');
       final serializer = _serializer(g);
       expect(serializer.doSerializeTypeDefinition(g.interfaces['Media']!), contains('type Media interface {'));
@@ -199,9 +199,9 @@ void main() {
     test('a struct with interface-typed fields decodes them through the dispatch function', () {
       final g = _parser('''
         type Query { box: Box }
-        interface Shape { id: ID! }
-        type Circle implements Shape { id: ID! }
-        type Box { shape: Shape! shapes: [Shape!]! }
+        interface Shape @glJson(toJson: true, fromJson: true) { id: ID! }
+        type Circle implements Shape  @glJson(toJson: true, fromJson: true) { id: ID! }
+        type Box @glJson(toJson: true, fromJson: true) { shape: Shape! shapes: [Shape!]! }
       ''');
       final out = _serializer(g).doSerializeTypeDefinition(g.types['Box']!);
       expect(lines(out), containsAllInOrder([
@@ -212,7 +212,7 @@ void main() {
     });
 
     test('plain types decode through the same explicit function', () {
-      final g = _parser('type Query { a: A } type A { id: ID! }');
+      final g = _parser('type Query { a: A } type A @glJson(toJson: true, fromJson: true) { id: ID! }');
       final out = _serializer(g).doSerializeTypeDefinition(g.types['A']!);
       expect(lines(out), containsAllInOrder([
         'func AFromJson(m map[string]any) (A, error) {',
@@ -247,7 +247,7 @@ void main() {
     late GLParser g;
     setUp(() {
       g = GLParser(naming: NamingConvention.go, reservedWords: goReservedWords, mode: CodeGenerationMode.server)..parse('''
-        type Person { id: ID! firstName: String! email: String! }
+        type Person @glJson(toJson: true, fromJson: true) { id: ID! firstName: String! email: String! }
         input CreatePersonInput @glMapsTo(type: "Person") {
           fname: String! @glMapField(to: "firstName")
           email: String!

@@ -4,10 +4,10 @@ import 'package:graphlink/src/serializers/java/java_serializer.dart';
 import 'package:test/test.dart';
 
 const _schema = '''
-  type Map { id: ID! }
-  type Error { id: ID! }
-  type Optional { id: ID! }
-  type Holder { map: Map! error: Error! optional: Optional! }
+  type Map @glJson(toJson: true, fromJson: true) { id: ID! }
+  type Error @glJson(toJson: true, fromJson: true) { id: ID! }
+  type Optional @glJson(toJson: true, fromJson: true) { id: ID! }
+  type Holder @glJson(toJson: true, fromJson: true) { map: Map! error: Error! optional: Optional! }
   type Query { holder: Holder! }
 ''';
 
@@ -81,7 +81,7 @@ void main() {
 
   test('Java: a field named map does not collide with the toJson local', () {
     final g = GLParser(reservedWords: javaReservedWords)
-      ..parse('type Holder { map: String! } type Query { holder: Holder }');
+      ..parse('type Holder @glJson(toJson: true) { map: String! } type Query { holder: Holder }');
     final out = JavaSerializer(g, importPrefix: '').serializeTypeDefinition(g.types['Holder']!);
     expect(out, contains('glMap__.put("map", map);'));
     expect(out, isNot(contains(' map = new HashMap')));

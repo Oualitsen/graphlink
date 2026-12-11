@@ -237,8 +237,8 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
     buffer.write(codeGenUtils.createNamespace(
       namespaceName: def.codeName,
       statements: [
-        _generateTypeToJson(def.codeName, fields, omitNulls: def.isOneOf),
-        _generateTypeFromJson(def.codeName, fields, def),
+        if (emitsToJson(def)) _generateTypeToJson(def.codeName, fields, omitNulls: def.isOneOf),
+        if (emitsFromJson(def)) _generateTypeFromJson(def.codeName, fields, def),
         ...TypeScriptDataSerializer(this).documentMethods(def),
         ...generateMappingMethods(def),
       ],
@@ -336,12 +336,13 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
     final buf = StringBuffer();
     buf.write(codeGenUtils.createTypeAlias(name: def.codeName, value: members));
     buf.writeln();
+    if (!emitsToJson(def) && !emitsFromJson(def)) return buf.toString();
     buf.write(codeGenUtils.createNamespace(
       namespaceName: def.codeName,
       statements: [
-        if (!shouldSkipJsonMethods(def))
+        if (emitsToJson(def))
           def.syntheticImplementation != null ? _serializeSyntheticUnionToJson(def) : _serializeUnionToJson(def),
-        if (!shouldSkipJsonMethods(def))
+        if (emitsFromJson(def))
           def.syntheticImplementation != null ? serializeSyntheticInterfaceFromJson(def) : _serializeUnionFromJson(def),
       ],
     ));
@@ -362,15 +363,13 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
       ],
     ));
     buf.writeln();
-    if (!shouldSkipJsonMethods(def) || mappingMethods.isNotEmpty) {
+    if (emitsToJson(def) || emitsFromJson(def) || mappingMethods.isNotEmpty || grammar.isStoreType(def)) {
       buf.write(codeGenUtils.createNamespace(
         namespaceName: def.codeName,
         statements: [
-          if (!shouldSkipJsonMethods(def)) ...[
-            _generateTypeToJson(def.codeName, fields, wireTypeName: wireTypeName),
-            _generateTypeFromJson(def.codeName, fields, def,
-                wireTypeName: wireTypeName, requiredChecksFor: def.token),
-          ],
+          if (emitsToJson(def)) _generateTypeToJson(def.codeName, fields, wireTypeName: wireTypeName),
+          if (emitsFromJson(def))
+            _generateTypeFromJson(def.codeName, fields, def, wireTypeName: wireTypeName, requiredChecksFor: def.token),
           if (grammar.isStoreType(def)) ..._storeMethods(def, fields),
           ...mappingMethods,
         ],

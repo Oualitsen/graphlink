@@ -48,6 +48,7 @@ directive @glUpload on SCALAR
 directive @glValidate on FIELD_DEFINITION
 directive @glInternal on OBJECT | INTERFACE | ENUM | INPUT_OBJECT | SCALAR
 directive @glInterfaceFieldAsProperties on INTERFACE
+directive @glJson(toJson: Boolean, fromJson: Boolean) on OBJECT | INPUT_OBJECT | INTERFACE | UNION
 
 
 # Data layer

@@ -81,7 +81,7 @@ class JavaInterfaceSerializer {
   }
 
   String serializeInterface(GLInterfaceDefinition interface,
-      {required bool getters, bool forceClassGetters = false, bool skipJsonConversionMethods = false}) {
+      {required bool getters, bool forceClassGetters = false, bool skipJsonConversionMethods = false, bool withToJson = true, bool withFromJson = true}) {
     final codeName = interface.codeName;
     final interfaces = interface.interfaces;
     final fields = interface.getSerializableFields(_owner.grammar.mode);
@@ -90,19 +90,22 @@ class JavaInterfaceSerializer {
     if (decorators.isNotEmpty) {
       buffer.writeln(decorators.trim());
     }
-    bool generateJsonConverstionMethods = !skipJsonConversionMethods && interface.getDirectiveByName(glInterfaceFieldAsProperties) == null;
-    if (generateJsonConverstionMethods) {
+    final jsonAllowed = !skipJsonConversionMethods && interface.getDirectiveByName(glInterfaceFieldAsProperties) == null;
+    final toJson = jsonAllowed && withToJson;
+    final fromJson = jsonAllowed && withFromJson;
+    if (toJson || fromJson) {
       interface.addImport(JavaImports.map);
     }
     buffer.writeln(_owner.codeGenUtils
         .createInterface(interfaceName: codeName, interfaceNames: interfaces.map((e) => _owner.resolveCodeName(e.tokenInfo.token)).toList(), statements: [
       ...fields.map((f) => _serializeInterfaceField(f, getters, interface, forceClassGetters: forceClassGetters)),
-      if (generateJsonConverstionMethods && interface.getSerializableImplementations(_owner.mode).isNotEmpty) ...[
+      if ((toJson || fromJson) && interface.getSerializableImplementations(_owner.mode).isNotEmpty) ...[
         "",
-        "Map<String, Object> toJson();",
-        interface.syntheticImplementation != null
-            ? _owner.serializeSyntheticInterfaceFromJson(interface)
-            : _serializeFromJsonForInterface(codeName, interface.getSerializableImplementations(_owner.mode))
+        if (toJson) "Map<String, Object> toJson();",
+        if (fromJson)
+          interface.syntheticImplementation != null
+              ? _owner.serializeSyntheticInterfaceFromJson(interface)
+              : _serializeFromJsonForInterface(codeName, interface.getSerializableImplementations(_owner.mode))
       ]
     ]));
     return buffer.toString();

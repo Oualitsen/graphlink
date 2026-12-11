@@ -63,6 +63,11 @@ const glInterfaceFieldAsProperties = "@glInterfaceFieldAsProperties";
 ///
 const glInternal = "@glInternal";
 
+/// Forces (`true`) or drops (`false`) the generated `toJson` / `fromJson` of a type, input or interface.
+const glJson = "@glJson";
+const glJsonToArg = "toJson";
+const glJsonFromArg = "fromJson";
+
 ///
 /// When a method (from query/mutation/subscription) is decorated with this directive,
 /// the controller will call a validation method named validateXXX before calling the service method.

@@ -21,8 +21,8 @@ void main() {
         reservedWords: dartReservedWords,
       );
       g.parse('''
-        type Company { User: User }
-        type User { id: ID! }
+        type Company @glJson(toJson: true, fromJson: true) { User: User }
+        type User @glJson(toJson: true, fromJson: true) { id: ID! }
       ''');
 
       final out = DartSerializer(g, importPrefix: '').serializeTypeDefinition(
@@ -43,7 +43,7 @@ void main() {
         reservedWords: dartReservedWords,
       );
       g.parse('''
-        input ProductFilter { IS_ACTIVE: Boolean }
+        input ProductFilter @glJson(toJson: true, fromJson: true) { IS_ACTIVE: Boolean }
       ''');
 
       final out = DartSerializer(g, importPrefix: '').serializeInputDefinition(
@@ -101,8 +101,8 @@ void main() {
         reservedWords: javaReservedWords,
       );
       g.parse('''
-        type Company { User: User }
-        type User { id: ID! }
+        type Company @glJson(toJson: true, fromJson: true) { User: User }
+        type User @glJson(toJson: true, fromJson: true) { id: ID! }
       ''');
 
       final out = JavaSerializer(g, importPrefix: '')
@@ -146,8 +146,8 @@ void main() {
         reservedWords: dartReservedWords,
       );
       g.parse('''
-        input AddrInput { First_Street: String! City: String! }
-        input OrderInput {
+        input AddrInput @glJson(toJson: true, fromJson: true) { First_Street: String! City: String! }
+        input OrderInput @glJson(toJson: true, fromJson: true) {
           address: AddrInput = {First_Street: "1 Main", City: "Springfield"}
         }
       ''');
@@ -166,7 +166,7 @@ void main() {
       );
       g.parse('''
         enum Status { ACTIVE INACTIVE }
-        input Filter { status: Status = ACTIVE }
+        input Filter @glJson(toJson: true, fromJson: true) { status: Status = ACTIVE }
       ''');
       final out = DartSerializer(g, importPrefix: '')
           .serializeInputDefinition(g.inputs['Filter']!);
@@ -181,8 +181,8 @@ void main() {
         reservedWords: kotlinReservedWords,
       );
       g.parse('''
-        input AddrInput { First_Street: String! City: String! }
-        input OrderInput {
+        input AddrInput @glJson(toJson: true, fromJson: true) { First_Street: String! City: String! }
+        input OrderInput @glJson(toJson: true, fromJson: true) {
           address: AddrInput = {First_Street: "1 Main", City: "Springfield"}
         }
       ''');
@@ -203,8 +203,8 @@ void main() {
         parameterReservedWords: typescriptParameterReservedWords,
       );
       g.parse('''
-        input AddrInput { First_Street: String! City: String! }
-        input OrderInput {
+        input AddrInput @glJson(toJson: true, fromJson: true) { First_Street: String! City: String! }
+        input OrderInput @glJson(toJson: true, fromJson: true) {
           address: AddrInput = {First_Street: "1 Main", City: "Springfield"}
         }
       ''');
@@ -224,7 +224,7 @@ void main() {
       );
       g.parse('''
         enum Status { active inactive }
-        input Filter { status: Status = active }
+        input Filter @glJson(toJson: true, fromJson: true) { status: Status = active }
       ''');
       final out = TypeScriptSerializer(g, importPrefix: '')
           .serializeInputDefinition(g.inputs['Filter']!);
@@ -259,7 +259,7 @@ void main() {
         parameterReservedWords: typescriptParameterReservedWords,
       );
       g.parse('''
-        type Company { MY_FIELD: String }
+        type Company @glJson(toJson: true, fromJson: true) { MY_FIELD: String }
       ''');
 
       final out = TypeScriptSerializer(g, importPrefix: '')

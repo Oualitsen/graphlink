@@ -16,8 +16,8 @@ void main() {
     setUp(() {
       g = GLParser()..parse('''
         enum Role { admin user }
-        input AddressInput { city: String! }
-        input CreateUserInput {
+        input AddressInput @glJson(toJson: true, fromJson: true) { city: String! }
+        input CreateUserInput @glJson(toJson: true, fromJson: true) {
           id: ID
           name: String!
           age: Int!

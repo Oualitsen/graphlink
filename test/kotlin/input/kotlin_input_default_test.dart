@@ -13,7 +13,7 @@ KotlinSerializer _serializer(GLParser g) => KotlinSerializer(
 Iterable<String> lines(String s) => s.split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty);
 
 const schema = '''
-input PriceRangeFilter {
+input PriceRangeFilter @glJson(toJson: true, fromJson: true) {
   max: Float
   min: Float = 0
 }

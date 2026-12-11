@@ -9,7 +9,7 @@ import 'package:graphlink/src/model/reserved_words.dart';
 void main() {
   test("keyword field is sanitized in decl/toJson, wire key preserved", () {
     const schema = '''
-      input FilterInput {
+      input FilterInput @glJson(toJson: true, fromJson: true) {
         default: String
         name: String
       }
@@ -37,7 +37,7 @@ void main() {
 
   test("sanitized name avoids collision with an existing field", () {
     const schema = '''
-      input FilterInput {
+      input FilterInput @glJson(toJson: true, fromJson: true) {
         default: String
         default_: String
       }
@@ -59,7 +59,7 @@ void main() {
 
   test("type (class) keyword field is sanitized, wire key preserved", () {
     const schema = '''
-      type Expression {
+      type Expression @glJson(toJson: true, fromJson: true) {
         default: String
         name: String
       }
@@ -80,12 +80,12 @@ void main() {
 
   test("interface record-style accessor for a keyword field is sanitized", () {
     const schema = '''
-      interface ExpressionInterface {
+      interface ExpressionInterface @glJson(toJson: true, fromJson: true) {
         default: String
         name: String
       }
 
-      type Expression implements ExpressionInterface {
+      type Expression implements ExpressionInterface  @glJson(toJson: true, fromJson: true) {
         default: String
         name: String
       }
@@ -106,7 +106,7 @@ void main() {
 
   test("leading underscore: _links -> links_", () {
     const schema = '''
-      input ProductInput {
+      input ProductInput @glJson(toJson: true, fromJson: true) {
         _links: String
         name: String
       }

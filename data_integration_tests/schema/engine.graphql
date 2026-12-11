@@ -1,11 +1,11 @@
-type User @glEntity(name: "users") {
+type User @glEntity(name: "users") @glJson(toJson: true, fromJson: true) {
   id: ID! @glId
   name: String! @glField(name: "user_name")
   orders: [Order!] @glResolved(by: ["userId"], byType: "Order")
   profile: Profile @glResolved(by: ["userId"], byType: "Profile")
 }
 
-type Order @glEntity(name: "orders") {
+type Order @glEntity(name: "orders") @glJson(toJson: true, fromJson: true) {
   id: ID! @glId
   userId: ID! @glField(name: "user_id")
   total: Int!
@@ -13,16 +13,16 @@ type Order @glEntity(name: "orders") {
   items: [Item!] @glResolved(infer: false)
 }
 
-type Item @glEntity(name: "items") {
+type Item @glEntity(name: "items") @glJson(toJson: true, fromJson: true) {
   id: ID! @glId
   orderId: ID!
   sku: String!
   order: Order @glResolved(by: ["orderId"], infer: false)
 }
 
-type Profile @glEntity(name: "profiles") { id: ID! @glId userId: ID! bio: String }
+type Profile @glEntity(name: "profiles") @glJson(toJson: true, fromJson: true) { id: ID! @glId userId: ID! bio: String }
 
-type Employee @glEntity(name: "employees") {
+type Employee @glEntity(name: "employees") @glJson(toJson: true, fromJson: true) {
   id: ID! @glId
   name: String!
   managerId: ID

@@ -12,7 +12,7 @@ import 'package:graphlink/src/model/reserved_words.dart';
 void main() {
   test("keyword input name is sanitized", () {
     const schema = '''
-      input default {
+      input default @glJson(toJson: true, fromJson: true) {
         id: ID
       }
       type Query { get(filter: default): String }
@@ -32,10 +32,10 @@ void main() {
 
   test("keyword interface name is sanitized, including the implements clause", () {
     const schema = '''
-      interface default {
+      interface default @glJson(toJson: true, fromJson: true) {
         id: ID!
       }
-      type Concrete implements default {
+      type Concrete implements default  @glJson(toJson: true, fromJson: true) {
         id: ID!
       }
       type Query { get: Concrete }
@@ -78,10 +78,10 @@ void main() {
 
   test("sanitized type name avoids collision with an existing type", () {
     const schema = '''
-      type default {
+      type default @glJson(toJson: true, fromJson: true) {
         id: ID!
       }
-      type default_ {
+      type default_ @glJson(toJson: true, fromJson: true) {
         id: ID!
       }
       type Query { a: default b: default_ }

@@ -19,7 +19,7 @@ type Profile { first: String! last: String! @glField(name: "last_name") born: Bi
 type Point { x: Int! y: Int! }
 type Node { label: String! children: [Node!] }
 
-type Customer @glEntity(name: "customers") {
+type Customer @glEntity(name: "customers") @glJson(toJson: true, fromJson: true) {
   id: ID! @glId
   name: String! @glField(name: "full_name")
 
@@ -72,7 +72,7 @@ type Customer @glEntity(name: "customers") {
   tree: Node
 }
 
-type Product @glEntity {
+type Product @glEntity @glJson(toJson: true, fromJson: true) {
   sku: String! @glId
   title: String!
   price: BigDecimal!
@@ -84,7 +84,7 @@ type Line { sku: String! qty: Int! price: BigDecimal! }
 
 interface Audited { createdAt: DateTime! }
 
-type Order implements Audited @glEntity(name: "orders") {
+type Order implements Audited @glEntity(name: "orders") @glJson(toJson: true, fromJson: true) {
   id: ID! @glId
   customerId: ID!
   createdAt: DateTime!
@@ -92,12 +92,12 @@ type Order implements Audited @glEntity(name: "orders") {
   lines: [Line!]!
 }
 
-type Counter @glEntity(name: "counters") {
+type Counter @glEntity(name: "counters") @glJson(toJson: true, fromJson: true) {
   id: Int! @glId
   hits: Long!
 }
 
-type Document @glEntity(name: "documents") {
+type Document @glEntity(name: "documents") @glJson(toJson: true, fromJson: true) {
   id: ID! @glId
   list: [String!]!
   map: String
@@ -221,7 +221,7 @@ input ProfileInput { first: String! last: String! born: Birthday contact: Contac
 input PointInput { x: Int! y: Int! }
 input NodeInput { label: String! children: [NodeInput!] }
 
-input CustomerInput @glMapsTo(type: "Customer") {
+input CustomerInput @glMapsTo(type: "Customer") @glJson(toJson: true, fromJson: true) {
   fullName: String! @glMapField(to: "name")
   default: Boolean
   class: String
@@ -273,7 +273,7 @@ input CounterInput { id: Int! hits: Long! }
 input DocumentInput { list: [String!]! map: String }
 
 
-type Booking @glEntity(name: "bookings") {
+type Booking @glEntity(name: "bookings") @glJson(toJson: true, fromJson: true) {
   id: ID! @glId
   label: String!
   ward: Ward! @glField(storage: COLUMNS)

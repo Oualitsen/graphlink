@@ -14,6 +14,7 @@ import 'package:graphlink/src/model/scalar_codec.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_scalar_codec_extension.dart';
 import 'package:graphlink/src/utils.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_maps_to_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_json_extension.dart';
 
 import 'package:graphlink/src/serializers/gl_import_rendering.dart';
 import 'package:graphlink/src/serializers/gl_mapping_serializer.dart';
@@ -149,9 +150,9 @@ abstract class GLSerializer extends GLImportRendering {
 
   String doSerializeTypeDefinition(GLTypeDefinition def);
 
-  /// True when [def] must not get generated `toJson`/`fromJson` methods —
-  /// language serializers should check this before emitting either method.
-  bool shouldSkipJsonMethods(GLTypeDefinition def) => def.skipJsonMethods;
+  bool emitsToJson(GLTokenWithFields def) => !(def is GLTypeDefinition && def.skipJsonMethods) && grammar.jsonMethodsOf(def).to;
+
+  bool emitsFromJson(GLTokenWithFields def) => !(def is GLTypeDefinition && def.skipJsonMethods) && grammar.jsonMethodsOf(def).from;
 
   String serializeDecorators(List<GLDirectiveValue> list,
       {String joiner = "\n"}) {
