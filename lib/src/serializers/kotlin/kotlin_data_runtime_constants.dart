@@ -172,11 +172,54 @@ class GLQuery {
 class GLUpdate {
     private val operators = LinkedHashMap<String, MutableMap<String, Any?>>()
     private val paths = HashSet<String>()
+    private val filters = ArrayList<Map<String, Any?>>()
+    private var elements = 0
+    private var changes = 0
 
     fun add(operator: String, path: String, value: Any?) {
-        require(paths.add(path)) { "The patch changes '$path' twice" }
+        require(elements == 0 || operator != "\$setOnInsert") { "setOnInsert cannot change an element of '$path'" }
+        claim(path)
+        changes++
         operators.getOrPut(operator) { LinkedHashMap() }[path] = value
     }
+
+    private fun claim(path: String) {
+        require(paths.add(path)) { "The patch changes '$path' twice" }
+    }
+
+    /** Changes the elements of the list at path that match the filter. */
+    fun edit(path: String, filter: Map<String, Any?>, patch: (String) -> Unit) {
+        require(!GLQuery.matchesAll(filter)) { "The element filter of '$path' is empty or matches every element: use updateAll" }
+        claim(path)
+        val identifier = "e${filters.size}"
+        filters.add(prefixed(filter, "$identifier."))
+        element(path, "$path.\$[$identifier].", patch)
+    }
+
+    /** Changes every element of the list at path. */
+    fun editAll(path: String, patch: (String) -> Unit) {
+        claim(path)
+        element(path, "$path.\$[].", patch)
+    }
+
+    private fun element(path: String, prefix: String, patch: (String) -> Unit) {
+        val before = changes
+        elements++
+        patch(prefix)
+        elements--
+        require(changes != before) { "The element patch of '$path' changes nothing" }
+    }
+
+    /** The keys of a filter name fields of the element; the logical operators hold more filters. */
+    private fun prefixed(filter: Map<*, *>, prefix: String): Map<String, Any?> =
+        filter.entries.associate { (key, value) ->
+            val name = key as String
+            if (name.startsWith("\$")) name to (value as List<*>).map { prefixed(it as Map<*, *>, prefix) }
+            else prefix + name to value
+        }
+
+    /** One filter per edit, in the order of their identifiers; null when there is none. */
+    fun arrayFilters(): List<Map<String, Any?>>? = filters.ifEmpty { null }
 
     /** Writes the columns of an object: the ones the document holds are set, the others are removed. */
     fun replace(set: String, unset: String, prefix: String, document: Map<String, Any?>, columns: List<String>) {
@@ -369,6 +412,7 @@ open class GLMongoAdapter(private val database: MongoDatabase) : GLDbAdapter {
         }
         if (command.containsKey("updateMany")) {
             val options = UpdateOptions().upsert(command["upsert"] == true)
+            command["arrayFilters"]?.let { options.arrayFilters(documents(it)) }
             return updated(collection(command, "updateMany").updateMany(filter(command), update(command), options))
         }
         if (command.containsKey("deleteMany")) {
@@ -376,6 +420,7 @@ open class GLMongoAdapter(private val database: MongoDatabase) : GLDbAdapter {
         }
         if (command.containsKey("findOneAndUpdate")) {
             val options = FindOneAndUpdateOptions().returnDocument(ReturnDocument.AFTER).sort(sort(command)).projection(projection(command))
+            command["arrayFilters"]?.let { options.arrayFilters(documents(it)) }
             return one(collection(command, "findOneAndUpdate").findOneAndUpdate(filter(command), update(command), options))
         }
         if (command.containsKey("findOneAndDelete")) {

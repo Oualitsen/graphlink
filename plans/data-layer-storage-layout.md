@@ -132,5 +132,6 @@ Not before a store needs it. Design kept from the main plan:
 - **Elements of a list of embedded objects**: `<field>Update: GL<Input>List[Required]Update` with `push`, `pushAll`, `pop`,
   `pullAll` (exact whole-document match, so field order matters) and `pull` (takes the only `@glFilter` of the type;
   absent when there is none or several). `unset` only for an optional list. No `setOnInsert`, so it does not count for an upsert.
+  `update` (`GL<Type>Edit { filter patch }`) and `updateAll` change elements in place: `data-layer-element-edits.md`.
 - Not built: `addToSet` on lists of embedded objects, whole-object filters (decision
   open), `null` stored in place of an object (a merge errors in MongoDB).

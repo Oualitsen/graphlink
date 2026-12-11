@@ -285,23 +285,86 @@ public final class GLQuery {
 }
 ''',
   'GLUpdate': r'''
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 /** Collects the changes of a patch. One patch changes a field once. */
 public final class GLUpdate {
     private final Map<String, Map<String, Object>> operators = new LinkedHashMap<>();
     private final Set<String> paths = new HashSet<>();
+    private final List<Map<String, Object>> arrayFilters = new ArrayList<>();
+    private int elements;
+    private int changes;
 
     public void add(String operator, String path, Object value) {
+        if (elements > 0 && operator.equals("$setOnInsert")) {
+            throw new IllegalArgumentException("setOnInsert cannot change an element of '" + path + "'");
+        }
+        claim(path);
+        changes++;
+        operators.computeIfAbsent(operator, key -> new LinkedHashMap<>()).put(path, value);
+    }
+
+    private void claim(String path) {
         if (!paths.add(path)) {
             throw new IllegalArgumentException("The patch changes '" + path + "' twice");
         }
-        operators.computeIfAbsent(operator, key -> new LinkedHashMap<>()).put(path, value);
+    }
+
+    /** Changes the elements of the list at path that match the filter. */
+    public void edit(String path, Map<String, Object> filter, Consumer<String> patch) {
+        if (GLQuery.matchesAll(filter)) {
+            throw new IllegalArgumentException(
+                    "The element filter of '" + path + "' is empty or matches every element: use updateAll");
+        }
+        claim(path);
+        String identifier = "e" + arrayFilters.size();
+        arrayFilters.add(prefixed(filter, identifier + "."));
+        element(path, path + ".$[" + identifier + "].", patch);
+    }
+
+    /** Changes every element of the list at path. */
+    public void editAll(String path, Consumer<String> patch) {
+        claim(path);
+        element(path, path + ".$[].", patch);
+    }
+
+    private void element(String path, String prefix, Consumer<String> patch) {
+        int before = changes;
+        elements++;
+        patch.accept(prefix);
+        elements--;
+        if (changes == before) {
+            throw new IllegalArgumentException("The element patch of '" + path + "' changes nothing");
+        }
+    }
+
+    /** The keys of a filter name fields of the element; the logical operators hold more filters. */
+    private static Map<String, Object> prefixed(Map<?, ?> filter, String prefix) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        filter.forEach((key, value) -> {
+            String name = (String) key;
+            if (name.startsWith("$")) {
+                result.put(name, ((List<?>) value).stream()
+                        .map(child -> prefixed((Map<?, ?>) child, prefix))
+                        .collect(Collectors.toList()));
+            } else {
+                result.put(prefix + name, value);
+            }
+        });
+        return result;
+    }
+
+    /** One filter per edit, in the order of their identifiers; null when there is none. */
+    public List<Map<String, Object>> arrayFilters() {
+        return arrayFilters.isEmpty() ? null : arrayFilters;
     }
 
     /** Writes the columns of an object: the ones the document holds are set, the others are removed. */
@@ -621,6 +684,9 @@ public class GLMongoAdapter implements GLDbAdapter {
         if (command.containsKey("findOneAndUpdate")) {
             FindOneAndUpdateOptions options = new FindOneAndUpdateOptions().returnDocument(ReturnDocument.AFTER)
                     .sort(sort(command)).projection(projection(command));
+            if (command.get("arrayFilters") != null) {
+                options.arrayFilters(documents(command.get("arrayFilters")));
+            }
             return one(collection(command, "findOneAndUpdate").findOneAndUpdate(filter(command), update(command), options));
         }
         if (command.containsKey("findOneAndDelete")) {
@@ -788,6 +854,9 @@ public class GLMongoAdapter implements GLDbAdapter {
 
     private Map<String, Object> updateMany(Map<String, Object> command) {
         UpdateOptions options = new UpdateOptions().upsert(Boolean.TRUE.equals(command.get("upsert")));
+        if (command.get("arrayFilters") != null) {
+            options.arrayFilters(documents(command.get("arrayFilters")));
+        }
         return updated(collection(command, "updateMany").updateMany(filter(command), update(command), options));
     }
 

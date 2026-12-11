@@ -172,6 +172,7 @@ class KotlinDataSerializer {
 
   String serializePatch(GLInputDefinition input) {
     input.addImport('$_package.client.GLUpdate');
+    if (grammar.generatedEditTypes.contains(input)) return _class(input, [_writeEdit()]);
     if (grammar.generatedUpdateTypes.containsKey(input)) return _class(input, [_writeUpdate(input)]);
     return _class(input, [
       _utils.createMethod(returnType: _map, methodName: 'toStore', statements: [
@@ -224,6 +225,11 @@ class KotlinDataSerializer {
 
   String _keys(GLPatchMember member) => 'listOf(${member.columnKeys.map(_literal).join(', ')})';
 
+  String _writeEdit() => _utils.createMethod(
+      methodName: 'writeTo',
+      arguments: ['update: GLUpdate', 'key: String'],
+      statements: ['update.edit(key, this.filter.toStore()) { prefix -> this.patch.writeTo(update, prefix) }']);
+
   String _writeUpdate(GLInputDefinition input) => _utils.createMethod(
       methodName: 'writeTo',
       arguments: ['update: GLUpdate', 'key: String', 'tag: $_tagFunction'],
@@ -231,6 +237,14 @@ class KotlinDataSerializer {
 
   String _updateOperator(GLInputDefinition input, GLField field) {
     final operator = grammar.patchOperatorOf(field)!;
+    if (operator.isElementEdit) {
+      final member = _memberRef(field);
+      return _utils.ifStatement(condition: '$member != null', ifBlockStatements: [
+        operator == GLPatchOperator.update
+            ? '$member.writeTo(update, key)'
+            : 'update.editAll(key) { prefix -> $member.writeTo(update, prefix) }'
+      ]);
+    }
     final term = grammar.store.dialect.updateTerm(operator);
     final name = _memberRef(field);
     final type = field.type;
@@ -502,7 +516,13 @@ class KotlinDataSerializer {
     if (operation.patch == null) return const [];
     final setOnInsert = grammar.store.dialect.updateTerm(GLPatchOperator.setOnInsert).name;
     return [
-      'val changes = patch.toStore()',
+      if (operation.editsElements) ...[
+        'val update = GLUpdate()',
+        'patch.writeTo(update, "")',
+        'val changes = update.toMap()',
+        'variables["$glArrayFiltersSlot"] = update.arrayFilters()',
+      ] else
+        'val changes = patch.toStore()',
       if (operation.rejectsSetOnInsert)
         _throwIf('changes.containsKey(${_literal(setOnInsert)})', 'IllegalArgumentException',
             '${methodName(projection)}: setOnInsert only applies to an upsert'),

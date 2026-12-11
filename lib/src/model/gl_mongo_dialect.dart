@@ -16,7 +16,10 @@ class GLMongoDialect extends GLStoreDialect {
     if (operation.native != null) return Map<String, Object>.from(operation.native!.template);
     final collection = projection.collection;
     final filter = {if (projection.passes(operation.filter)) 'filter': glSlot(glFilterSlot)};
-    final update = {if (operation.patch != null) 'update': glSlot(glPatchSlot)};
+    final update = {
+      if (operation.patch != null) 'update': glSlot(glPatchSlot),
+      if (operation.editsElements) 'arrayFilters': glSlot(glArrayFiltersSlot),
+    };
     final fields = {if (projection.storedPaths != null) 'projection': _fields(projection.storedPaths!)};
     final sort = {'sort': glSlot(glSortSlot)};
     switch (operation.kind) {
@@ -95,6 +98,7 @@ class GLMongoDialect extends GLStoreDialect {
 
   @override
   GLUpdateTerm updateTerm(GLPatchOperator operator) {
+    if (operator.isElementEdit) throw ArgumentError('${operator.name} is not an update operator');
     switch (operator) {
       case GLPatchOperator.pushAll:
         return const GLUpdateTerm(r'$push', each: true);

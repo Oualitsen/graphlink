@@ -1,0 +1,94 @@
+import unittest
+
+from clients.complex.adapters.gl_mongo_adapter import GLMongoAdapter
+from clients.complex.client.graph_link_data_client import GraphLinkDataClient
+from clients.complex.inputs.booking_filter import BookingFilter
+from clients.complex.inputs.booking_input import BookingInput
+from clients.complex.inputs.booking_patch import BookingPatch
+from clients.complex.inputs.order_filter import OrderFilter
+from clients.complex.inputs.order_input import OrderInput
+from clients.complex.inputs.order_patch import OrderPatch
+from tests.mongo import connect
+
+
+def line(sku, qty, price):
+    return {"sku": sku, "qty": qty, "price": price}
+
+
+def edit(filter_, patch, **rest):
+    return OrderPatch.model_validate({"lines": {"update": {"filter": filter_, "patch": patch}}, **rest})
+
+
+class ElementEditsTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.mongo, cls.database = connect("graphlink_py_element_edits")
+        cls.client = GraphLinkDataClient(GLMongoAdapter(cls.database))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.mongo.close()
+
+    def setUp(self):
+        self.database.client.drop_database(self.database.name)
+        self.id = self.client.mutations.create_order(OrderInput.model_validate({
+            "customerId": "65f100000000000000000001", "createdAt": "2026-01-01T10:00:00Z", "state": "DRAFT",
+            "lines": [line("A1", 1, "10.00"), line("B2", 5, "20.00"), line("A1", 3, "30.00")]}))
+
+    def update(self, patch):
+        return self.client.mutations.update_orders(OrderFilter(id=self.id), patch)
+
+    def order(self):
+        return self.database["orders"].find_one({})
+
+    def quantities(self):
+        return [item["qty"] for item in self.order()["lines"]]
+
+    def test_changes_every_matching_element(self):
+        self.update(edit({"sku": "A1"}, {"qty": 9}))
+        self.assertEqual([9, 5, 9], self.quantities())
+
+    def test_changes_nothing_when_no_element_matches(self):
+        result = self.update(edit({"sku": "ZZ"}, {"qty": 9}))
+        self.assertEqual((1, 0), (result.matched, result.modified))
+
+    def test_changes_every_element(self):
+        self.update(OrderPatch.model_validate({"lines": {"updateAll": {"qty": 7}}}))
+        self.assertEqual([7, 7, 7], self.quantities())
+
+    def test_changes_the_parent_and_increments_an_element_in_one_write(self):
+        self.update(edit({"sku": "B2"}, {"price": {"inc": "1.50"}}, state="PAID"))
+        stored = self.order()
+        self.assertEqual(("PAID", "21.50"), (stored["state"], str(stored["lines"][1]["price"])))
+
+    def test_the_element_filter_takes_operators_and_logic(self):
+        self.update(edit({"or": [{"sku": "B2"}, {"qty": {"gt": 2}}]}, {"qty": 0}))
+        self.assertEqual([1, 0, 0], self.quantities())
+
+    def test_find_and_modify(self):
+        changed = self.client.mutations.update_order(OrderFilter(id=self.id), edit({"sku": "B2"}, {"qty": 6}))
+        self.assertEqual(6, changed.lines[1].qty)
+
+    def test_edits_nest_and_use_stored_names(self):
+        booking = self.client.mutations.create_booking(BookingInput.model_validate({"label": "a", "ward": {"code": "W1"}}))
+        self.client.mutations.update_bookings(BookingFilter(id=booking), BookingPatch.model_validate({"stays": [
+            {"room": "r1", "guests": [{"name": "ann", "age": 30}, {"name": "bob", "age": 40}]},
+            {"room": "r2", "guests": [{"name": "ann", "age": 50}]}]}))
+        self.client.mutations.update_bookings(BookingFilter(id=booking), BookingPatch.model_validate({"stays": {"update": {
+            "filter": {"room": "r1"},
+            "patch": {"guests": {"update": {"filter": {"name": "ann"}, "patch": {"name": "amy"}}}}}}}))
+        stays = self.database["bookings"].find_one({})["stays"]
+        self.assertEqual([["amy", "bob"], ["ann"]], [[guest["n"] for guest in stay["guests"]] for stay in stays])
+
+    def test_refused(self):
+        changed = {"filter": {"sku": "A1"}, "patch": {"qty": 9}}
+        for message, patch in [
+            ("element filter of 'lines' is empty", edit({}, {"qty": 9})),
+            ("element patch of 'lines' changes nothing", edit({"sku": "A1"}, {})),
+            ("changes 'lines' twice", OrderPatch.model_validate(
+                {"lines": {"push": line("C3", 1, "1.00"), "update": changed}})),
+            ("setOnInsert cannot change an element", edit({"sku": "A1"}, {"qty": {"setOnInsert": 1}})),
+        ]:
+            with self.assertRaisesRegex(ValueError, message):
+                self.update(patch)
+        self.assertEqual([1, 5, 3], self.quantities())

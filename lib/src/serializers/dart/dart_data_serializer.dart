@@ -237,6 +237,7 @@ class DartDataSerializer {
   }
 
   String serializePatch(GLInputDefinition input) {
+    if (grammar.generatedEditTypes.contains(input)) return _class(input, [_writeEdit(input)]);
     if (grammar.generatedUpdateTypes.containsKey(input)) {
       return _class(input, [
         _method('void', 'writeTo', ['GLUpdate update', 'String key', '$_tagFunction tag'],
@@ -251,6 +252,13 @@ class DartDataSerializer {
       ]),
       _method('void', 'writeTo', ['GLUpdate update', 'String prefix'], [for (final f in input.fields) _patchMember(input, f)]),
     ]);
+  }
+
+  String _writeEdit(GLInputDefinition input) {
+    final filter = _member(input.getFieldByName('filter')!);
+    final patch = _member(input.getFieldByName('patch')!);
+    return _method('void', 'writeTo', ['GLUpdate update', 'String key'],
+        ['update.edit(key, $filter.toStore(), (prefix) => $patch.writeTo(update, prefix));']);
   }
 
   String _patchMember(GLInputDefinition input, GLField field) {
@@ -295,6 +303,14 @@ class DartDataSerializer {
 
   String _updateOperator(GLInputDefinition input, GLField field) {
     final operator = grammar.patchOperatorOf(field)!;
+    if (operator.isElementEdit) {
+      final present = _present(field);
+      return _utils.ifStatement(condition: '${_member(field)} != null', ifBlockStatements: [
+        operator == GLPatchOperator.update
+            ? '$present.writeTo(update, key);'
+            : 'update.editAll(key, (prefix) => $present.writeTo(update, prefix));'
+      ]);
+    }
     final term = grammar.store.dialect.updateTerm(operator);
     final name = _member(field);
     final present = _present(field);
@@ -588,7 +604,13 @@ class DartDataSerializer {
     if (operation.patch == null) return const [];
     final setOnInsert = grammar.store.dialect.updateTerm(GLPatchOperator.setOnInsert).name;
     return [
-      'final changes = patch.toStore();',
+      if (operation.editsElements) ...[
+        'final update = GLUpdate();',
+        "patch.writeTo(update, '');",
+        'final changes = update.toMap();',
+        "variables['$glArrayFiltersSlot'] = update.arrayFilters();",
+      ] else
+        'final changes = patch.toStore();',
       if (operation.rejectsSetOnInsert)
         _throwIf('changes.containsKey(${_literal(setOnInsert)})', '${methodName(projection)}: setOnInsert only applies to an upsert'),
       "variables['patch'] = changes;",

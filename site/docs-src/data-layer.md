@@ -82,6 +82,39 @@ Each filter field has an equality member (`total`) and an operator member (`tota
 `xUpdate` members hold the other operators (`inc`, `unset`, `push`, ...). TypeScript and Python merge the two members:
 `total: 10` or `total: { gt: 10 }`.
 
+### Changing elements of a list
+
+For a list of embedded objects, the list's update member can also change the elements that match, in place. The element
+type needs exactly one `@glFilter` and exactly one `@glPatch`:
+
+```graphql
+type Line { sku: String! qty: Int! }
+type Cart @glEntity { id: ID! @glId lines: [Line!]! }
+
+input LineInput { sku: String! qty: Int! }
+input LineFilter @glFilter(entity: "Line") { sku: String qty: Int }
+input LinePatch @glPatch(entity: "Line") { qty: Int }
+input CartFilter @glFilter(entity: "Cart") { id: ID }
+input CartPatch @glPatch(entity: "Cart") { lines: [LineInput!] }
+
+extend type Mutation @glData(entity: "Cart") {
+  updateCarts(filter: CartFilter!, patch: CartPatch!): GLUpdateResult!
+}
+```
+
+```java
+db.mutations.updateCarts(new CartFilter().id(cartId),
+        new CartPatch().linesUpdate(new GlLineInputListRequiredUpdate().update(
+                new GlLineEdit(new LineFilter().sku("A1"), new LinePatch().qty(3)))));
+```
+
+- `update` changes **every** matching element; `updateAll` takes a patch and changes every element of the list.
+- An element filter that is empty or matches everything throws, and so does an element patch that changes nothing.
+- One operator per list and patch: `update` with `push` or `pull` on the same list throws.
+- The element patch works like any patch (`inc`, `unset`, ...), except `setOnInsert`. Lists inside the element can be
+  edited the same way.
+- The filter of the document is unchanged: add `lines` to it to match only documents that have such an element.
+
 ## Operations
 
 Fields of `Query` and `Mutation` marked with `@glData` become methods of the data client.

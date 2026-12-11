@@ -60,8 +60,16 @@ class GLDataOperation {
   /// Set for [GLOperationKind.native].
   final GLNativeOperation? native;
 
+  /// The patch can change elements of a list in place, which needs a filter for each.
+  final bool editsElements;
+
   const GLDataOperation(this.field, this.kind, this.entity,
-      {this.filter, this.patch, this.document, this.rejectsEmptyFilter = false, this.native});
+      {this.filter,
+      this.patch,
+      this.document,
+      this.rejectsEmptyFilter = false,
+      this.native,
+      this.editsElements = false});
 
   /// What the operation returns: a native write returns what the built mutation of its kind does.
   GLOperationKind get resultKind => native?.writesAs ?? kind;
@@ -343,6 +351,7 @@ extension GLGrammarOperationExtension on GLParser {
     return GLDataOperation(s.field, kind, entity,
         filter: filter.definition,
         patch: patch?.definition,
+        editsElements: patch != null && hasElementEdits(inputs[patch.definition.type.token]!),
         rejectsEmptyFilter: !s.field.hasDirective(glAllowEmptyFilter));
   }
 

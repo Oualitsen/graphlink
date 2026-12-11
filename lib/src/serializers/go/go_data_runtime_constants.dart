@@ -489,6 +489,9 @@ func glDbIsEmptyList(value any) bool {
 type GLUpdate struct {
 	operators map[string]map[string]any
 	paths     map[string]bool
+	filters   []any
+	elements  int
+	changes   int
 	err       error
 }
 
@@ -505,17 +508,92 @@ func (u *GLUpdate) Value(value any, err error) any {
 }
 
 func (u *GLUpdate) Add(operator, path string, value any) {
-	if u.paths[path] {
-		if u.err == nil {
-			u.err = fmt.Errorf("the patch changes '%s' twice", path)
-		}
+	if u.elements > 0 && operator == "$setOnInsert" {
+		u.fail("setOnInsert cannot change an element of '%s'", path)
 		return
 	}
-	u.paths[path] = true
+	if !u.claim(path) {
+		return
+	}
+	u.changes++
 	if u.operators[operator] == nil {
 		u.operators[operator] = map[string]any{}
 	}
 	u.operators[operator][path] = value
+}
+
+func (u *GLUpdate) fail(format string, args ...any) {
+	if u.err == nil {
+		u.err = fmt.Errorf(format, args...)
+	}
+}
+
+func (u *GLUpdate) claim(path string) bool {
+	if u.paths[path] {
+		u.fail("the patch changes '%s' twice", path)
+		return false
+	}
+	u.paths[path] = true
+	return true
+}
+
+// Edit changes the elements of the list at path that match filter.
+func (u *GLUpdate) Edit(path string, filter any, patch func(prefix string)) {
+	where, _ := GLDbPlain(glDbUnordered(filter)).(map[string]any)
+	if GLQueryMatchesAll(where) {
+		u.fail("the element filter of '%s' is empty or matches every element: use updateAll", path)
+		return
+	}
+	if !u.claim(path) {
+		return
+	}
+	identifier := fmt.Sprintf("e%d", len(u.filters))
+	u.filters = append(u.filters, glDbPrefixed(where, identifier+"."))
+	u.element(path, path+".$["+identifier+"].", patch)
+}
+
+// EditAll changes every element of the list at path.
+func (u *GLUpdate) EditAll(path string, patch func(prefix string)) {
+	if u.claim(path) {
+		u.element(path, path+".$[].", patch)
+	}
+}
+
+func (u *GLUpdate) element(path, prefix string, patch func(prefix string)) {
+	before := u.changes
+	u.elements++
+	patch(prefix)
+	u.elements--
+	if u.changes == before {
+		u.fail("the element patch of '%s' changes nothing", path)
+	}
+}
+
+// ArrayFilters is one filter per edit, in the order of their identifiers; nil when there is none.
+func (u *GLUpdate) ArrayFilters() any {
+	if len(u.filters) == 0 {
+		return nil
+	}
+	return u.filters
+}
+
+// The keys of a filter name fields of the element; the logical operators hold more filters.
+func glDbPrefixed(filter map[string]any, prefix string) map[string]any {
+	out := make(map[string]any, len(filter))
+	for key, value := range filter {
+		if !strings.HasPrefix(key, "$") {
+			out[prefix+key] = value
+			continue
+		}
+		children, _ := value.([]any)
+		prefixed := make([]any, len(children))
+		for i, child := range children {
+			where, _ := child.(map[string]any)
+			prefixed[i] = glDbPrefixed(where, prefix)
+		}
+		out[key] = prefixed
+	}
+	return out
 }
 
 // Replace writes the columns of an object: the ones the document holds are set, the others are removed.
@@ -974,8 +1052,12 @@ func (a *GLMongoAdapter) Execute(ctx context.Context, command map[string]any) (m
 		return map[string]any{"insertedIds": ids}, nil
 	case command["updateMany"] != nil:
 		upsert := command["upsert"] == true
+		many := options.UpdateMany().SetUpsert(upsert)
+		if arrayFilters, ok := glMongoBson(command["arrayFilters"]).(bson.A); ok {
+			many.SetArrayFilters(arrayFilters)
+		}
 		updated, err := a.collection(command, "updateMany").UpdateMany(ctx, glMongoFilter(command["filter"]),
-			glMongoBson(command["update"]), options.UpdateMany().SetUpsert(upsert))
+			glMongoBson(command["update"]), many)
 		if err != nil {
 			return nil, err
 		}
@@ -988,6 +1070,9 @@ func (a *GLMongoAdapter) Execute(ctx context.Context, command map[string]any) (m
 		return map[string]any{"deleted": deleted.DeletedCount}, nil
 	case command["findOneAndUpdate"] != nil:
 		update := options.FindOneAndUpdate().SetReturnDocument(options.After)
+		if arrayFilters, ok := glMongoBson(command["arrayFilters"]).(bson.A); ok {
+			update.SetArrayFilters(arrayFilters)
+		}
 		if projection := command["projection"]; projection != nil {
 			update.SetProjection(glMongoBson(projection))
 		}

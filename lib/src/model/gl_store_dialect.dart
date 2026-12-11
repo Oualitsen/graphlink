@@ -13,6 +13,9 @@ const glKeysSlot = 'keys';
 const glPatchSlot = 'patch';
 const glDocumentSlot = 'document';
 const glDocumentsSlot = 'documents';
+
+/// One filter per element edit of a patch, built with it.
+const glArrayFiltersSlot = 'arrayFilters';
 const glSortSlot = 'options.sort';
 const glLimitSlot = 'options.limit';
 const glSkipSlot = 'options.skip';

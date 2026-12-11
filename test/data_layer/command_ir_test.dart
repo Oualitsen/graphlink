@@ -34,9 +34,9 @@ type Mutation @glData(entity: "User") {
 }
 ''';
 
-GLParser parse(String source) {
+GLParser parse(String source, {Map<String, dynamic>? typeMappings}) {
   final config = GeneratorConfig.fromJson({
-    'typeMappings': {'DateTime': 'String'},
+    'typeMappings': typeMappings ?? {'DateTime': 'String'},
     'mongodbConfig': {
       'java': {'packageName': 'com.example.db'}
     },
@@ -118,10 +118,11 @@ void main() {
 
     test('patches', () {
       expect(dialect.setOperator, r'$set');
-      expect(GLPatchOperator.values.map((o) => dialect.updateTerm(o).name), [
+      final operators = GLPatchOperator.values.where((o) => !o.isElementEdit);
+      expect(operators.map((o) => dialect.updateTerm(o).name), [
         r'$inc', r'$mul', r'$min', r'$max', r'$push', r'$push', r'$addToSet', r'$pull', r'$pullAll', r'$pop', r'$unset', r'$setOnInsert'
       ]);
-      expect(GLPatchOperator.values.where((o) => dialect.updateTerm(o).each), [GLPatchOperator.pushAll]);
+      expect(operators.where((o) => dialect.updateTerm(o).each), [GLPatchOperator.pushAll]);
       expect(GLPopPosition.values.map(dialect.popValue), [-1, 1]);
     });
 
@@ -138,10 +139,16 @@ void main() {
   });
 
   test('the plans of the command contract are the generated ones', () {
-    final parser = parse(File('data_integration_tests/schema/users.graphql').readAsStringSync());
+    String read(String path) => File('data_integration_tests/$path').readAsStringSync();
+    final complex = jsonDecode(read('java/complex_config.json')) as Map<String, dynamic>;
+    final parsers = [
+      parse(read('schema/users.graphql')),
+      parse(read('schema/complex.graphql'), typeMappings: complex['typeMappings'] as Map<String, dynamic>),
+    ];
     final generated = {
-      for (final batch in parser.dataProjections.values)
-        for (final projection in batch) jsonEncode(_sorted(parser.commandOf(projection)))
+      for (final parser in parsers)
+        for (final projection in [...parser.dataProjections.values.expand((p) => p), ...parser.generatedDataOperations])
+          jsonEncode(_sorted(parser.commandOf(projection)))
     };
     final cases = jsonDecode(File('data_integration_tests/cases/binder_cases.json').readAsStringSync()) as Map;
     for (final testCase in cases['commands'] as List) {

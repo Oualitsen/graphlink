@@ -15,42 +15,48 @@ mongo-stop:
 test-java:
 	cd java && mvn -B -q test
 
-java: mongo-start
+java:
+	$(MAKE) mongo-start
 	status=0; $(MAKE) java-generate test-java || status=$$?; $(MAKE) mongo-stop; exit $$status
 
 java-generate:
 	$(MAKE) -C java generate
 
 # The generated Kotlin client (coroutine driver) against MongoDB.
-kotlin: mongo-start
+kotlin:
+	$(MAKE) mongo-start
 	status=0; $(MAKE) test-kotlin || status=$$?; $(MAKE) mongo-stop; exit $$status
 
 test-kotlin:
 	$(MAKE) -C kotlin generate client
 
 # The generated TypeScript client (official mongodb driver) against MongoDB.
-typescript: mongo-start
+typescript:
+	$(MAKE) mongo-start
 	status=0; $(MAKE) test-typescript || status=$$?; $(MAKE) mongo-stop; exit $$status
 
 test-typescript:
 	$(MAKE) -C typescript generate install client
 
 # The generated Python client (pymongo) against MongoDB.
-python: mongo-start
+python:
+	$(MAKE) mongo-start
 	status=0; $(MAKE) test-python || status=$$?; $(MAKE) mongo-stop; exit $$status
 
 test-python:
 	$(MAKE) -C python generate install client
 
 # The generated Go client (mongo-go-driver v2) against MongoDB.
-go: mongo-start
+go:
+	$(MAKE) mongo-start
 	status=0; $(MAKE) test-go || status=$$?; $(MAKE) mongo-stop; exit $$status
 
 test-go:
 	$(MAKE) -C go generate client
 
 # The generated Dart client (mongo_dart, a community driver) against MongoDB.
-dart: mongo-start
+dart:
+	$(MAKE) mongo-start
 	status=0; $(MAKE) test-dart || status=$$?; $(MAKE) mongo-stop; exit $$status
 
 test-dart:
@@ -66,7 +72,8 @@ store-java:
 	$(MAKE) -C java ci MVN_ARGS=-Dtest=StoreSerializationTest
 
 # The same suites on the documents as a real MongoDB returns them.
-store-mongo: mongo-start
+store-mongo:
+	$(MAKE) mongo-start
 	status=0; $(MAKE) test-store-mongo || status=$$?; $(MAKE) mongo-stop; exit $$status
 
 test-store-mongo:
