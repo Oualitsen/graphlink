@@ -214,8 +214,8 @@ class SwiftSerializer extends GLSerializer with JsonExpressions {
     final initAssignments = fields.map((f) => _initAssignment(def, f)).toList();
 
     final extraBody = [
-      'public ${_generateToJson(fields, def)}',
-      'public static ${_generateFromJson(fields, def.codeName, def)}',
+      if (emitsToJson(def)) 'public ${_generateToJson(fields, def)}',
+      if (emitsFromJson(def)) 'public static ${_generateFromJson(fields, def.codeName, def)}',
       ...generateMappingMethods(def),
     ];
 
@@ -311,10 +311,8 @@ class SwiftSerializer extends GLSerializer with JsonExpressions {
     final initAssignments = fields.map((f) => _initAssignment(def, f)).toList();
 
     final extraBody = <String>[];
-    if (!shouldSkipJsonMethods(def)) {
-      extraBody.add('public ${_generateToJson(fields, def)}');
-      extraBody.add('public static ${_generateFromJson(fields, def.codeName, def)}');
-    }
+    if (emitsToJson(def)) extraBody.add('public ${_generateToJson(fields, def)}');
+    if (emitsFromJson(def)) extraBody.add('public static ${_generateFromJson(fields, def.codeName, def)}');
     if (grammar.isStoreType(def)) {
       inStoreForm(() {
         extraBody.add('public ${_generateToJson(fields, def)}');
@@ -380,12 +378,13 @@ class SwiftSerializer extends GLSerializer with JsonExpressions {
 
   String _serializeInterface(GLInterfaceDefinition def) {
     final fields = def.getSerializableFields(grammar.mode);
-    final skipJson = shouldSkipJsonMethods(def);
+    final writes = emitsToJson(def);
+    final reads = emitsFromJson(def);
     final isInternal = def.hasDirective(glInternal);
 
     final requirements = [
       ...fields.map((f) => 'var ${f.codeName}: ${serializeType(f.type)} { get }'),
-      if (!skipJson && !isInternal) 'func toJson() -> [String: Any?]',
+      if (writes && !isInternal) 'func toJson() -> [String: Any?]',
     ];
 
     final superIfaces = def.interfaces.map((e) => resolveCodeName(e.tokenInfo.token)).toList();
@@ -396,7 +395,7 @@ class SwiftSerializer extends GLSerializer with JsonExpressions {
     );
 
     final subTypes = def.getSerializableImplementations(mode);
-    if (skipJson || subTypes.isEmpty) return protocol;
+    if (!reads || subTypes.isEmpty) return protocol;
 
     if (def.syntheticImplementation != null) {
       return '$protocol\n\n${serializeSyntheticInterfaceFromJson(def)}';

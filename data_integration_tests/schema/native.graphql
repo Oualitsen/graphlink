@@ -2,7 +2,7 @@ scalar DateTime
 
 enum OrderStatus { NEW PAID SHIPPED }
 
-type Order @glEntity(name: "orders") {
+type Order @glEntity(name: "orders") @glJson(toJson: true, fromJson: true) {
   id: ID! @glId
   customerId: String!
   status: OrderStatus!

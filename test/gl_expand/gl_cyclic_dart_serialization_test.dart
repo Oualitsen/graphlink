@@ -15,12 +15,12 @@ String dartFor(GLParser g, String typeName) =>
 // Two-type cycle. The generated types must be depth-independent: one class per
 // schema type, mutually recursive, both cyclic edges nullable.
 const _authorBook = '''
-type Author {
+type Author @glJson(toJson: true, fromJson: true) {
   id: ID!
   name: String!
   book: Book!
 }
-type Book {
+type Book @glJson(toJson: true, fromJson: true) {
   id: ID!
   title: String!
   author: Author!
@@ -30,7 +30,7 @@ type Query { getAuthor(id: ID!): Author! }
 
 // Self-cycle.
 const _employee = '''
-type Employee {
+type Employee @glJson(toJson: true, fromJson: true) {
   id: ID!
   name: String!
   manager: Employee!

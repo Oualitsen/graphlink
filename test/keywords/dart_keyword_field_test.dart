@@ -10,7 +10,7 @@ import 'package:graphlink/src/model/reserved_words.dart';
 void main() {
   test("keyword field is sanitized in decl/constructor/toJson/fromJson", () {
     const schema = '''
-      input FilterInput {
+      input FilterInput @glJson(toJson: true, fromJson: true) {
         default: String
         name: String
       }
@@ -43,7 +43,7 @@ void main() {
   test("sanitized name avoids collision with an existing field", () {
     // `default` -> `default_`, but `default_` already exists -> `default_2`.
     const schema = '''
-      input FilterInput {
+      input FilterInput @glJson(toJson: true, fromJson: true) {
         default: String
         default_: String
       }
@@ -67,12 +67,12 @@ void main() {
 
   test("interface getter for a keyword field is sanitized", () {
     const schema = '''
-      interface ExpressionInterface {
+      interface ExpressionInterface @glJson(toJson: true, fromJson: true) {
         field: String
         operator: String
       }
 
-      type Expression implements ExpressionInterface {
+      type Expression implements ExpressionInterface  @glJson(toJson: true, fromJson: true) {
         field: String
         operator: String
       }
@@ -101,7 +101,7 @@ void main() {
   group("leading underscore", () {
     test("_links -> links_ in decl/toJson/fromJson, wire stays _links", () {
       const schema = '''
-        input ProductInput {
+        input ProductInput @glJson(toJson: true, fromJson: true) {
           _links: String
           name: String
         }
@@ -130,7 +130,7 @@ void main() {
 
     test("_links collides with existing links_ -> links_2", () {
       const schema = '''
-        input ProductInput {
+        input ProductInput @glJson(toJson: true, fromJson: true) {
           _links: String
           links_: String
         }
@@ -154,7 +154,7 @@ void main() {
 
     test("_default (leading underscore + keyword) -> default_", () {
       const schema = '''
-        input FilterInput {
+        input FilterInput @glJson(toJson: true, fromJson: true) {
           _default: String
           name: String
         }

@@ -59,8 +59,8 @@ void main() {
       g = GLParser()..parse('''
         scalar Long
         enum Role { admin user }
-        input AddressInput { city: String! }
-        input CreateUserInput {
+        input AddressInput @glJson(toJson: true, fromJson: true) { city: String! }
+        input CreateUserInput @glJson(toJson: true, fromJson: true) {
           id: ID
           name: String!
           age: Int!
@@ -150,7 +150,7 @@ void main() {
 
     setUp(() {
       g = GLParser()..parse('''
-        input CreateUserInput {
+        input CreateUserInput @glJson(toJson: true, fromJson: true) {
           name: String!
           email: String!
           age: Int
@@ -193,8 +193,8 @@ void main() {
     setUp(() {
       g = GLParser()..parse('''
         enum Role { admin user }
-        type Address { city: String! }
-        type User {
+        type Address @glJson(toJson: true, fromJson: true) { city: String! }
+        type User @glJson(toJson: true, fromJson: true) {
           id: ID!
           name: String!
           email: String
@@ -252,7 +252,7 @@ void main() {
 
     setUp(() {
       g = GLParser()..parse('''
-        type User {
+        type User @glJson(toJson: true, fromJson: true) {
           id: ID!
           name: String!
         }
@@ -283,10 +283,10 @@ void main() {
 
     setUp(() {
       g = GLParser()..parse('''
-        interface Node {
+        interface Node @glJson(toJson: true, fromJson: true) {
           id: ID!
         }
-        type User implements Node {
+        type User implements Node  @glJson(toJson: true, fromJson: true) {
           id: ID!
           name: String!
         }
@@ -319,13 +319,13 @@ void main() {
 
     setUp(() {
       g = GLParser()..parse('''
-        interface Node {
+        interface Node @glJson(toJson: true, fromJson: true) {
           id: ID!
         }
-        interface Named {
+        interface Named @glJson(toJson: true, fromJson: true) {
           name: String!
         }
-        type User implements Node & Named {
+        type User implements Node & Named  @glJson(toJson: true, fromJson: true) {
           id: ID!
           name: String!
           email: String
@@ -361,14 +361,14 @@ void main() {
 
     setUp(() {
       g = GLParser()..parse('''
-        interface Animal {
+        interface Animal @glJson(toJson: true, fromJson: true) {
           id: ID!
         }
-        type Dog implements Animal {
+        type Dog implements Animal  @glJson(toJson: true, fromJson: true) {
           id: ID!
           breed: String!
         }
-        type Cat implements Animal {
+        type Cat implements Animal  @glJson(toJson: true, fromJson: true) {
           id: ID!
           color: String!
         }

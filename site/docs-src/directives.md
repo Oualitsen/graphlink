@@ -678,6 +678,31 @@ type GraphLinkError @glInternal {
 
 ---
 
+## @glJson
+
+**Target:** BOTH · **Placement:** `OBJECT`, `INPUT_OBJECT`, `INTERFACE`, `UNION` · **Arguments:** `toJson: Boolean`, `fromJson: Boolean`
+
+Generated classes only get the JSON methods they use. A client reads types and writes inputs, so a client type has `fromJson` and no `toJson`, and a client input has `toJson` and no `fromJson`. A server is the other way round: types have `toJson`, inputs have `fromJson`. Enums always have both. The data layer needs neither: its classes have `toStore` / `fromStore` only. Interfaces and unions follow the types.
+
+`@glJson` overrides this for one class. `true` generates the method, `false` leaves it out, and an argument you do not give keeps the default.
+
+```graphql title="Example"
+# A client type that is also sent to the server
+type Draft @glJson(toJson: true) {
+  title: String!
+}
+
+# A data layer entity that an API operation also returns
+type User @glEntity @glJson(toJson: true, fromJson: true) {
+  id: ID! @glId
+  name: String!
+}
+```
+
+What a class with a method reads or implements gets that method too (`Draft` above gives its field types a `toJson`; an interface and all its implementations share their methods). Dropping a method that another class needs is an error naming both.
+
+---
+
 ## @glValidate
 
 **Target:** SERVER · **Placement:** `FIELD_DEFINITION` on `Mutation` fields

@@ -3,7 +3,7 @@ scalar DateTime
 enum Mood { GOOD BAD }
 enum Region { NORTH SOUTH }
 
-type User @glEntity(name: "users") {
+type User @glEntity(name: "users") @glJson(toJson: true, fromJson: true) {
   id: ID! @glId
   name: String! @glField(name: "user_name")
   region: Region!
@@ -15,7 +15,7 @@ type User @glEntity(name: "users") {
   rank: Int! @glResolved(by: ["region"])
 }
 
-type Order @glEntity(name: "orders") {
+type Order @glEntity(name: "orders") @glJson(toJson: true, fromJson: true) {
   id: ID! @glId
   userId: ID!
   total: Int! @glField(name: "amount")

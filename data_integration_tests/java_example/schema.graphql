@@ -2,14 +2,14 @@ scalar DateTime
 scalar Long
 enum OrderStatus { NEW PAID CANCELLED }
 
-type User @glEntity(name: "users") {
+type User @glEntity(name: "users") @glJson(toJson: true, fromJson: true) {
   id: ID! @glId
   name: String!
   email: String!
   orders: [Order!] @glResolved(infer: false)
 }
 
-type Order @glEntity(name: "orders") {
+type Order @glEntity(name: "orders") @glJson(toJson: true, fromJson: true) {
   id: ID! @glId
   userId: ID!
   total: Float!

@@ -215,8 +215,8 @@ class DartSerializer extends GLSerializer with JsonExpressions {
           namedArguments: true,
           isConst: true,
           arguments: fields.map((e) => toConstructorDeclaration(e)).toList()),
-      generateToJson(fields, omitNulls: def.isOneOf),
-      generateFromJson(fields, def.codeName),
+      if (emitsToJson(def)) generateToJson(fields, omitNulls: def.isOneOf),
+      if (emitsFromJson(def)) generateFromJson(fields, def.codeName),
       ...DartDataSerializer(this).documentMethods(def),
       ...mappingMethods,
     ]);
@@ -410,10 +410,8 @@ class DartSerializer extends GLSerializer with JsonExpressions {
             isConst: true,
             arguments: [serializeContructorArgs(fields)]),
         if (equalsHascodeCode.isNotEmpty) equalsHascodeCode,
-        if (!shouldSkipJsonMethods(def)) ...[
-          generateToJson(fields, typeName: def.jsonTypeName),
-          generateFromJson(fields, codeName),
-        ],
+        if (emitsToJson(def)) generateToJson(fields, typeName: def.jsonTypeName),
+        if (emitsFromJson(def)) generateFromJson(fields, codeName),
         if (grammar.isStoreType(def)) ..._storeMethods(def, fields),
         ...generateMappingMethods(def),
       ],
@@ -604,8 +602,8 @@ class DartSerializer extends GLSerializer with JsonExpressions {
       baseInterfaceNames: interface.interfaces.map((e) => resolveCodeName(e.tokenInfo.token)).toList(),
       statements: [
         for (var field in fields) _serializeInterfaceMember(interface, field),
-        if (!shouldSkipJsonMethods(interface)) ...[
-          _serializeToJsonForInterface(codeName),
+        if (emitsToJson(interface)) _serializeToJsonForInterface(codeName),
+        if (emitsFromJson(interface)) ...[
           if (interface.syntheticImplementation != null)
             serializeSyntheticInterfaceFromJson(interface)
           else if (serialisableImplemenations.isNotEmpty)

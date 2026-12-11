@@ -18,6 +18,7 @@ import 'package:graphlink/src/model/gl_rest_discriminator.dart';
 import 'package:graphlink/src/model/gl_token.dart';
 import 'package:graphlink/src/model/gl_type.dart';
 import 'package:graphlink/src/model/gl_type_definition.dart';
+import 'package:graphlink/src/model/gl_token_with_fields.dart';
 import 'package:graphlink/src/parser_extensions/gl_validation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
 import 'package:graphlink/src/serializers/gl_serializer.dart';
@@ -287,7 +288,7 @@ class GoSerializer extends GLSerializer {
     return [
       codeGenUtils.structDecl(def.codeName, [_fieldLines(fields)]),
       if (withDefaults.isNotEmpty) _constructorWithDefaults(def.codeName, withDefaults),
-      ..._jsonBlocks(def.token, def.codeName, fields, omitUnset: def.isOneOf),
+      ..._jsonBlocks(def, def.codeName, fields, omitUnset: def.isOneOf),
       ...GoDataSerializer(this).documentMethods(def),
       ...generateMappingMethods(def),
     ].join('\n\n');
@@ -343,9 +344,7 @@ class GoSerializer extends GLSerializer {
         blocks.add(_getter(name, own, f));
       }
     }
-    if (!shouldSkipJsonMethods(def)) {
-      blocks.addAll(_jsonBlocks(def.token, name, fields, typename: def.jsonTypeName));
-    }
+    blocks.addAll(_jsonBlocks(def, name, fields, typename: def.jsonTypeName));
     if (grammar.isStoreType(def)) blocks.addAll(_storeBlocks(def.token, name, fields.where((f) => !grammar.isResolved(f)).toList(), fields));
     final identity = def.getIdentityFields(grammar);
     if (identity.isNotEmpty) blocks.add(_equals(name, fields, identity));
@@ -416,10 +415,12 @@ class GoSerializer extends GLSerializer {
 
   // ── Explicit ToJson / FromJson ─────────────────────────────────────────────
 
-  List<String> _jsonBlocks(String owner, String name, List<GLField> fields, {String? typename, bool omitUnset = false}) => [
-        _toJsonMethod(owner, name, fields, typename: typename, omitUnset: omitUnset),
-        _fromJsonFunction(owner, name, fields),
-        codeGenUtils.createMethod(
+  List<String> _jsonBlocks(GLTokenWithFields def, String name, List<GLField> fields, {String? typename, bool omitUnset = false}) {
+    final owner = def.token;
+    return [
+        if (emitsToJson(def)) _toJsonMethod(owner, name, fields, typename: typename, omitUnset: omitUnset),
+        if (emitsFromJson(def)) _fromJsonFunction(owner, name, fields),
+        if (emitsToJson(def)) codeGenUtils.createMethod(
           receiver: 'v $name',
           methodName: 'MarshalJSON',
           returnType: '([]byte, error)',
@@ -429,7 +430,7 @@ class GoSerializer extends GLSerializer {
             'return m.MarshalJSON()',
           ],
         ),
-        codeGenUtils.createMethod(
+        if (emitsFromJson(def)) codeGenUtils.createMethod(
           receiver: 'v *$name',
           methodName: 'UnmarshalJSON',
           arguments: ['data []byte'],
@@ -445,6 +446,7 @@ class GoSerializer extends GLSerializer {
           ],
         ),
       ];
+  }
 
   // `toStore` / `fromStore` reuse the JSON walk with the stored keys and tags.
   bool _storing = false;
@@ -689,12 +691,12 @@ class GoSerializer extends GLSerializer {
     final members = <String>[
       ...parents,
       'Is$name()',
-      'ToJson() (JsonObject, error)',
+      if (emitsToJson(interface)) 'ToJson() (JsonObject, error)',
       ...fields.map((f) => 'Get${f.codeName}() ${serializeType(f.type)}'),
     ];
     final blocks = <String>[codeGenUtils.interfaceDecl(name, members)];
     final implementations = interface.getSerializableImplementations(mode);
-    if (!shouldSkipJsonMethods(interface) && implementations.isNotEmpty) {
+    if (emitsFromJson(interface) && implementations.isNotEmpty) {
       blocks.add(interface.syntheticImplementation != null
           ? serializeSyntheticInterfaceFromJson(interface)
           : _dispatchFunction(name, implementations, grammar.restDiscriminators[interface.token]));

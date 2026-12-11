@@ -17,7 +17,7 @@ interface Named implements Dated { createdAt: DateTime! status: Status! tags: [S
 
 interface Located { lat: Float! lng: Float! }
 
-type Customer implements Named & Dated @glEntity(name: "customers") {
+type Customer implements Named & Dated @glEntity(name: "customers") @glJson(toJson: true, fromJson: true) {
   id: ID! @glId
   name: String! @glField(name: "full_name")
   nickname: String @glField(name: "nick name")
@@ -57,9 +57,9 @@ type Place implements Located { lat: Float! lng: Float! label: String }
 
 type Node { value: Int! children: [Node!]! }
 
-type Counter @glEntity { key: String! @glId count: Long! }
+type Counter @glEntity @glJson(toJson: true, fromJson: true) { key: String! @glId count: Long! }
 
-type Appointment @glEntity(name: "appointments") {
+type Appointment @glEntity(name: "appointments") @glJson(toJson: true, fromJson: true) {
   id: ID! @glId
   title: String!
   room: Room! @glField(storage: COLUMNS)

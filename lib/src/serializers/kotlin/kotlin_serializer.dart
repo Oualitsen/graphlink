@@ -222,8 +222,8 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
     final instanceMethods = <String>[];
     final companionMethods = <String>[];
 
-    instanceMethods.add(_generateToJson(fields, def));
-    companionMethods.add(_generateFromJson(fields, def.codeName, def));
+    if (emitsToJson(def)) instanceMethods.add(_generateToJson(fields, def));
+    if (emitsFromJson(def)) companionMethods.add(_generateFromJson(fields, def.codeName, def));
 
     instanceMethods.addAll(KotlinDataSerializer(this).documentMethods(def));
     instanceMethods.addAll(generateMappingMethods(def));
@@ -325,7 +325,8 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
   String doSerializeTypeDefinition(GLTypeDefinition def) {
     if (def is GLInterfaceDefinition) {
       return serializeInterface(def,
-          skipJsonConversionMethods: shouldSkipJsonMethods(def),
+          withToJson: emitsToJson(def),
+          withFromJson: emitsFromJson(def),
           fieldsAsFunctions: def.fieldAsMethods);
     }
     return _serializeClass(def);
@@ -352,11 +353,11 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
     final implementsNonInternalInterface = def.interfaces
         .any((i) => !i.hasDirective(glInternal));
 
-    if (!shouldSkipJsonMethods(def)) {
+    if (emitsToJson(def)) {
       final toJsonPrefix = implementsNonInternalInterface ? 'override ' : '';
       instanceMethods.add('${toJsonPrefix}${_generateToJson(fields, def)}');
-      companionMethods.add(_generateFromJson(fields, def.codeName, def));
     }
+    if (emitsFromJson(def)) companionMethods.add(_generateFromJson(fields, def.codeName, def));
     if (grammar.isStoreType(def)) {
       if (grammar.storeTagsOf(def).isNotEmpty || grammar.hasColumns(def)) def.addImport('$importPrefix.client.GLStore');
       inStoreForm(() {
@@ -434,6 +435,8 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
 
   String serializeInterface(GLInterfaceDefinition def,
       {bool skipJsonConversionMethods = false,
+      bool withToJson = true,
+      bool withFromJson = true,
       bool fieldsAsFunctions = false,
       bool suspendFunctions = false}) {
     final fields = def.getSerializableFields(grammar.mode);
@@ -455,7 +458,7 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
 
     final companionMethods = <String>[];
     final subTypes = def.getSerializableImplementations(mode);
-    if (!skipJsonConversionMethods && subTypes.isNotEmpty) {
+    if (!skipJsonConversionMethods && withFromJson && subTypes.isNotEmpty) {
       companionMethods.add(def.syntheticImplementation != null
           ? serializeSyntheticInterfaceFromJson(def)
           : _serializeFromJsonForInterface(def.codeName, subTypes));
@@ -470,7 +473,7 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
 
     final body = <String>[
       ...fieldDecls.map((d) => d),
-      if (!skipJsonConversionMethods && !isInternal)
+      if (!skipJsonConversionMethods && withToJson && !isInternal)
         '$toJsonPrefix toJson(): $_mapType',
       if (companionMethods.isNotEmpty) ...[
         '',

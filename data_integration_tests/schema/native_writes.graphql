@@ -14,7 +14,7 @@ type OrderItem {
 
 type ItemNote { text: String! @glField(name: "t") }
 
-type Order @glEntity(name: "orders") {
+type Order @glEntity(name: "orders") @glJson(toJson: true, fromJson: true) {
   id: ID! @glId
   status: OrderStatus!
   total: Float!
@@ -23,7 +23,7 @@ type Order @glEntity(name: "orders") {
   createdAt: DateTime!
 }
 
-type Job @glEntity(name: "jobs") {
+type Job @glEntity(name: "jobs") @glJson(toJson: true, fromJson: true) {
   id: ID! @glId
   status: JobStatus!
   rank: Int!

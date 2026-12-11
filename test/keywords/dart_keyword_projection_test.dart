@@ -11,7 +11,7 @@ void main() {
   test("keyword field in a projected type is sanitized, wire preserved", () {
     const schema = '''
       type Query { getUser: User }
-      type User {
+      type User @glJson(toJson: true, fromJson: true) {
         id: ID!
         default: String
         name: String
