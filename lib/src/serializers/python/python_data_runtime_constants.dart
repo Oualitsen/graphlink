@@ -54,6 +54,14 @@ class GLDbBinder:
             raise ValueError(f"{operation}: the update changes nothing")
 
     @staticmethod
+    def sort_document(pairs: Any) -> Optional[Doc]:
+        """The [field, direction] pairs of the options of an operation, as the document a sort stage takes."""
+        if pairs is None:
+            return None
+        sort = {field: direction for field, direction in pairs}
+        return sort or None
+
+    @staticmethod
     def document(result: Doc) -> Optional[Doc]:
         return result.get("document")
 

@@ -373,17 +373,20 @@ class PythonDataSerializer {
           _method('__init__', [], 'None', [
             'self._sorts: List[Any] = []',
             if (options.paging) ...['self._limit: Optional[int] = None', 'self._skip: Optional[int] = None'],
+            if (options.timezone) 'self._timezone: Optional[str] = None',
           ]),
           '',
           setter('sort', ['field: ${options.sortFields.codeName}', 'direction: $direction'],
               ['self._sorts.append([field.value, direction.value])']),
           if (options.paging)
             for (final paging in ['limit', 'skip']) ...['', setter(paging, ['$paging: Optional[int]'], ['self._$paging = $paging'])],
+          if (options.timezone) ...['', setter('timezone', ['timezone: Optional[str]'], ['self._timezone = timezone'])],
           '',
           _method('to_store', [], _doc, [
             'return {\n${[
               '"sort": list(self._sorts) if self._sorts else None',
               if (options.paging) ...['"limit": self._limit', '"skip": self._skip'],
+              if (options.timezone) '"timezone": self._timezone',
             ].join(',\n').identPy()}\n}',
           ]),
         ]),
@@ -509,6 +512,7 @@ class PythonDataSerializer {
     if (projection.operation.native != null) return _slot(argument).toSnakeCase();
     if (argument == projection.operation.filter) return 'filter';
     if (argument == projection.operation.patch) return 'patch';
+    if (argument == projection.operation.having) return 'having';
     return projection.operation.kind == GLOperationKind.insertMany ? glDocumentsSlot : glDocumentSlot;
   }
 
@@ -534,7 +538,7 @@ class PythonDataSerializer {
       case GLOperationKind.deleteMany:
         return grammar.types[field.type.token]!.codeName;
       case GLOperationKind.aggregate:
-        throw UnsupportedError('aggregations are not generated for python yet');
+        return field.type.isList ? 'List[$result]' : result!;
       case GLOperationKind.native:
         final native = projection.operation.native!;
         if (native.returnsDocuments) return field.type.isList ? 'List[$result]' : 'Optional[$result]';
@@ -561,6 +565,7 @@ class PythonDataSerializer {
 
   String _operation(GLDataProjection projection) {
     final native = projection.operation.native != null;
+    final aggregate = projection.operation.aggregate != null;
     final writes = projection.operation.native?.command.isWrite ?? false;
     final command = 'GLDbBinder.bind(${_constantName(projection)}, variables)';
     return _method(methodName(projection), _arguments(projection), _returnType(projection), [
@@ -571,11 +576,12 @@ class PythonDataSerializer {
         ..._guardNative(projection),
       ] else ...[
         ..._bindFilter(projection),
+        ..._bindHaving(projection),
         ..._bindPatch(projection),
         ..._bindDocument(projection),
         ..._bindOptions(projection),
       ],
-      'result = self._adapter.execute(${native ? '{"native": ${writes ? 'bound' : command}}' : command})',
+      'result = self._adapter.execute(${native || aggregate ? '{"native": ${writes ? 'bound' : command}}' : command})',
       ..._decode(projection),
     ]);
   }
@@ -607,6 +613,12 @@ class PythonDataSerializer {
         _raiseIf('where is None or GLQuery.matches_all(where)', '${methodName(projection)}: the filter is empty or matches every document'),
       'variables["filter"] = where',
     ];
+  }
+
+  List<String> _bindHaving(GLDataProjection projection) {
+    final having = projection.operation.having;
+    if (!projection.passes(having)) return const [];
+    return ['variables["$glHavingSlot"] = ${_utils.nullSafe('having', 'having.to_store()', true)}'];
   }
 
   String _nativeValue(GLDataProjection projection, GLArgumentDefinition argument, String name) {
@@ -657,6 +669,8 @@ class PythonDataSerializer {
     return [
       'store = ${_utils.nullSafe('options', 'options.to_store()', true)}',
       'variables["options"] = store',
+      if (projection.operation.aggregate?.grouped ?? false)
+        'variables["$glSortDocumentSlot"] = GLDbBinder.sort_document(${_utils.ternaryOp(condition: 'store is not None', positiveStatement: 'store["sort"]', negativeStatement: 'None')})',
       if (projection.operation.kind == GLOperationKind.findOne)
         'variables["$glMatchLimitSlot"] = ${_utils.ternaryOp(condition: 'store is not None and store["sort"] is not None', positiveStatement: '1', negativeStatement: '2')}',
     ];
@@ -714,7 +728,11 @@ class PythonDataSerializer {
           'return ${_returnType(projection)}.from_json({**result, "upsertedId": ${_utils.nullSafe('upserted_id', 'str(upserted_id)', true)}})',
         ];
       case GLOperationKind.aggregate:
-        throw UnsupportedError('aggregations are not generated for python yet');
+        if (field.type.isList) return [_decodeAll(type!, 'GLDbBinder.documents(result)')];
+        return [
+          'documents = GLDbBinder.documents(result)',
+          'return $type.from_store(${_utils.ternaryOp(condition: 'not documents', positiveStatement: _pythonLiteral(operation.aggregate!.emptyRow), negativeStatement: 'documents[0]')})',
+        ];
       case GLOperationKind.native:
         final native = operation.native!;
         if (native.command == GLNativeCommand.count) return ['return int(result["n"])'];
