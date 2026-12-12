@@ -1,0 +1,49 @@
+query byCustomer($filter: SaleFilter, $having: ByCustomerFilter) { byCustomer(filter: $filter, having: $having) { customerId orders total average smallest largest spreadPop spreadSamp units channels last } }
+
+query totals($filter: SaleFilter) { totals(filter: $filter) { orders total average largest customers } }
+
+query noteStats($filter: SaleFilter) { noteStats(filter: $filter) { withNote notes all distinct } }
+
+query byNote($filter: SaleFilter) { byNote(filter: $filter) { note orders } }
+
+query byCity($filter: SaleFilter) { byCity(filter: $filter) { city billingZip orders } }
+
+query byChannelAndCustomer($filter: SaleFilter) { byChannelAndCustomer(filter: $filter) { channel customerId orders } }
+
+query byDay($filter: SaleFilter) { byDay(filter: $filter) { start orders } }
+
+query byStamp($filter: SaleFilter) { byStamp(filter: $filter) { start orders } }
+
+query bySeconds($filter: SaleFilter) { bySeconds(filter: $filter) { start month orders } }
+
+query truncYear($filter: SaleFilter) { truncYear(filter: $filter) { start orders } }
+
+query truncQuarter($filter: SaleFilter) { truncQuarter(filter: $filter) { start orders } }
+
+query truncMonth($filter: SaleFilter) { truncMonth(filter: $filter) { start orders } }
+
+query truncWeek($filter: SaleFilter) { truncWeek(filter: $filter) { start orders } }
+
+query truncDay($filter: SaleFilter) { truncDay(filter: $filter) { start orders } }
+
+query truncHour($filter: SaleFilter) { truncHour(filter: $filter) { start orders } }
+
+query truncMinute($filter: SaleFilter) { truncMinute(filter: $filter) { start orders } }
+
+query partYear($filter: SaleFilter) { partYear(filter: $filter) { value orders } }
+
+query partIsoWeekYear($filter: SaleFilter) { partIsoWeekYear(filter: $filter) { value orders } }
+
+query partQuarter($filter: SaleFilter) { partQuarter(filter: $filter) { value orders } }
+
+query partMonth($filter: SaleFilter) { partMonth(filter: $filter) { value orders } }
+
+query partIsoWeek($filter: SaleFilter) { partIsoWeek(filter: $filter) { value orders } }
+
+query partDayOfMonth($filter: SaleFilter) { partDayOfMonth(filter: $filter) { value orders } }
+
+query partDayOfWeek($filter: SaleFilter) { partDayOfWeek(filter: $filter) { value orders } }
+
+query partDayOfYear($filter: SaleFilter) { partDayOfYear(filter: $filter) { value orders } }
+
+query partHour($filter: SaleFilter) { partHour(filter: $filter) { value orders } }

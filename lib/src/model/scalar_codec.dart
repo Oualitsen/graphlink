@@ -76,9 +76,14 @@ class GLScalarDb {
   static const stores = {'string', 'int', 'long', 'double', 'bool', 'decimal', 'date', 'dateTime', 'objectId', 'document', 'array'};
 
   final String store;
+  static const epochs = {'millis', 'seconds'};
+
   final bool ordered;
 
-  const GLScalarDb({required this.store, this.ordered = false});
+  /// The unit of a `long` store that holds a time, since 1970-01-01T00:00:00Z.
+  final String? epoch;
+
+  const GLScalarDb({required this.store, this.ordered = false, this.epoch});
 
   factory GLScalarDb.fromConfig(String scalar, Object? raw) {
     final key = 'typeMappings["$scalar"].db';
@@ -87,6 +92,11 @@ class GLScalarDb {
     if (!stores.contains(store)) throw ArgumentError('$key.store must be one of ${stores.join(', ')}, got $store.');
     final ordered = raw['ordered'] ?? false;
     if (ordered is! bool) throw ArgumentError('$key.ordered must be a boolean, got $ordered.');
-    return GLScalarDb(store: store as String, ordered: ordered);
+    final epoch = raw['epoch'];
+    if (epoch != null && (epoch is! String || !epochs.contains(epoch))) {
+      throw ArgumentError('$key.epoch must be one of ${epochs.join(', ')}, got $epoch.');
+    }
+    if (epoch != null && store != 'long') throw ArgumentError('$key.epoch only applies to "store": "long", got "$store".');
+    return GLScalarDb(store: store as String, ordered: ordered, epoch: epoch as String?);
   }
 }

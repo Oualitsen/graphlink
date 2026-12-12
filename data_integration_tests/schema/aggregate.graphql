@@ -1,0 +1,196 @@
+scalar DateTime
+scalar Date
+scalar Millis
+scalar Seconds
+
+enum Channel { WEB SHOP }
+
+type Address { city: String! zip: String }
+
+type Sale @glEntity(name: "sales") {
+  id: ID! @glId
+  customerId: String
+  channel: Channel!
+  amount: Float!
+  units: Int!
+  placedAt: DateTime!
+  day: Date!
+  stamp: Millis!
+  seconds: Seconds!
+  note: String
+  shipping: Address!
+  billing: Address
+}
+
+input SaleFilter @glFilter(entity: "Sale") { customerId: String channel: Channel amount: Float }
+
+type ByCustomer {
+  customerId: String @glGroupBy(field: "customerId")
+  orders: Long! @glAggregate(fn: COUNT)
+  total: Float! @glAggregate(fn: SUM, field: "amount")
+  average: Float @glAggregate(fn: AVG, field: "amount")
+  smallest: Float @glAggregate(fn: MIN, field: "amount")
+  largest: Float @glAggregate(fn: MAX, field: "amount")
+  spreadPop: Float @glAggregate(fn: STD_DEV_POP, field: "amount")
+  spreadSamp: Float @glAggregate(fn: STD_DEV_SAMP, field: "amount")
+  units: Long! @glAggregate(fn: SUM, field: "units")
+  channels: Long! @glAggregate(fn: COUNT_DISTINCT, field: "channel")
+  last: DateTime @glAggregate(fn: MAX, field: "placedAt")
+}
+input ByCustomerFilter @glFilter(entity: "ByCustomer") { orders: Long total: Float }
+
+type Totals {
+  orders: Long! @glAggregate(fn: COUNT)
+  total: Float! @glAggregate(fn: SUM, field: "amount")
+  average: Float @glAggregate(fn: AVG, field: "amount")
+  largest: Float @glAggregate(fn: MAX, field: "amount")
+  customers: [String!]! @glAggregate(fn: COLLECT_DISTINCT, field: "customerId")
+}
+
+type NoteStats {
+  withNote: Long! @glAggregate(fn: COUNT, field: "note")
+  notes: Long! @glAggregate(fn: COUNT_DISTINCT, field: "note")
+  all: [String!]! @glAggregate(fn: COLLECT, field: "note")
+  distinct: [String!]! @glAggregate(fn: COLLECT_DISTINCT, field: "note")
+}
+
+type ByNote {
+  note: String @glGroupBy(field: "note")
+  orders: Long! @glAggregate(fn: COUNT)
+}
+
+type ByCity {
+  city: String! @glGroupBy(field: "shipping.city")
+  billingZip: String @glGroupBy(field: "billing.zip")
+  orders: Long! @glAggregate(fn: COUNT)
+}
+
+type ByChannelAndCustomer {
+  channel: Channel! @glGroupBy(field: "channel")
+  customerId: String @glGroupBy(field: "customerId")
+  orders: Long! @glAggregate(fn: COUNT)
+}
+
+type ByDay {
+  start: Date! @glGroupBy(field: "day", trunc: MONTH)
+  orders: Long! @glAggregate(fn: COUNT)
+}
+
+type ByStamp {
+  start: Millis! @glGroupBy(field: "stamp", trunc: DAY)
+  orders: Long! @glAggregate(fn: COUNT)
+}
+
+type BySeconds {
+  start: Seconds! @glGroupBy(field: "seconds", trunc: DAY)
+  month: Int! @glGroupBy(field: "seconds", part: MONTH)
+  orders: Long! @glAggregate(fn: COUNT)
+}
+
+type TruncYear {
+  start: DateTime! @glGroupBy(field: "placedAt", trunc: YEAR)
+  orders: Long! @glAggregate(fn: COUNT)
+}
+
+type TruncQuarter {
+  start: DateTime! @glGroupBy(field: "placedAt", trunc: QUARTER)
+  orders: Long! @glAggregate(fn: COUNT)
+}
+
+type TruncMonth {
+  start: DateTime! @glGroupBy(field: "placedAt", trunc: MONTH)
+  orders: Long! @glAggregate(fn: COUNT)
+}
+
+type TruncWeek {
+  start: DateTime! @glGroupBy(field: "placedAt", trunc: WEEK)
+  orders: Long! @glAggregate(fn: COUNT)
+}
+
+type TruncDay {
+  start: DateTime! @glGroupBy(field: "placedAt", trunc: DAY)
+  orders: Long! @glAggregate(fn: COUNT)
+}
+
+type TruncHour {
+  start: DateTime! @glGroupBy(field: "placedAt", trunc: HOUR)
+  orders: Long! @glAggregate(fn: COUNT)
+}
+
+type TruncMinute {
+  start: DateTime! @glGroupBy(field: "placedAt", trunc: MINUTE)
+  orders: Long! @glAggregate(fn: COUNT)
+}
+
+type PartYear {
+  value: Int! @glGroupBy(field: "placedAt", part: YEAR)
+  orders: Long! @glAggregate(fn: COUNT)
+}
+
+type PartIsoWeekYear {
+  value: Int! @glGroupBy(field: "placedAt", part: ISO_WEEK_YEAR)
+  orders: Long! @glAggregate(fn: COUNT)
+}
+
+type PartQuarter {
+  value: Int! @glGroupBy(field: "placedAt", part: QUARTER)
+  orders: Long! @glAggregate(fn: COUNT)
+}
+
+type PartMonth {
+  value: Int! @glGroupBy(field: "placedAt", part: MONTH)
+  orders: Long! @glAggregate(fn: COUNT)
+}
+
+type PartIsoWeek {
+  value: Int! @glGroupBy(field: "placedAt", part: ISO_WEEK)
+  orders: Long! @glAggregate(fn: COUNT)
+}
+
+type PartDayOfMonth {
+  value: Int! @glGroupBy(field: "placedAt", part: DAY_OF_MONTH)
+  orders: Long! @glAggregate(fn: COUNT)
+}
+
+type PartDayOfWeek {
+  value: Int! @glGroupBy(field: "placedAt", part: DAY_OF_WEEK)
+  orders: Long! @glAggregate(fn: COUNT)
+}
+
+type PartDayOfYear {
+  value: Int! @glGroupBy(field: "placedAt", part: DAY_OF_YEAR)
+  orders: Long! @glAggregate(fn: COUNT)
+}
+
+type PartHour {
+  value: Int! @glGroupBy(field: "placedAt", part: HOUR)
+  orders: Long! @glAggregate(fn: COUNT)
+}
+
+extend type Query @glData(entity: "Sale") {
+  byCustomer(filter: SaleFilter, having: ByCustomerFilter): [ByCustomer!]!
+  totals(filter: SaleFilter): Totals!
+  noteStats(filter: SaleFilter): NoteStats!
+  byNote(filter: SaleFilter): [ByNote!]!
+  byCity(filter: SaleFilter): [ByCity!]!
+  byChannelAndCustomer(filter: SaleFilter): [ByChannelAndCustomer!]!
+  byDay(filter: SaleFilter): [ByDay!]!
+  byStamp(filter: SaleFilter): [ByStamp!]!
+  bySeconds(filter: SaleFilter): [BySeconds!]!
+  truncYear(filter: SaleFilter): [TruncYear!]!
+  truncQuarter(filter: SaleFilter): [TruncQuarter!]!
+  truncMonth(filter: SaleFilter): [TruncMonth!]!
+  truncWeek(filter: SaleFilter): [TruncWeek!]!
+  truncDay(filter: SaleFilter): [TruncDay!]!
+  truncHour(filter: SaleFilter): [TruncHour!]!
+  truncMinute(filter: SaleFilter): [TruncMinute!]!
+  partYear(filter: SaleFilter): [PartYear!]!
+  partIsoWeekYear(filter: SaleFilter): [PartIsoWeekYear!]!
+  partQuarter(filter: SaleFilter): [PartQuarter!]!
+  partMonth(filter: SaleFilter): [PartMonth!]!
+  partIsoWeek(filter: SaleFilter): [PartIsoWeek!]!
+  partDayOfMonth(filter: SaleFilter): [PartDayOfMonth!]!
+  partDayOfWeek(filter: SaleFilter): [PartDayOfWeek!]!
+  partDayOfYear(filter: SaleFilter): [PartDayOfYear!]!
+  partHour(filter: SaleFilter): [PartHour!]!
+}

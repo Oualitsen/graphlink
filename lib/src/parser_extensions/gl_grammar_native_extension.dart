@@ -12,6 +12,7 @@ import 'package:graphlink/src/model/gl_store_dialect.dart';
 import 'package:graphlink/src/model/gl_type.dart';
 import 'package:graphlink/src/model/gl_type_definition.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_aggregate_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_data_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.dart';
@@ -105,6 +106,7 @@ extension GLGrammarNativeExtension on GLParser {
 
   /// The non-entity object types the native fields return: they are stored types too.
   Set<GLTypeDefinition> get nativeResultTypes => {
+        ...aggregateResultTypes,
         for (final field in _nativeFields)
           if (types[field.type.firstType.token] != null &&
               !glWriteResultTypes.contains(field.type.firstType.token) &&

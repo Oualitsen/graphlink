@@ -425,6 +425,8 @@ class KotlinDataSerializer {
       case GLOperationKind.upsert:
       case GLOperationKind.deleteMany:
         return grammar.types[field.type.token]!.codeName;
+      case GLOperationKind.aggregate:
+        throw UnsupportedError('aggregations are not generated for kotlin yet');
       case GLOperationKind.native:
         final native = projection.operation.native!;
         if (native.returnsDocuments) {
@@ -613,6 +615,8 @@ class KotlinDataSerializer {
           'decoded["upsertedId"] = $read?.toString()',
           'return ${_returnType(projection)}.fromJson(decoded)',
         ];
+      case GLOperationKind.aggregate:
+        throw UnsupportedError('aggregations are not generated for kotlin yet');
       case GLOperationKind.native:
         final native = operation.native!;
         if (native.command == GLNativeCommand.count) return [_count(field)];

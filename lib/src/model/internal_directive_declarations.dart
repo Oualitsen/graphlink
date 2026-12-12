@@ -12,6 +12,9 @@ enum GLRestMethod { GET POST PUT PATCH DELETE }
 enum GLRestEncoding { FLAT JSON SPREAD }
 enum GLRestResponseKind { JSON TEXT BINARY }
 enum GLStorage { DOCUMENT COLUMNS }
+enum GLDateTrunc { YEAR QUARTER MONTH WEEK DAY HOUR MINUTE }
+enum GLDatePart { YEAR ISO_WEEK_YEAR QUARTER MONTH ISO_WEEK DAY_OF_MONTH DAY_OF_WEEK DAY_OF_YEAR HOUR }
+enum GLAggregateFn { COUNT COUNT_DISTINCT SUM AVG MIN MAX STD_DEV_POP STD_DEV_SAMP COLLECT COLLECT_DISTINCT }
 scalar GLDuration
 scalar GLMap
 
@@ -60,6 +63,8 @@ directive @glPatch(entity: String!) on INPUT_OBJECT
 directive @glAllowEmptyFilter on FIELD_DEFINITION
 directive @glResolved(by: [String!], byType: String, infer: Boolean, batch: Boolean) on FIELD_DEFINITION
 directive @glData(entity: String, native: String, nativeFile: String) on FIELD_DEFINITION | OBJECT
+directive @glGroupBy(field: String!, trunc: GLDateTrunc, part: GLDatePart) on FIELD_DEFINITION
+directive @glAggregate(fn: GLAggregateFn!, field: String) on FIELD_DEFINITION
 
 # REST operations
 directive @glRest(path: String, method: GLRestMethod, contentType: String, accept: String, response: GLRestResponseKind, responsePath: String) on FIELD_DEFINITION

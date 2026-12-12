@@ -19,6 +19,13 @@ const glArrayFiltersSlot = 'arrayFilters';
 const glSortSlot = 'options.sort';
 const glLimitSlot = 'options.limit';
 const glSkipSlot = 'options.skip';
+const glTimeZoneSlot = 'options.timezone';
+
+/// The filter of an aggregation's result, applied after the grouping.
+const glHavingSlot = 'having';
+
+/// The sort of an aggregation, as the pairs of `options.sort` made into a document.
+const glSortDocumentSlot = 'sortDocument';
 
 /// The limit of a single-result read: 1 when a sort says which match is meant, else 2 so that a second match is seen.
 const glMatchLimitSlot = 'matchLimit';

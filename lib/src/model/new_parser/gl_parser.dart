@@ -39,6 +39,7 @@ import 'package:graphlink/src/parser_extensions/gl_grammar_upload_extension.dart
 import 'package:graphlink/src/parser_extensions/gl_grammar_directive_validation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_aggregate_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_data_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_data_projection_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_data_removal_extension.dart';
@@ -499,6 +500,7 @@ class GLParser {
     validateDataFieldPlacement();
     separateDataFromApp();
     rejectMixedOperations();
+    validateAggregateTypes();
     validateEntities();
     rejectSkipOnDataDeclarations();
     generateResolvers();

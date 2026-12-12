@@ -1,0 +1,30 @@
+{
+  "schemaPaths": [
+    "../schema/aggregate.graphql",
+    "../schema/aggregate_operations.graphql"
+  ],
+  "typeMappings": {
+    "DateTime": "String",
+    "Date": "String",
+    "Millis": {
+      "type": "int",
+      "db": {
+        "store": "long",
+        "epoch": "millis"
+      }
+    },
+    "Seconds": {
+      "type": "int",
+      "db": {
+        "store": "long",
+        "epoch": "seconds"
+      }
+    }
+  },
+  "outputDir": "lib/clients/aggregate",
+  "mongodbConfig": {
+    "dart": {
+      "packageName": "data_store_tests"
+    }
+  }
+}

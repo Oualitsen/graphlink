@@ -365,14 +365,17 @@ class DartDataSerializer {
         _utils.createClass(className: name, statements: [
           'final _sorts = <List<Object>>[];',
           if (options.paging) ...['int? _limit;', 'int? _skip;'],
+          if (options.timezone) 'String? _timezone;',
           '',
           setter('sort', ['${options.sortFields.codeName} field', '$direction direction'], ['_sorts.add([field.store, direction.store]);']),
           if (options.paging)
             for (final paging in ['limit', 'skip']) setter(paging, ['int? $paging'], ['_$paging = $paging;']),
+          if (options.timezone) setter('timezone', ['String? timezone'], ['_timezone = timezone;']),
           _method(_doc, 'toStore', [], [
             'return ${_utils.block([
                   "'sort': _sorts.isEmpty ? null : [..._sorts],",
                   if (options.paging) ...["'limit': _limit,", "'skip': _skip,"],
+                  if (options.timezone) "'timezone': _timezone,",
                 ])};',
           ]),
         ]),
@@ -489,6 +492,7 @@ class DartDataSerializer {
     if (projection.operation.native != null) return argument.token.replaceFirst(r'$', '');
     if (argument == projection.operation.filter) return 'filter';
     if (argument == projection.operation.patch) return 'patch';
+    if (argument == projection.operation.having) return 'having';
     return projection.operation.kind == GLOperationKind.insertMany ? glDocumentsSlot : glDocumentSlot;
   }
 
@@ -513,6 +517,8 @@ class DartDataSerializer {
       case GLOperationKind.upsert:
       case GLOperationKind.deleteMany:
         return grammar.types[field.type.token]!.codeName;
+      case GLOperationKind.aggregate:
+        return field.type.isList ? 'List<$result>' : result!;
       case GLOperationKind.native:
         final native = projection.operation.native!;
         if (native.returnsDocuments) return field.type.isList ? 'List<$result>' : '$result?';
@@ -533,6 +539,7 @@ class DartDataSerializer {
 
   String _operationMethod(GLDataProjection projection) {
     final native = projection.operation.native != null;
+    final aggregate = projection.operation.aggregate != null;
     final writes = projection.operation.native?.command.isWrite ?? false;
     final command = 'GLDbBinder.bind(${_constantName(projection)}, variables)';
     final arguments = _arguments(projection);
@@ -549,11 +556,12 @@ class DartDataSerializer {
             ..._guardNative(projection),
           ] else ...[
             ..._bindFilter(projection),
+            ..._bindHaving(projection),
             ..._bindPatch(projection),
             ..._bindDocument(projection),
             ..._bindOptions(projection),
           ],
-          'final result = await _adapter.execute(${native ? "{'native': ${writes ? 'bound' : command}}" : command});',
+          'final result = await _adapter.execute(${native || aggregate ? "{'native': ${writes ? 'bound' : command}}" : command});',
           ..._decode(projection),
         ]);
   }
@@ -585,6 +593,12 @@ class DartDataSerializer {
         _throwIf('where == null || GLQuery.matchesAll(where)', '${methodName(projection)}: the filter is empty or matches every document'),
       "variables['filter'] = where;",
     ];
+  }
+
+  List<String> _bindHaving(GLDataProjection projection) {
+    final having = projection.operation.having;
+    if (!projection.passes(having)) return const [];
+    return ["variables['$glHavingSlot'] = ${having!.type.nullable ? 'having?.toStore()' : 'having.toStore()'};"];
   }
 
   String _nativeValue(GLDataProjection projection, GLArgumentDefinition argument, String name) {
@@ -635,6 +649,7 @@ class DartDataSerializer {
     return [
       'final store = options?.toStore();',
       "variables['options'] = store;",
+      if (projection.operation.aggregate?.grouped ?? false) "variables['$glSortDocumentSlot'] = GLDbBinder.sortDocument(store?['sort']);",
       if (projection.operation.kind == GLOperationKind.findOne)
         "variables['$glMatchLimitSlot'] = store != null && store['sort'] != null ? 1 : 2;",
     ];
@@ -689,6 +704,12 @@ class DartDataSerializer {
         return [
           'final upsertedId = $read;',
           "return ${_returnType(projection)}.fromJson({...result, 'upsertedId': upsertedId?.toString()});",
+        ];
+      case GLOperationKind.aggregate:
+        if (field.type.isList) return [_decodeAll(type!, 'GLDbBinder.documents(result)')];
+        return [
+          'final documents = GLDbBinder.documents(result);',
+          'return $type.fromStore(${_utils.ternaryOp(condition: 'documents.isEmpty', positiveStatement: _dartLiteral(operation.aggregate!.emptyRow), negativeStatement: 'documents.first')});',
         ];
       case GLOperationKind.native:
         final native = operation.native!;

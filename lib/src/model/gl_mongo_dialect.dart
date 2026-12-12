@@ -1,4 +1,5 @@
 import 'package:graphlink/src/model/gl_store_dialect.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_aggregate_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_data_projection_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
@@ -57,9 +58,158 @@ class GLMongoDialect extends GLStoreDialect {
         return {'findOneAndUpdate': collection, ...filter, ...update, ...fields, ...sort};
       case GLOperationKind.deleteOne:
         return {'findOneAndDelete': collection, ...filter, ...fields, ...sort};
+      case GLOperationKind.aggregate:
+        return _aggregate(projection);
       case GLOperationKind.native:
         throw StateError('a native operation has its own command');
     }
+  }
+
+  Map<String, Object> _aggregate(GLDataProjection projection) {
+    final operation = projection.operation;
+    final aggregate = operation.aggregate!;
+    final keys = aggregate.keys;
+    final accumulators = aggregate.accumulators;
+    final group = <String, Object>{
+      // Without a key, one group for every document; a constant, since a null would be left out of the command.
+      mongoIdName: keys.isEmpty ? 0 : {for (var i = 0; i < keys.length; i++) 'k$i': _key(keys[i])},
+      for (var i = 0; i < accumulators.length; i++) 'a$i': _accumulator(accumulators[i]),
+    };
+    final project = <String, Object>{
+      mongoIdName: 0,
+      for (var i = 0; i < keys.length; i++) keys[i].resultField.name.token: '\$$mongoIdName.k$i',
+      for (var i = 0; i < accumulators.length; i++) accumulators[i].resultField.name.token: _result(accumulators[i], 'a$i'),
+    };
+    return {
+      'aggregate': projection.collection,
+      'pipeline': [
+        if (projection.passes(operation.filter)) {r'$match': glSlot(glFilterSlot)},
+        {r'$group': group},
+        {r'$project': project},
+        if (projection.passes(operation.having)) {r'$match': glSlot(glHavingSlot)},
+        if (aggregate.grouped) ...[
+          {r'$sort': glSlot(glSortDocumentSlot)},
+          {r'$skip': glSlot(glSkipSlot)},
+          {r'$limit': glSlot(glLimitSlot)},
+        ],
+      ],
+    };
+  }
+
+  Object _key(GLGroupKey key) {
+    final path = '\$${key.storedPath}';
+    if (key.kind == GLGroupKeyKind.plain) return path;
+    final date = _date(key, path);
+    if (key.kind == GLGroupKeyKind.part) return _part(key, date);
+    final cut = {
+      r'$dateTrunc': _zoned(key, {'date': date, 'unit': key.unit!.toLowerCase(), if (key.unit == 'WEEK') 'startOfWeek': 'monday'})
+    };
+    switch (key.dateForm!) {
+      case GLDateForm.date:
+        return cut;
+      case GLDateForm.isoDate:
+        return {r'$dateToString': {'date': cut, 'format': _isoFormat}};
+      case GLDateForm.epochMillis:
+        return {r'$toLong': cut};
+      case GLDateForm.epochSeconds:
+        return {r'$toLong': {r'$divide': [{r'$toLong': cut}, 1000]}};
+    }
+  }
+
+  static const _isoFormat = '%Y-%m-%d';
+
+  Object _date(GLGroupKey key, String path) {
+    switch (key.dateForm!) {
+      case GLDateForm.date:
+        return path;
+      case GLDateForm.isoDate:
+        return {r'$dateFromString': {'dateString': path, 'format': _isoFormat}};
+      case GLDateForm.epochMillis:
+        return {r'$toDate': path};
+      case GLDateForm.epochSeconds:
+        return {r'$toDate': {r'$multiply': [path, 1000]}};
+    }
+  }
+
+  Map<String, Object> _zoned(GLGroupKey key, Map<String, Object> operands) =>
+      key.usesTimeZone ? {...operands, 'timezone': glSlot(glTimeZoneSlot)} : operands;
+
+  static const _parts = {
+    'YEAR': r'$year',
+    'ISO_WEEK_YEAR': r'$isoWeekYear',
+    'MONTH': r'$month',
+    'ISO_WEEK': r'$isoWeek',
+    'DAY_OF_MONTH': r'$dayOfMonth',
+    'DAY_OF_WEEK': r'$isoDayOfWeek',
+    'DAY_OF_YEAR': r'$dayOfYear',
+    'HOUR': r'$hour',
+  };
+
+  /// MongoDB has no quarter part.
+  Object _part(GLGroupKey key, Object date) {
+    Map<String, Object> of(String operator) => {operator: _zoned(key, {'date': date})};
+    if (key.unit != 'QUARTER') return of(_parts[key.unit]!);
+    return {
+      r'$toInt': {
+        r'$ceil': {
+          r'$divide': [of(r'$month'), 3]
+        }
+      }
+    };
+  }
+
+  static const _missing = ['missing', 'null'];
+
+  Object _accumulator(GLAccumulator accumulator) {
+    final path = '\$${accumulator.storedPath}';
+    switch (accumulator.fn) {
+      case GLAggregateFn.count:
+        if (accumulator.storedPath == null) return {r'$sum': 1};
+        return {
+          r'$sum': {
+            r'$cond': [_isAbsent(path), 0, 1]
+          }
+        };
+      case GLAggregateFn.countDistinct:
+      case GLAggregateFn.collectDistinct:
+        return {r'$addToSet': path};
+      case GLAggregateFn.sum:
+        return {r'$sum': path};
+      case GLAggregateFn.avg:
+        return {r'$avg': path};
+      case GLAggregateFn.min:
+        return {r'$min': path};
+      case GLAggregateFn.max:
+        return {r'$max': path};
+      case GLAggregateFn.stdDevPop:
+        return {r'$stdDevPop': path};
+      case GLAggregateFn.stdDevSamp:
+        return {r'$stdDevSamp': path};
+      case GLAggregateFn.collect:
+        return {r'$push': path};
+    }
+  }
+
+  Map<String, Object> _isAbsent(String value) => {
+        r'$in': [
+          {r'$type': value},
+          _missing
+        ]
+      };
+
+  Object _result(GLAccumulator accumulator, String name) {
+    final path = '\$$name';
+    if (!accumulator.fn.collects && accumulator.fn != GLAggregateFn.countDistinct) return path;
+    final present = {
+      r'$filter': {
+        'input': path,
+        'as': 'value',
+        'cond': {
+          r'$not': [_isAbsent(r'$$value')]
+        }
+      }
+    };
+    return accumulator.fn == GLAggregateFn.countDistinct ? {r'$size': present} : present;
   }
 
   @override

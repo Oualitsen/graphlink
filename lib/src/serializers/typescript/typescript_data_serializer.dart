@@ -522,6 +522,8 @@ class TypeScriptDataSerializer {
       case GLOperationKind.upsert:
       case GLOperationKind.deleteMany:
         return grammar.types[field.type.token]!.codeName;
+      case GLOperationKind.aggregate:
+        throw UnsupportedError('aggregations are not generated for typescript yet');
       case GLOperationKind.native:
         final native = projection.operation.native!;
         if (native.returnsDocuments) return field.type.isList ? '$result[]' : '$result | null';
@@ -709,6 +711,8 @@ class TypeScriptDataSerializer {
           'const upsertedId = $read;',
           'return ${_returnType(projection)}.fromJson({ ...result, upsertedId: upsertedId == null ? null : String(upsertedId) });',
         ];
+      case GLOperationKind.aggregate:
+        throw UnsupportedError('aggregations are not generated for typescript yet');
       case GLOperationKind.native:
         final native = operation.native!;
         if (native.command == GLNativeCommand.count) return ['return Number(result["n"]);'];

@@ -513,6 +513,8 @@ class GoDataSerializer {
       case GLOperationKind.upsert:
       case GLOperationKind.deleteMany:
         return grammar.types[field.type.token]!.codeName;
+      case GLOperationKind.aggregate:
+        throw UnsupportedError('aggregations are not generated for go yet');
       case GLOperationKind.native:
         final native = projection.operation.native!;
         if (native.returnsDocuments) return field.type.isList ? '[]$result' : '*$result';
@@ -725,6 +727,8 @@ class GoDataSerializer {
           _utils.ifStatement(condition: 'upsertedId != nil', ifBlockStatements: ['result["upsertedId"] = fmt.Sprint(upsertedId)']),
           'return ${_returnType(projection)}FromJson(result)',
         ];
+      case GLOperationKind.aggregate:
+        throw UnsupportedError('aggregations are not generated for go yet');
       case GLOperationKind.native:
         final native = operation.native!;
         if (native.command == GLNativeCommand.count) return ['return glInt(result["n"])'];
