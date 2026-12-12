@@ -390,15 +390,18 @@ class JavaDataSerializer {
       utils.createClass(className: name, statements: [
         'private final List<Object> sort = new ArrayList<>();',
         if (options.paging) ...['private Integer limit;', 'private Integer skip;'],
+        if (options.timezone) 'private String timezone;',
         '',
         setter('sort', ['${options.sortFields.codeName} field', '$direction direction'],
             ['sort.add(Arrays.asList(field.value(), direction.value()));']),
         if (options.paging)
           for (final paging in ['limit', 'skip']) setter(paging, ['Integer $paging'], ['this.$paging = $paging;']),
+        if (options.timezone) setter('timezone', ['String timezone'], ['this.timezone = timezone;']),
         utils.createMethod(returnType: 'public $_map', methodName: 'toStore', statements: [
           '$_map options = new LinkedHashMap<>();',
           'options.put("sort", sort.isEmpty() ? null : new ArrayList<>(sort));',
           if (options.paging) ...['options.put("limit", limit);', 'options.put("skip", skip);'],
+          if (options.timezone) 'options.put("timezone", timezone);',
           'return options;',
         ]),
       ]),
@@ -517,6 +520,7 @@ class JavaDataSerializer {
     if (projection.operation.native != null) return argument.token.replaceFirst(r'$', '');
     if (argument == projection.operation.filter) return 'filter';
     if (argument == projection.operation.patch) return 'patch';
+    if (argument == projection.operation.having) return 'having';
     return projection.operation.kind == GLOperationKind.insertMany ? glDocumentsSlot : glDocumentSlot;
   }
 
@@ -541,7 +545,7 @@ class JavaDataSerializer {
       case GLOperationKind.deleteMany:
         return grammar.types[field.type.token]!.codeName;
       case GLOperationKind.aggregate:
-        throw UnsupportedError('aggregations are not generated for java yet');
+        return field.type.isList ? 'List<${projection.resultType!.codeName}>' : projection.resultType!.codeName;
       case GLOperationKind.native:
         return _nativeReturnType(projection);
     }
@@ -584,10 +588,13 @@ class JavaDataSerializer {
         : [
       '$_map variables = new LinkedHashMap<>();',
       ..._bindFilter(projection),
+      ..._bindHaving(projection),
       ..._bindPatch(projection),
       ..._bindDocument(projection),
       ..._bindOptions(projection),
-      '$_map result = adapter.execute(GLDbBinder.bind(${_constantName(projection)}, variables));',
+      projection.operation.aggregate != null
+          ? '$_map result = adapter.execute(GLDoc.of("native", GLDbBinder.bind(${_constantName(projection)}, variables)));'
+          : '$_map result = adapter.execute(GLDbBinder.bind(${_constantName(projection)}, variables));',
       ..._decode(projection, returnType),
     ];
     String method(List<String> args, List<String> statements) => utils.createMethod(
@@ -616,6 +623,12 @@ class JavaDataSerializer {
             '$name: the filter is empty or matches every document'),
       'variables.put("filter", where);',
     ];
+  }
+
+  List<String> _bindHaving(GLDataProjection projection) {
+    final having = projection.operation.having;
+    if (!projection.passes(having)) return const [];
+    return ['variables.put("$glHavingSlot", having == null ? null : having.toStore());'];
   }
 
   /// An argument as the store holds it: tagged when its type has a tag, and `ID` as the `@glId` of the entity.
@@ -728,6 +741,8 @@ class JavaDataSerializer {
     return [
       '$_map store = options == null ? null : options.toStore();',
       'variables.put("options", store);',
+      if (projection.operation.aggregate?.grouped ?? false)
+        'variables.put("$glSortDocumentSlot", GLDbBinder.sortDocument(store == null ? null : store.get("sort")));',
       if (projection.operation.kind == GLOperationKind.findOne) ...[
         'boolean sorted = store != null && store.get("sort") != null;',
         'variables.put("$glMatchLimitSlot", sorted ? 1 : 2);',
@@ -788,7 +803,22 @@ class JavaDataSerializer {
           'return ids;',
         ];
       case GLOperationKind.aggregate:
-        throw UnsupportedError('aggregations are not generated for java yet');
+        final type = projection.resultType!.codeName;
+        if (projection.operation.field.type.isList) {
+          return [
+            '$returnType found = new ArrayList<>();',
+            utils.forEachLoop(
+                type: _map,
+                variable: 'document',
+                iterable: 'GLDbBinder.documents(result)',
+                statements: ['found.add($type.fromStore(document));']),
+            'return found;',
+          ];
+        }
+        return [
+          'List<$_map> documents = GLDbBinder.documents(result);',
+          'return $type.fromStore(documents.isEmpty() ? ${javaLiteral(projection.operation.aggregate!.emptyRow)} : documents.get(0));',
+        ];
       case GLOperationKind.native:
         return _decodeNative(projection, returnType);
       case GLOperationKind.updateMany:

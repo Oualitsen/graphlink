@@ -116,6 +116,18 @@ public final class GLDbBinder {
         }
     }
 
+    public static Object sortDocument(Object pairs) {
+        if (!(pairs instanceof List)) {
+            return null;
+        }
+        Map<String, Object> sorted = new LinkedHashMap<>();
+        for (Object pair : (List<?>) pairs) {
+            List<?> entry = (List<?>) pair;
+            sorted.put((String) entry.get(0), entry.get(1));
+        }
+        return sorted.isEmpty() ? null : sorted;
+    }
+
     @SuppressWarnings("unchecked")
     public static Map<String, Object> document(Map<String, Object> result) {
         return (Map<String, Object>) result.get("document");
