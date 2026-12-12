@@ -334,12 +334,13 @@ class GoDataSerializer {
     String setter(String method, List<String> arguments, List<String> statements) =>
         _method('o *$name', method, arguments, '*$name', [...statements, 'return o']);
     return _file([
-      _utils.structDecl(name, ['sorts []any', if (options.paging) ...['limit *int', 'skip *int']]),
+      _utils.structDecl(name, ['sorts []any', if (options.paging) ...['limit *int', 'skip *int'], if (options.timezone) 'timezone *string']),
       _utils.createMethod(methodName: 'New$name', returnType: '*$name', statements: ['return &$name{}']),
       setter('Sort', ['field ${options.sortFields.codeName}', 'direction $direction'],
           ['o.sorts = append(o.sorts, []any{string(field), int(direction)})']),
       if (options.paging)
         for (final paging in ['Limit', 'Skip']) setter(paging, ['n int'], ['o.${paging.toLowerCase()} = &n']),
+      if (options.timezone) setter('Timezone', ['zone string'], ['o.timezone = &zone']),
       _method('o *$name', 'ToStore', [], _doc, [
         _utils.ifStatement(condition: 'o == nil', ifBlockStatements: ['return nil']),
         'store := $_doc{}',
@@ -347,6 +348,8 @@ class GoDataSerializer {
         if (options.paging)
           for (final paging in ['limit', 'skip'])
             _utils.ifStatement(condition: 'o.$paging != nil', ifBlockStatements: ['store["$paging"] = *o.$paging']),
+        if (options.timezone)
+          _utils.ifStatement(condition: 'o.timezone != nil', ifBlockStatements: ['store["timezone"] = *o.timezone']),
         'return store',
       ]),
     ]);
@@ -489,6 +492,7 @@ class GoDataSerializer {
     if (projection.operation.native != null) return _slot(argument);
     if (argument == projection.operation.filter) return 'filter';
     if (argument == projection.operation.patch) return 'patch';
+    if (argument == projection.operation.having) return 'having';
     return projection.operation.kind == GLOperationKind.insertMany ? glDocumentsSlot : glDocumentSlot;
   }
 
@@ -514,7 +518,7 @@ class GoDataSerializer {
       case GLOperationKind.deleteMany:
         return grammar.types[field.type.token]!.codeName;
       case GLOperationKind.aggregate:
-        throw UnsupportedError('aggregations are not generated for go yet');
+        return field.type.isList ? '[]$result' : result!;
       case GLOperationKind.native:
         final native = projection.operation.native!;
         if (native.returnsDocuments) return field.type.isList ? '[]$result' : '*$result';
@@ -540,6 +544,7 @@ class GoDataSerializer {
 
   String _operation(String className, GLDataProjection projection) {
     final native = projection.operation.native != null;
+    final aggregate = projection.operation.aggregate != null;
     final writes = projection.operation.native?.command.isWrite ?? false;
     final options = grammar.optionsTypeOf(projection.operation);
     final returnType = _returnType(projection);
@@ -558,11 +563,12 @@ class GoDataSerializer {
         ..._guardNative(projection, zero),
       ] else ...[
         ..._bindFilter(projection, zero),
+        ..._bindHaving(projection, zero),
         ..._bindPatch(projection, zero),
         ..._bindDocument(projection, zero),
         ..._bindOptions(projection),
       ],
-      'result, err := c.adapter.Execute(ctx, ${native ? '$_doc{"native": ${writes ? 'bound' : command}}' : command})',
+      'result, err := c.adapter.Execute(ctx, ${native || aggregate ? '$_doc{"native": ${writes ? 'bound' : command}}' : command})',
       _fail(zero),
       ..._decode(className, projection, zero),
     ]);
@@ -606,6 +612,13 @@ class GoDataSerializer {
             '${projection.query.tokenInfo.token}: the filter is empty or matches every document'),
       'variables["filter"] = where',
     ];
+  }
+
+  List<String> _bindHaving(GLDataProjection projection, String zero) {
+    final having = projection.operation.having;
+    if (!projection.passes(having)) return const [];
+    final store = ['value, err := having.ToStore()', _fail(zero), 'variables["$glHavingSlot"] = value'];
+    return [having!.type.nullable ? _utils.ifStatement(condition: 'having != nil', ifBlockStatements: store) : _utils.braces('', store).trimLeft()];
   }
 
   List<String> _bindNative(GLDataProjection projection, String zero) => [
@@ -670,6 +683,7 @@ class GoDataSerializer {
     return [
       'store := options.ToStore()',
       'variables["options"] = store',
+      if (projection.operation.aggregate?.grouped ?? false) 'variables["$glSortDocumentSlot"] = GLDbSortDocument(store["sort"])',
       if (projection.operation.kind == GLOperationKind.findOne)
         _utils.ifStatement(
           condition: 'store != nil && store["sort"] != nil',
@@ -728,7 +742,13 @@ class GoDataSerializer {
           'return ${_returnType(projection)}FromJson(result)',
         ];
       case GLOperationKind.aggregate:
-        throw UnsupportedError('aggregations are not generated for go yet');
+        if (field.type.isList) return ['return GLDbDecodeAll(GLDbDocuments(result), ${type}FromStore)'];
+        return [
+          'documents := GLDbDocuments(result)',
+          'document := ${_goLiteral(operation.aggregate!.emptyRow)}',
+          _utils.ifStatement(condition: 'len(documents) > 0', ifBlockStatements: ['document = documents[0]']),
+          'return ${type}FromStore(document)',
+        ];
       case GLOperationKind.native:
         final native = operation.native!;
         if (native.command == GLNativeCommand.count) return ['return glInt(result["n"])'];

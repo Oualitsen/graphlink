@@ -1,0 +1,32 @@
+{
+  "schemaPaths": [
+    "../schema/aggregate.graphql",
+    "../schema/aggregate_operations.graphql"
+  ],
+  "typeMappings": {
+    "DateTime": "string",
+    "Date": "string",
+    "ID": "string",
+    "Long": "int64",
+    "Millis": {
+      "type": "int64",
+      "db": {
+        "store": "long",
+        "epoch": "millis"
+      }
+    },
+    "Seconds": {
+      "type": "int64",
+      "db": {
+        "store": "long",
+        "epoch": "seconds"
+      }
+    }
+  },
+  "outputDir": "clients/aggregate",
+  "mongodbConfig": {
+    "go": {
+      "packageName": "aggregate"
+    }
+  }
+}
