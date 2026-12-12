@@ -49,6 +49,14 @@ export const GLDbBinder = {
     if (empty) throw new Error(`${operation}: the update changes nothing`);
   },
 
+  /** The `[field, direction]` pairs of the options of an operation, as the document a sort stage takes. */
+  sortDocument(pairs: unknown): Doc | null {
+    if (pairs == null) return null;
+    const sort: Doc = {};
+    for (const [field, direction] of pairs as [string, unknown][]) sort[field] = direction;
+    return Object.keys(sort).length === 0 ? null : sort;
+  },
+
   document(result: Doc): Doc | null {
     return (result['document'] as Doc | null | undefined) ?? null;
   },
