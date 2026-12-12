@@ -6,6 +6,7 @@ import 'package:graphlink/src/model/gl_field.dart';
 import 'package:graphlink/src/model/gl_type_definition.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/model/token_info.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_aggregate_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
@@ -53,9 +54,23 @@ extension GLGrammarSortExtension on GLParser {
       sortPaths.addAll(values);
       _addSortEnum(name, entity.tokenInfo, values.keys);
     }
+    for (final result in aggregateResultTypes) {
+      final values = {
+        for (final field in result.fields)
+          if (!(_aggregateFnOf(field)?.collects ?? false)) _value(field.name.token.toScreamingSnakeCase()): field.name.token
+      };
+      if (values.isEmpty) continue;
+      sortPaths.addAll(values);
+      _addSortEnum(sortFieldEnumName(result), result.tokenInfo, values.keys);
+    }
     final directions = {for (final entry in _sortDirections.entries) _value(entry.key): entry.value};
     sortOrders.addAll(directions);
     _addSortEnum(sortDirectionEnumName, entityTypes.first.tokenInfo, directions.keys);
+  }
+
+  GLAggregateFn? _aggregateFnOf(GLField field) {
+    final name = field.getDirectiveByName(glAggregate)?.getArgValueAsString(glAggregateFnArg);
+    return name == null ? null : GLAggregateFn.values.firstWhere((fn) => fn.directiveName == name);
   }
 
   Iterable<_SortKey> _sortKeys(

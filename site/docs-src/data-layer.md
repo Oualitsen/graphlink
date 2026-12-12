@@ -158,6 +158,55 @@ String id = db.mutations.createOrder(OrderInput.builder()
 List<Order> paid = db.queries.findOrders(new OrderFilter().status(OrderStatus.PAID));
 ```
 
+## Aggregations
+
+A result type declares one row of the result: each field is a group key (`@glGroupBy`) or a computed value
+(`@glAggregate`). A `Query` field returning it is an aggregation. With at least one key it returns `[R!]!`, one row per
+group; with none it returns `R!`, one row for everything.
+
+```graphql
+type CustomerRevenue {
+  customerId: String  @glGroupBy(field: "customerId")
+  orders: Long!       @glAggregate(fn: COUNT)
+  total: Float!       @glAggregate(fn: SUM, field: "total")
+  average: Float      @glAggregate(fn: AVG, field: "total")
+}
+type MonthlyRevenue {
+  month: DateTime!    @glGroupBy(field: "createdAt", trunc: MONTH)
+  total: Float!       @glAggregate(fn: SUM, field: "total")
+}
+input CustomerRevenueFilter @glFilter(entity: "CustomerRevenue") { orders: Long total: Float }
+
+extend type Query @glData(entity: "Order") {
+  revenueByCustomer(filter: OrderFilter, having: CustomerRevenueFilter): [CustomerRevenue!]!
+  revenueByMonth(filter: OrderFilter): [MonthlyRevenue!]!
+}
+```
+
+```dart
+final top = await db.queries.revenueByCustomer(
+    filter: OrderFilter(status: OrderStatus.paid),
+    having: CustomerRevenueFilter(ordersFilter: GlLongFilter(gt: 5)),
+    options: GLRevenueByCustomerOptions().sort(GlCustomerRevenueSortField.total, GlSortDirection.desc).limit(10));
+final months = await db.queries.revenueByMonth(options: GLRevenueByMonthOptions().timezone('Europe/Paris'));
+```
+
+- `field:` is a path on the entity (`"address.city"`). Several keys group by their combination; a missing and a null value
+  form one `null` group.
+- Functions: `COUNT` (rows, or the values of a field), `COUNT_DISTINCT`, `SUM`, `AVG`, `MIN`, `MAX`, `STD_DEV_POP`,
+  `STD_DEV_SAMP`, `COLLECT`, `COLLECT_DISTINCT`. `AVG`, `MIN`, `MAX` and `STD_DEV_*` are null when no value is left, so
+  their field must be nullable. `COLLECT` has no promised order.
+- `trunc:` (`YEAR`, `QUARTER`, `MONTH`, `WEEK`, `DAY`, `HOUR`, `MINUTE`) keeps the bucket start, written back in the
+  field's stored form; `part:` (`YEAR`, `ISO_WEEK_YEAR`, `QUARTER`, `MONTH`, `ISO_WEEK`, `DAY_OF_MONTH`, `DAY_OF_WEEK`,
+  `DAY_OF_YEAR`, `HOUR`) gives one component as `Int`. Weeks are ISO (Monday first). The dates are cut in UTC unless the
+  options say `timezone('Europe/Paris')`. `trunc:` needs MongoDB 5.0.
+- Dates: `DateTime`, `Date`, or a scalar stored as a number declares its unit in `typeMappings`:
+  `"db": { "store": "long", "epoch": "millis" }` (or `"seconds"`).
+- A filter of the result type (`@glFilter(entity: "CustomerRevenue")`) runs after the grouping, like `HAVING`.
+- Grouped results take `sort`, `skip` and `limit` options. Nothing matching gives an empty list, or for a result with no
+  key one row: counts and sums `0`, collections empty, the others `null`.
+- The whole result type is always returned; selecting part of it is an error. Aggregations are generated for Dart so far.
+
 ## Resolved fields
 
 A `@glResolved` field is not stored. GraphLink fills it when an operation selects it, with one query per field and

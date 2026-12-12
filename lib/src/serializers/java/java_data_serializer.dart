@@ -540,6 +540,8 @@ class JavaDataSerializer {
       case GLOperationKind.upsert:
       case GLOperationKind.deleteMany:
         return grammar.types[field.type.token]!.codeName;
+      case GLOperationKind.aggregate:
+        throw UnsupportedError('aggregations are not generated for java yet');
       case GLOperationKind.native:
         return _nativeReturnType(projection);
     }
@@ -785,6 +787,8 @@ class JavaDataSerializer {
               statements: ['ids.add(${_readId(projection, 'id')});']),
           'return ids;',
         ];
+      case GLOperationKind.aggregate:
+        throw UnsupportedError('aggregations are not generated for java yet');
       case GLOperationKind.native:
         return _decodeNative(projection, returnType);
       case GLOperationKind.updateMany:

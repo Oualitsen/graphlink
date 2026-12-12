@@ -55,6 +55,12 @@ Future<Set<String>> generateDatabaseClasses(GLParser parser, GeneratorConfig con
         '${field.entity.token}.${field.field.name.token}: $glResolved fields are only generated for Java, Kotlin, TypeScript, Python, Go and Dart so far',
         info: field.field.name);
   }
+  final aggregation = parser.dataOperations.values.where((o) => o.aggregate != null).firstOrNull;
+  if (aggregation != null && language is! DartClientConfig) {
+    throw ParseException(
+        '${aggregation.field.name.token}: aggregations are only generated for Dart so far',
+        info: aggregation.field.name);
+  }
   final output = _DatabaseOutput(config.outputDir, hashComments: language is PythonClientConfig);
   if (language is JavaClientConfig) {
     _java(parser, config, language, output);

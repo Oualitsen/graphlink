@@ -51,6 +51,16 @@ class GLDbBinder {
     if (empty) throw GLDbException('$operation: the update changes nothing');
   }
 
+  /// The `[field, direction]` pairs of the options of an operation, as the document a sort stage takes.
+  static Map<String, dynamic>? sortDocument(Object? pairs) {
+    if (pairs == null) return null;
+    final sort = <String, dynamic>{};
+    for (final pair in pairs as List<dynamic>) {
+      sort[(pair as List<dynamic>)[0] as String] = pair[1];
+    }
+    return sort.isEmpty ? null : sort;
+  }
+
   static Map<String, dynamic>? document(Map<String, dynamic> result) => result['document'] as Map<String, dynamic>?;
 
   static List<Map<String, dynamic>> documents(Map<String, dynamic> result) =>

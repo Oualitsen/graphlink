@@ -533,6 +533,8 @@ class PythonDataSerializer {
       case GLOperationKind.upsert:
       case GLOperationKind.deleteMany:
         return grammar.types[field.type.token]!.codeName;
+      case GLOperationKind.aggregate:
+        throw UnsupportedError('aggregations are not generated for python yet');
       case GLOperationKind.native:
         final native = projection.operation.native!;
         if (native.returnsDocuments) return field.type.isList ? 'List[$result]' : 'Optional[$result]';
@@ -711,6 +713,8 @@ class PythonDataSerializer {
           'upserted_id = $read',
           'return ${_returnType(projection)}.from_json({**result, "upsertedId": ${_utils.nullSafe('upserted_id', 'str(upserted_id)', true)}})',
         ];
+      case GLOperationKind.aggregate:
+        throw UnsupportedError('aggregations are not generated for python yet');
       case GLOperationKind.native:
         final native = operation.native!;
         if (native.command == GLNativeCommand.count) return ['return int(result["n"])'];

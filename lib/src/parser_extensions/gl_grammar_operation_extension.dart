@@ -9,6 +9,7 @@ import 'package:graphlink/src/model/gl_type.dart';
 import 'package:graphlink/src/model/gl_type_definition.dart';
 import 'package:graphlink/src/model/token_info.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_aggregate_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_data_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
@@ -36,6 +37,9 @@ enum GLOperationKind {
   /// Deletes one document and returns it.
   deleteOne,
 
+  /// Groups the documents of an entity and computes values over each group.
+  aggregate,
+
   /// A command written in the schema.
   native
 }
@@ -50,6 +54,12 @@ class GLDataOperation {
   final GLTypeDefinition entity;
   final GLArgumentDefinition? filter;
   final GLArgumentDefinition? patch;
+
+  /// The filter of an aggregation's result, applied after the grouping.
+  final GLArgumentDefinition? having;
+
+  /// Set for [GLOperationKind.aggregate].
+  final GLAggregateOperation? aggregate;
 
   /// The input of an insert: one document, or a list of them.
   final GLArgumentDefinition? document;
@@ -66,6 +76,8 @@ class GLDataOperation {
   const GLDataOperation(this.field, this.kind, this.entity,
       {this.filter,
       this.patch,
+      this.having,
+      this.aggregate,
       this.document,
       this.rejectsEmptyFilter = false,
       this.native,
@@ -85,6 +97,8 @@ class GLDataOperation {
       case GLOperationKind.updateOne:
       case GLOperationKind.deleteOne:
         return GLOperationOptions.sort;
+      case GLOperationKind.aggregate:
+        return aggregate!.grouped ? GLOperationOptions.paging : GLOperationOptions.none;
       default:
         return GLOperationOptions.none;
     }
@@ -119,7 +133,10 @@ class GLOptionsType {
   final GLEnumDefinition sortFields;
   final bool paging;
 
-  const GLOptionsType(this.name, this.sortFields, {required this.paging});
+  /// The options take the IANA name of the time zone the dates of the groups are cut in.
+  final bool timezone;
+
+  const GLOptionsType(this.name, this.sortFields, {required this.paging, this.timezone = false});
 }
 
 const _guardedKinds = {
@@ -181,11 +198,19 @@ extension GLGrammarOperationExtension on GLParser {
           }
           continue;
         }
+        if (isAggregateField(field)) {
+          final operation =
+              classifyAggregate(root.token, field, _targetOf('${root.token}.${field.name.token}', field), query: type == GLQueryType.query);
+          dataOperations[field] = operation;
+          _addOptionsType(field, operation, (message) =>
+              throw ParseException('${root.token}.${field.name.token}: $message', info: field.name));
+          continue;
+        }
         final signature = _signatureOf(root.token, field);
         final operation = type == GLQueryType.query ? _query(signature) : _mutation(signature);
         _checkEmptyFilterDirective(signature, operation);
         dataOperations[field] = operation;
-        _addOptionsType(signature, operation);
+        _addOptionsType(field, operation, signature.fail);
       }
     }
     // After every other operation, so that an input with a second role is seen.
@@ -234,15 +259,15 @@ extension GLGrammarOperationExtension on GLParser {
   }
 
 
-  void _addOptionsType(_Signature s, GLDataOperation operation) {
+  void _addOptionsType(GLField field, GLDataOperation operation, Never Function(String) fail) {
     if (operation.options == GLOperationOptions.none) return;
-    final field = s.field.name.token;
-    final name = 'GL${field[0].toUpperCase()}${field.substring(1)}Options';
+    final method = field.name.token;
+    final name = 'GL${method[0].toUpperCase()}${method.substring(1)}Options';
     final declared = getTokenByKey(name);
     if (declared != null) throw ParseException("'$name' is the name of a generated type", info: declared.tokenInfo);
-    if (optionsTypes.values.any((o) => o.name == name)) s.fail("another operation already needs the name '$name'");
-    optionsTypes[s.field] = GLOptionsType(name, enums[sortFieldEnumName(operation.entity)]!,
-        paging: operation.options == GLOperationOptions.paging);
+    if (optionsTypes.values.any((o) => o.name == name)) fail("another operation already needs the name '$name'");
+    optionsTypes[field] = GLOptionsType(name, enums[sortFieldEnumName(operation.aggregate?.resultType ?? operation.entity)]!,
+        paging: operation.options == GLOperationOptions.paging, timezone: operation.aggregate?.usesTimeZone ?? false);
   }
 
   bool _isEntityName(String name) {

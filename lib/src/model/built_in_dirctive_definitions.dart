@@ -155,6 +155,13 @@ const glData = "@glData";
 const glDataEntityArg = "entity";
 const glDataNativeArg = "native";
 const glDataNativeFileArg = "nativeFile";
+const glGroupBy = "@glGroupBy";
+const glGroupByFieldArg = "field";
+const glGroupByTruncArg = "trunc";
+const glGroupByPartArg = "part";
+const glAggregate = "@glAggregate";
+const glAggregateFnArg = "fn";
+const glAggregateFieldArg = "field";
 
 /// REST operations — see rest-client-specs.md.
 const glRest = "@glRest";

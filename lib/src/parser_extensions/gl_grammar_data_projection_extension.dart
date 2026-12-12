@@ -135,7 +135,9 @@ extension GLGrammarDataProjectionExtension on GLParser {
     final native = operation.native;
     final documents = native?.returnsDocuments ?? _documentKinds.contains(operation.kind);
     final returned = types[field.type.firstType.token];
-    final resultType = !documents || returned == null ? null : (isEntity(returned) ? rowTypeOf(returned) : returned);
+    final resultType = returned == null || !(documents || operation.kind == GLOperationKind.aggregate)
+        ? null
+        : (isEntity(returned) ? rowTypeOf(returned) : returned);
     return GLDataProjection(
         GLQueryDefinition(field.name, [], field.arguments, [], GLQueryType.query), null, operation,
         collection: collectionNameOf(operation.entity),
@@ -165,6 +167,12 @@ extension GLGrammarDataProjectionExtension on GLParser {
       final returned = operation.field.type.token;
       if (element.projectedType?.token != returned) fail('$returned is returned whole: select all of its fields');
       return GLDataProjection(query, element, operation, variables: variables, collection: collection);
+    }
+    if (operation.kind == GLOperationKind.aggregate) {
+      final returned = operation.field.type.firstType.token;
+      if (element.projectedType?.token != returned) fail('$returned is returned whole: select all of its fields');
+      return GLDataProjection(query, element, operation,
+          resultType: types[returned], variables: variables, collection: collection);
     }
     final nativeDocuments = operation.native?.returnsDocuments ?? false;
     if (nativeDocuments) {
