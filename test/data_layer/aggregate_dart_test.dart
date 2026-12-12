@@ -106,11 +106,11 @@ void main() {
     final other = GeneratorConfig.fromJson({
       'outputDir': directory.path,
       'typeMappings': {'DateTime': 'String', 'Date': 'String', 'Millis': 'int'},
-      'mongodbConfig': {'kotlin': {'packageName': 'com.example.db'}},
+      'mongodbConfig': {'swift': {'moduleName': 'Db'}},
     });
     final parser = createGrammar(other)..parse(schema, validate: false);
     parser.parse(buildExtraGql(parser, other)!);
     await expectLater(generateDatabaseClasses(parser, other, DateTime.now()),
-        throwsA(isA<ParseException>().having((e) => e.errorMessage, 'message', contains('aggregations are only generated for Dart, TypeScript, Python, Go and Java so far'))));
+        throwsA(isA<ParseException>().having((e) => e.errorMessage, 'message', contains('aggregations are only generated for Dart, TypeScript, Python, Go, Java and Kotlin so far'))));
   });
 }

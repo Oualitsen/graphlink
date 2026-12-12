@@ -298,15 +298,18 @@ class KotlinDataSerializer {
       _utils.kotlinClass(name: name, body: [
         'private val sort = ArrayList<Any?>()',
         if (options.paging) ...['private var limit: Int? = null', 'private var skip: Int? = null'],
+        if (options.timezone) 'private var timezone: String? = null',
         '',
         setter('sort', ['field: ${options.sortFields.codeName}', 'direction: $direction'],
             ['this.sort.add(listOf(field.value, direction.value))']),
         if (options.paging)
           for (final paging in ['limit', 'skip']) setter(paging, ['$paging: Int?'], ['this.$paging = $paging']),
+        if (options.timezone) setter('timezone', ['timezone: String?'], ['this.timezone = timezone']),
         _utils.createMethod(returnType: _map, methodName: 'toStore', statements: [
           'val options = LinkedHashMap<String, Any?>()',
           'options["sort"] = if (this.sort.isEmpty()) null else ArrayList(this.sort)',
           if (options.paging) ...['options["limit"] = this.limit', 'options["skip"] = this.skip'],
+          if (options.timezone) 'options["timezone"] = this.timezone',
           'return options',
         ]),
       ]),
@@ -400,6 +403,7 @@ class KotlinDataSerializer {
     if (projection.operation.native != null) return argument.token.replaceFirst(r'$', '');
     if (argument == projection.operation.filter) return 'filter';
     if (argument == projection.operation.patch) return 'patch';
+    if (argument == projection.operation.having) return 'having';
     return projection.operation.kind == GLOperationKind.insertMany ? glDocumentsSlot : glDocumentSlot;
   }
 
@@ -426,7 +430,8 @@ class KotlinDataSerializer {
       case GLOperationKind.deleteMany:
         return grammar.types[field.type.token]!.codeName;
       case GLOperationKind.aggregate:
-        throw UnsupportedError('aggregations are not generated for kotlin yet');
+        final type = projection.resultType!.codeName;
+        return field.type.isList ? 'List<$type>' : type;
       case GLOperationKind.native:
         final native = projection.operation.native!;
         if (native.returnsDocuments) {
@@ -446,6 +451,7 @@ class KotlinDataSerializer {
       if (options != null) 'options: ${options.name}? = null',
     ];
     final native = projection.operation.native != null;
+    final aggregate = projection.operation.aggregate != null;
     final writes = projection.operation.native?.command.isWrite ?? false;
     final command = 'GLDbBinder.bind(${_constantName(projection)}, variables)';
     return [
@@ -457,11 +463,12 @@ class KotlinDataSerializer {
           ..._guardNative(projection),
         ] else ...[
           ..._bindFilter(projection),
+          ..._bindHaving(projection),
           ..._bindPatch(projection),
           ..._bindDocument(projection),
           ..._bindOptions(projection),
         ],
-        'val result = adapter.execute(${native ? 'mapOf("native" to ${writes ? 'bound' : command})' : command})',
+        'val result = adapter.execute(${native || aggregate ? 'mapOf("native" to ${writes ? 'bound' : command})' : command})',
         ..._decode(projection),
       ]),
     ];
@@ -545,11 +552,19 @@ class KotlinDataSerializer {
     ];
   }
 
+  List<String> _bindHaving(GLDataProjection projection) {
+    final having = projection.operation.having;
+    if (!projection.passes(having)) return const [];
+    return ['variables["$glHavingSlot"] = having?.toStore()'];
+  }
+
   List<String> _bindOptions(GLDataProjection projection) {
     if (grammar.optionsTypeOf(projection.operation) == null) return const [];
     return [
       'val store = options?.toStore()',
       'variables["options"] = store',
+      if (projection.operation.aggregate?.grouped ?? false)
+        'variables["$glSortDocumentSlot"] = GLDbBinder.sortDocument(store?.get("sort"))',
       if (projection.operation.kind == GLOperationKind.findOne)
         'variables["$glMatchLimitSlot"] = if (store?.get("sort") != null) 1 else 2',
     ];
@@ -616,7 +631,11 @@ class KotlinDataSerializer {
           'return ${_returnType(projection)}.fromJson(decoded)',
         ];
       case GLOperationKind.aggregate:
-        throw UnsupportedError('aggregations are not generated for kotlin yet');
+        if (field.type.isList) return [_decodeAll(resultType!, 'GLDbBinder.documents(result)')];
+        return [
+          'val documents = GLDbBinder.documents(result)',
+          'return $resultType.fromStore(${_utils.ternaryOp(condition: 'documents.isEmpty()', positiveStatement: kotlinLiteral(operation.aggregate!.emptyRow), negativeStatement: 'documents[0]')})',
+        ];
       case GLOperationKind.native:
         final native = operation.native!;
         if (native.command == GLNativeCommand.count) return [_count(field)];
