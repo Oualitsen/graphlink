@@ -30,6 +30,25 @@ func GLDbBind(template map[string]any, variables map[string]any) map[string]any 
 	return command
 }
 
+// GLDbSortDocument is the [field, direction] pairs of the options of an operation, as the ordered document a sort stage takes.
+func GLDbSortDocument(pairs any) any {
+	items, _ := GLDbPlain(pairs).([]any)
+	sorted := NewJsonObject()
+	for _, pair := range items {
+		entry, _ := GLDbPlain(pair).([]any)
+		if len(entry) != 2 {
+			continue
+		}
+		if key, ok := entry[0].(string); ok {
+			sorted.Set(key, entry[1])
+		}
+	}
+	if len(sorted.Keys()) == 0 {
+		return nil
+	}
+	return sorted
+}
+
 // glDbOrdered is an object of a native command, with its keys in the order written.
 func glDbOrdered(pairs ...any) JsonObject {
 	object := NewJsonObject()
