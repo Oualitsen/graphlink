@@ -217,7 +217,7 @@ extension GLGrammarCacheExtension on GLParser {
   }
 
   ///
-  /// The goal is check the existance of tags tageted by glCacheInvalidate directive
+  /// The goal is check the existence of tags tageted by glCacheInvalidate directive
   ///
 
   void checkGLCacheTags() {
