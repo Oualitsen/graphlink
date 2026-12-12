@@ -67,6 +67,15 @@ object GLDbBinder {
         require(!empty) { "$operation: the update changes nothing" }
     }
 
+    fun sortDocument(pairs: Any?): Map<String, Any?>? {
+        val sorted = LinkedHashMap<String, Any?>()
+        for (pair in pairs as? List<*> ?: return null) {
+            val entry = pair as List<*>
+            sorted[entry[0] as String] = entry[1]
+        }
+        return if (sorted.isEmpty()) null else sorted
+    }
+
     @Suppress("UNCHECKED_CAST")
     fun document(result: Map<String, Any?>): Map<String, Any?>? = result["document"] as Map<String, Any?>?
 

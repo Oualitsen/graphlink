@@ -1,0 +1,32 @@
+{
+  "schemaPaths": [
+    "../schema/aggregate.graphql",
+    "../schema/aggregate_operations.graphql"
+  ],
+  "typeMappings": {
+    "DateTime": "String",
+    "Date": "String",
+    "ID": "String",
+    "Long": "Long",
+    "Millis": {
+      "type": "Long",
+      "db": {
+        "store": "long",
+        "epoch": "millis"
+      }
+    },
+    "Seconds": {
+      "type": "Long",
+      "db": {
+        "store": "long",
+        "epoch": "seconds"
+      }
+    }
+  },
+  "outputDir": "src/main/kotlin/dev/graphlink/data/aggregate",
+  "mongodbConfig": {
+    "kotlin": {
+      "packageName": "dev.graphlink.data.aggregate"
+    }
+  }
+}
