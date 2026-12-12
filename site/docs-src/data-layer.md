@@ -205,7 +205,7 @@ final months = await db.queries.revenueByMonth(options: GLRevenueByMonthOptions(
 - A filter of the result type (`@glFilter(entity: "CustomerRevenue")`) runs after the grouping, like `HAVING`.
 - Grouped results take `sort`, `skip` and `limit` options. Nothing matching gives an empty list, or for a result with no
   key one row: counts and sums `0`, collections empty, the others `null`.
-- The whole result type is always returned; selecting part of it is an error. Aggregations are generated for Dart, TypeScript, Python and Go so far.
+- The whole result type is always returned; selecting part of it is an error. Aggregations are generated for Dart, TypeScript, Python, Go and Java so far.
 
 ## Resolved fields
 
