@@ -1,5 +1,5 @@
 OUTPUT = lib/generated
-CLIENTS = users complex resolved native nativew engine
+CLIENTS = users complex resolved native nativew engine aggregate
 include ../store.mk
 
 # Needs Node 18 or later.

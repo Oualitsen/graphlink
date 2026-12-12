@@ -111,6 +111,6 @@ void main() {
     final parser = createGrammar(other)..parse(schema, validate: false);
     parser.parse(buildExtraGql(parser, other)!);
     await expectLater(generateDatabaseClasses(parser, other, DateTime.now()),
-        throwsA(isA<ParseException>().having((e) => e.errorMessage, 'message', contains('aggregations are only generated for Dart so far'))));
+        throwsA(isA<ParseException>().having((e) => e.errorMessage, 'message', contains('aggregations are only generated for Dart and TypeScript so far'))));
   });
 }

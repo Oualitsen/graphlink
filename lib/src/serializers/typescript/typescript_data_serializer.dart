@@ -372,15 +372,18 @@ class TypeScriptDataSerializer {
         _utils.createClass(className: name, statements: [
           'private readonly sorts: unknown[] = [];',
           if (options.paging) ...['private limitValue: number | null = null;', 'private skipValue: number | null = null;'],
+          if (options.timezone) 'private timezoneValue: string | null = null;',
           '',
           setter('sort', ['field: ${options.sortFields.codeName}', 'direction: $direction'], ['this.sorts.push([field, direction]);']),
           if (options.paging)
             for (final paging in ['limit', 'skip'])
               setter(paging, ['$paging: number | null'], ['this.${paging}Value = $paging;']),
+          if (options.timezone) setter('timezone', ['timezone: string | null'], ['this.timezoneValue = timezone;']),
           _utils.createMethod(returnType: _doc, methodName: 'toStore', statements: [
             'return ${_utils.block([
                   'sort: this.sorts.length === 0 ? null : [...this.sorts],',
                   if (options.paging) ...['limit: this.limitValue,', 'skip: this.skipValue,'],
+                  if (options.timezone) 'timezone: this.timezoneValue,',
                 ])};',
           ]),
         ]),
@@ -498,6 +501,7 @@ class TypeScriptDataSerializer {
     if (projection.operation.native != null) return argument.token.replaceFirst(r'$', '');
     if (argument == projection.operation.filter) return 'filter';
     if (argument == projection.operation.patch) return 'patch';
+    if (argument == projection.operation.having) return 'having';
     return projection.operation.kind == GLOperationKind.insertMany ? glDocumentsSlot : glDocumentSlot;
   }
 
@@ -523,7 +527,7 @@ class TypeScriptDataSerializer {
       case GLOperationKind.deleteMany:
         return grammar.types[field.type.token]!.codeName;
       case GLOperationKind.aggregate:
-        throw UnsupportedError('aggregations are not generated for typescript yet');
+        return field.type.isList ? '$result[]' : result!;
       case GLOperationKind.native:
         final native = projection.operation.native!;
         if (native.returnsDocuments) return field.type.isList ? '$result[]' : '$result | null';
@@ -551,6 +555,7 @@ class TypeScriptDataSerializer {
 
   String _method(GLDataProjection projection) {
     final native = projection.operation.native != null;
+    final aggregate = projection.operation.aggregate != null;
     final writes = projection.operation.native?.command.isWrite ?? false;
     final command = 'GLDbBinder.bind(${_constantName(projection)}, variables)';
     return _utils.createMethod(
@@ -566,11 +571,12 @@ class TypeScriptDataSerializer {
             ..._guardNative(projection),
           ] else ...[
             ..._bindFilter(projection),
+            ..._bindHaving(projection),
             ..._bindPatch(projection),
             ..._bindDocument(projection),
             ..._bindOptions(projection),
           ],
-          'const result = await this.adapter.execute(${native ? '{ native: ${writes ? 'bound' : command} }' : command});',
+          'const result = await this.adapter.execute(${native || aggregate ? '{ native: ${writes ? 'bound' : command} }' : command});',
           ..._decode(projection),
         ]);
   }
@@ -603,6 +609,13 @@ class TypeScriptDataSerializer {
         _throwIf('where == null || GLQuery.matchesAll(where)', '${methodName(projection)}: the filter is empty or matches every document'),
       'variables["filter"] = where;',
     ];
+  }
+
+  List<String> _bindHaving(GLDataProjection projection) {
+    final having = projection.operation.having;
+    if (!projection.passes(having)) return const [];
+    final type = serializer.resolveCodeName(having!.type.token);
+    return ['variables["$glHavingSlot"] = having != null ? $type.toStore(having) : null;'];
   }
 
   String _nativeValue(GLDataProjection projection, GLArgumentDefinition argument, String name) {
@@ -656,6 +669,8 @@ class TypeScriptDataSerializer {
     return [
       'const store = options != null ? options.toStore() : null;',
       'variables["options"] = store;',
+      if (projection.operation.aggregate?.grouped ?? false)
+        'variables["$glSortDocumentSlot"] = GLDbBinder.sortDocument(store != null ? store["sort"] : null);',
       if (projection.operation.kind == GLOperationKind.findOne)
         'variables["$glMatchLimitSlot"] = store != null && store["sort"] != null ? 1 : 2;',
     ];
@@ -712,7 +727,11 @@ class TypeScriptDataSerializer {
           'return ${_returnType(projection)}.fromJson({ ...result, upsertedId: upsertedId == null ? null : String(upsertedId) });',
         ];
       case GLOperationKind.aggregate:
-        throw UnsupportedError('aggregations are not generated for typescript yet');
+        if (field.type.isList) return [_decodeAll(type!, 'GLDbBinder.documents(result)')];
+        return [
+          'const documents = GLDbBinder.documents(result);',
+          'return $type.fromStore(${_utils.ternaryOp(condition: 'documents.length === 0', positiveStatement: jsonEncode(operation.aggregate!.emptyRow), negativeStatement: 'documents[0]')});',
+        ];
       case GLOperationKind.native:
         final native = operation.native!;
         if (native.command == GLNativeCommand.count) return ['return Number(result["n"]);'];
