@@ -1,0 +1,290 @@
+import 'package:graphlink/src/model/gl_argument.dart';
+import 'package:graphlink/src/model/gl_field.dart';
+import 'package:graphlink/src/model/gl_store_dialect.dart';
+import 'package:graphlink/src/model/gl_type.dart';
+import 'package:graphlink/src/model/gl_type_definition.dart';
+import 'package:graphlink/src/model/new_parser/gl_parser.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
+
+const _numbers = {'Int', 'Long', 'Float'};
+const _taggedValues = {r'$oid', r'$date', r'$numberDecimal'};
+const _strings = {'String', 'ID'};
+final _positionalStep = RegExp(r'^(\d+|\$|\$\[[A-Za-z0-9]*\])$');
+
+class _Target {
+  final GLTypeDefinition owner;
+  final GLField field;
+  final bool element;
+
+  const _Target(this.owner, this.field, this.element);
+
+  GLType get type => element ? field.type.inlineType : field.type;
+
+  bool get required => !element && !field.type.nullable;
+
+  String get label => '${owner.token}.${field.name.token}';
+}
+
+extension GLGrammarNativeWriteTypesExtension on GLParser {
+  /// A native write must leave documents every read can decode: it may not remove or null a required stored field,
+  /// nor store a value of another type than the field declares.
+  void requireReadableNativeWrite(GLField field, GLTypeDefinition entity, Object? update, Never Function(String) fail) {
+    _NativeWriteTypes(this, field, entity, fail).update(update);
+  }
+}
+
+class _NativeWriteTypes {
+  final GLParser grammar;
+  final GLField field;
+  final GLTypeDefinition entity;
+  final Never Function(String) fail;
+
+  _NativeWriteTypes(this.grammar, this.field, this.entity, this.fail);
+
+  void update(Object? update) {
+    if (update is Map && !_isSlot(update)) {
+      for (final entry in update.entries) {
+        _operator(entry.key as String, entry.value);
+      }
+    } else if (update is List) {
+      for (final stage in update) {
+        if (stage is Map && !_isSlot(stage)) {
+          for (final entry in stage.entries) {
+            _stage(entry.key as String, entry.value);
+          }
+        }
+      }
+    }
+  }
+
+  void _operator(String name, Object? value) {
+    switch (name) {
+      case r'$unset':
+      case r'$rename':
+        if (value is Map && !_isSlot(value)) {
+          for (final key in value.keys) {
+            _remove(key as String);
+          }
+        }
+        return;
+      case r'$set':
+      case r'$setOnInsert':
+      case r'$min':
+      case r'$max':
+        if (_isSlot(value)) return _wholeInput(value as Map);
+        _eachKey(value, (path, target, one) => _value(one, target.type, target.label, path, expression: false));
+        return;
+      case r'$inc':
+      case r'$mul':
+        _eachKey(value, (path, target, one) {
+          if (target.element || target.field.type.isList || !_numbers.contains(target.type.firstType.token)) {
+            fail("'$path' is ${target.label}, which is not a number: $name needs a number field");
+          }
+          _value(one, target.type, target.label, path, expression: false);
+        });
+        return;
+      case r'$push':
+      case r'$addToSet':
+        _eachKey(value, (path, target, one) {
+          if (target.element || !target.field.type.isList) {
+            fail("'$path' is ${target.label}, which is not a list: $name needs a list field");
+          }
+          final each = one is Map && !_isSlot(one) ? one[r'$each'] : null;
+          if (each is List) {
+            for (final element in each) {
+              _value(element, target.type.inlineType, target.label, path, expression: false);
+            }
+          } else if (each != null) {
+            _value(each, target.type, target.label, path, expression: false);
+          } else {
+            _value(one, target.type.inlineType, target.label, path, expression: false);
+          }
+        });
+        return;
+    }
+  }
+
+  void _stage(String name, Object? value) {
+    if (name == r'$unset') {
+      final paths = value is String ? [value] : value is List ? value : const [];
+      for (final path in paths) {
+        if (path is String) _remove(path);
+      }
+    } else if (name == r'$set' || name == r'$addFields') {
+      _eachKey(value, (path, target, one) => _value(one, target.type, target.label, path, expression: true));
+    }
+  }
+
+  void _eachKey(Object? keys, void Function(String path, _Target target, Object? value) check) {
+    if (keys is! Map || _isSlot(keys)) return;
+    for (final entry in keys.entries) {
+      final target = _resolve(entry.key as String);
+      if (target != null) check(entry.key as String, target, entry.value);
+    }
+  }
+
+  void _remove(String path) {
+    final target = _resolve(path);
+    if (target != null && target.required) {
+      fail("'$path' would be removed, and ${target.label} is required: no read could decode the document");
+    }
+  }
+
+  _Target? _resolve(String path) {
+    var owner = entity;
+    GLField? current;
+    var element = false;
+    for (final part in path.split('.')) {
+      if (_positionalStep.hasMatch(part)) {
+        if (current == null || !current.type.isList) return null;
+        element = true;
+        continue;
+      }
+      if (current != null) {
+        if (current.type.isList && !element) return null;
+        final next = grammar.types[current.type.firstType.token];
+        if (next == null) return null;
+        owner = next;
+      }
+      final found = grammar
+          .storedFieldsOf(owner)
+          .where((f) => grammar.columnsPrefixOf(f) == null && grammar.storedNameOf(f) == part);
+      if (found.isEmpty) return null;
+      current = found.first;
+      element = false;
+    }
+    return current == null ? null : _Target(owner, current, element);
+  }
+
+  void _value(Object? value, GLType type, String label, String path, {required bool expression}) {
+    final problem = _misfit(value, type, expression);
+    if (problem != null) fail("'$path' is $label (${_describe(type)}): $problem");
+  }
+
+  String _describe(GLType type) => type.isList ? '[${_describe(type.inlineType)}${type.inlineType.nullable ? '' : '!'}]' : type.token;
+
+  String? _misfit(Object? value, GLType type, bool expression) {
+    if (value == null) return type.nullable ? null : 'null would leave a required field null, which no read can decode';
+    if (_isSlot(value)) {
+      final slot = _slotType((value as Map)[glSlotKey]);
+      if (slot == null || _fits(slot, type, <String>{})) return null;
+      return "the slot '${value[glSlotKey]}' (${_describe(slot)}) does not fit";
+    }
+    if (type.isList) {
+      if (value is! List) return expression && _isExpression(value) ? null : 'a list is expected';
+      for (final element in value) {
+        final problem = _misfit(element, type.inlineType, expression);
+        if (problem != null) return problem;
+      }
+      return null;
+    }
+    if (_isExpression(value) || (expression && value is String && value.startsWith(r'$'))) return null;
+    final token = type.firstType.token;
+    if (_strings.contains(token)) {
+      return value is String || (token == 'ID' && value is Map && _taggedValues.any(value.containsKey))
+          ? null
+          : 'a string is expected, got ${_kind(value)}';
+    }
+    if (token == 'Int' || token == 'Long') return value is int ? null : 'a whole number is expected, got ${_kind(value)}';
+    if (token == 'Float') return value is num ? null : 'a number is expected, got ${_kind(value)}';
+    if (token == 'Boolean') return value is bool ? null : 'a boolean is expected, got ${_kind(value)}';
+    if (grammar.enums.containsKey(token)) return value is String ? null : 'an enum value is expected, got ${_kind(value)}';
+    final embedded = grammar.types[token];
+    if (embedded != null) return _document(value, embedded, expression);
+    return null;
+  }
+
+  String? _document(Object? value, GLTypeDefinition type, bool expression) {
+    if (value is! Map) return 'an object is expected, got ${_kind(value)}';
+    final given = <String>{};
+    for (final entry in value.entries) {
+      final stored = grammar
+          .storedFieldsOf(type)
+          .where((f) => grammar.columnsPrefixOf(f) == null && grammar.storedNameOf(f) == entry.key);
+      if (stored.isEmpty) continue;
+      given.add(entry.key as String);
+      final problem = _misfit(entry.value, stored.first.type, expression);
+      if (problem != null) return '${type.token}.${stored.first.name.token}: $problem';
+    }
+    for (final stored in grammar.storedFieldsOf(type)) {
+      if (grammar.columnsPrefixOf(stored) != null || stored.type.nullable) continue;
+      if (!given.contains(grammar.storedNameOf(stored))) return '${type.token}.${stored.name.token} is required';
+    }
+    return null;
+  }
+
+  void _wholeInput(Map slot) {
+    final type = _slotType(slot[glSlotKey]);
+    final input = type == null || type.isList ? null : grammar.inputs[type.firstType.token];
+    if (input == null) return;
+    for (final inputField in input.fields) {
+      final name = grammar.storedNameOf(inputField);
+      final stored = grammar.storedFieldsOf(entity).where((f) => grammar.columnsPrefixOf(f) == null && grammar.storedNameOf(f) == name);
+      if (stored.isNotEmpty && !_fits(inputField.type, stored.first.type, <String>{})) {
+        fail("the input ${input.token} writes '$name' as ${_describe(inputField.type)}, and "
+            '${entity.token}.${stored.first.name.token} is ${_describe(stored.first.type)}');
+      }
+    }
+  }
+
+  /// Whether a value of type [from] can be stored in a field of type [to].
+  bool _fits(GLType from, GLType to, Set<String> visiting) {
+    if (from.isList != to.isList) return false;
+    if (from.isList) return _fits(from.inlineType, to.inlineType, visiting);
+    final a = from.firstType.token;
+    final b = to.firstType.token;
+    if (a == b) return true;
+    if (_strings.contains(a) && _strings.contains(b)) return true;
+    if (a == 'Int' && (b == 'Long' || b == 'Float')) return true;
+    if (a == 'Long' && b == 'Float') return true;
+    final input = grammar.inputs[a];
+    final embedded = grammar.types[b];
+    if (input == null || embedded == null || !visiting.add('$a>$b')) return false;
+    final given = <String>{};
+    for (final inputField in input.fields) {
+      final name = grammar.storedNameOf(inputField);
+      final stored = grammar.storedFieldsOf(embedded).where((f) => grammar.columnsPrefixOf(f) == null && grammar.storedNameOf(f) == name);
+      if (stored.isEmpty) continue;
+      given.add(name);
+      if (!_fits(inputField.type, stored.first.type, visiting)) return false;
+    }
+    return grammar.storedFieldsOf(embedded).every(
+        (f) => grammar.columnsPrefixOf(f) != null || f.type.nullable || given.contains(grammar.storedNameOf(f)));
+  }
+
+  GLType? _slotType(Object? slot) {
+    if (slot is! String) return null;
+    final parts = slot.split('.');
+    final arguments = field.arguments.where((GLArgumentDefinition a) => a.token.replaceFirst(r'$', '') == parts.first);
+    if (arguments.isEmpty) return null;
+    var type = arguments.first.type;
+    for (final part in parts.skip(1)) {
+      final input = type.isList ? null : grammar.inputs[type.firstType.token];
+      final next = input?.fields.where((f) => f.name.token == part);
+      if (next == null || next.isEmpty) return null;
+      type = next.first.type;
+    }
+    return type;
+  }
+
+  bool _isSlot(Object? node) => node is Map && node.containsKey(glSlotKey);
+
+  bool _isExpression(Object? value) =>
+      value is Map && value.isNotEmpty && value.keys.every((k) => (k as String).startsWith(r'$')) && !_taggedValues.any(value.containsKey);
+
+  String _kind(Object? value) => value is String
+      ? 'a string'
+      : value is bool
+          ? 'a boolean'
+          : value is int
+              ? 'a whole number'
+              : value is num
+                  ? 'a number'
+                  : value is List
+                      ? 'a list'
+                      : value is Map
+                          ? 'an object'
+                          : 'null';
+}

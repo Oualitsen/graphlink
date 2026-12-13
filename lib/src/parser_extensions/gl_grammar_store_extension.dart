@@ -14,7 +14,8 @@ enum GLStoreTag {
   date('day', 'readDay'),
   decimal('decimal', 'readDecimal'),
   real('real', 'readReal'),
-  whole('whole', 'readWhole');
+  whole('whole', 'readWhole'),
+  wide('wide', 'readWide');
 
   /// Names of the functions of the generated store runtime.
   final String write;
@@ -86,7 +87,8 @@ extension GLGrammarStoreExtension on GLParser {
     final db = scalarCodecs[token]?.db;
     if (db != null) return _tagsByStore[db.store];
     if (token == 'Float') return GLStoreTag.real;
-    if (token == 'Int' || token == 'Long') return GLStoreTag.whole;
+    if (token == 'Int') return GLStoreTag.whole;
+    if (token == 'Long') return GLStoreTag.wide;
     return scalars.containsKey(token) ? _builtInTags[token] : null;
   }
 
@@ -105,7 +107,7 @@ extension GLGrammarStoreExtension on GLParser {
       throw ParseException('$path: typeMappings["$token"] needs both "fromJson" and "toJson" to be stored', info: field.name);
     }
     final tag = storeTagOf(field);
-    if (tag == GLStoreTag.real || tag == GLStoreTag.whole) return;
+    if (tag == GLStoreTag.real || tag == GLStoreTag.whole || tag == GLStoreTag.wide) return;
     final required = codec?.db == null ? (tag == null ? null : 'String') : _jsonTypeByStore[codec!.db!.store];
     if (required == null) return;
     final actual = _jsonTypeOf(token);

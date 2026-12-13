@@ -114,6 +114,19 @@ func TestNativeWritesPushesAnInputUnderItsStoredNames(t *testing.T) {
 	equal(t, "gift", must[*db.Order](t)(w.client.Queries.OrderById(ctx, w.first.Hex())).Items[2].Note.Text)
 }
 
+func TestNativeWritesADottedArgumentReadsARenamedInputField(t *testing.T) {
+	w := nativeWrites(t)
+	must[db.GlUpdateResult](t)(w.client.Mutations.SetFirstItem(ctx, w.first.Hex(), db.OrderItemInput{
+		Sku: "z", Qty: 7, AddedAt: writeAt, Note: &db.ItemNoteInput{Text: "n"}}))
+	items := w.stored(t).Items
+	equal(t, any("z"), items[0]["s"])
+	equal(t, any(int32(7)), items[0]["qty"])
+	equal(t, any(writeDate(writeAt)), items[0]["addedAt"])
+	item := must[*db.Order](t)(w.client.Queries.OrderById(ctx, w.first.Hex())).Items[0]
+	equal(t, "z", item.Sku)
+	equal(t, "n", item.Note.Text)
+}
+
 func TestNativeWritesPushesEveryInputOfAList(t *testing.T) {
 	w := nativeWrites(t)
 	must[db.GlUpdateResult](t)(w.client.Mutations.AddItems(ctx, w.first.Hex(), []db.OrderItemInput{

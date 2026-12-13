@@ -87,6 +87,14 @@ void main() {
     expect((await client.queries.orderById(id: first.oid))?.items[2].note?.text, 'gift');
   });
 
+  test('a dotted argument reads a renamed input field', () async {
+    await client.mutations.setFirstItem(
+        id: first.oid, item: const OrderItemInput(sku: 'z', qty: 7, addedAt: at, note: ItemNoteInput(text: 'n')));
+    final items = (await current())['items'] as List;
+    expect(items[0], {'s': 'z', 'qty': 7, 'addedAt': DateTime.parse(at), 'note': {'t': 'n'}});
+    expect((await client.queries.orderById(id: first.oid))?.items[0].sku, 'z');
+  });
+
   test('pushes every input of a list', () async {
     await client.mutations.addItems(id: first.oid, items: const [
       OrderItemInput(sku: 'c', qty: 3, addedAt: at),

@@ -5,6 +5,7 @@ mutation cancelAll($status: OrderStatus) { cancelAll(status: $status) { matched 
 mutation setItemQty($id: ID!, $sku: String!, $qty: Int!) { setItemQty(id: $id, sku: $sku, qty: $qty) { matched modified } }
 mutation addItem($id: ID!, $item: OrderItemInput!) { addItem(id: $id, item: $item) { matched modified } }
 mutation addItems($id: ID!, $items: [OrderItemInput!]!) { addItems(id: $id, items: $items) { matched modified } }
+mutation setFirstItem($id: ID!, $item: OrderItemInput!) { setFirstItem(id: $id, item: $item) { matched modified } }
 mutation saveTotals($id: ID!, $total: Float) { saveTotals(id: $id, total: $total) { matched modified upsertedId } }
 mutation rename($id: ID!, $total: Float, $status: OrderStatus) { rename(id: $id, total: $total, status: $status) { matched modified } }
 mutation recompute($id: ID!, $total: Float) { recompute(id: $id, total: $total) { matched modified } }

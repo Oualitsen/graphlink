@@ -294,6 +294,9 @@ class GLParser {
 
   /// The operands of `update` on a list of embedded objects; also in [generatedUpdateTypes].
   final Set<GLInputDefinition> generatedEditTypes = {};
+
+  /// The list update types of optional lists: an element edit through them skips what has no list.
+  final Set<GLInputDefinition> optionalListUpdates = {};
   final Map<GLEnumValue, GLPopPosition> popPositions = {};
 
   /// Filled by `generateSortEnums`.

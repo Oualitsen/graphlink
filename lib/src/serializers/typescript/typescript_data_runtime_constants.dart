@@ -120,7 +120,7 @@ function* equalities(filter: Doc | null): Generator<string> {
       for (const part of value as Doc[]) yield* equalities(part);
     } else if (!key.startsWith('$')) {
       const names = isDoc(value) ? Object.keys(value) : [];
-      const tag = names.length === 1 && ['$oid', '$date', '$numberDecimal'].includes(names[0]);
+      const tag = names.length === 1 && ['$oid', '$date', '$numberDecimal', '$numberLong'].includes(names[0]);
       const operators = !tag && names.length > 0 && names.every((name) => name.startsWith('$'));
       if (!operators || ((value as Doc)['$eq'] ?? null) !== null) yield key;
     }
@@ -274,6 +274,7 @@ export class GLUpdate {
   private readonly operators: Record<string, Doc> = {};
   private readonly paths = new Set<string>();
   private readonly filters: Doc[] = [];
+  private readonly lists: string[] = [];
   private elements = 0;
   private changes = 0;
 
@@ -303,7 +304,28 @@ export class GLUpdate {
   /** Changes every element of the list at path. */
   editAll(path: string, patch: (prefix: string) => void): void {
     this.claim(path);
-    this.element(path, `${path}.$[].`, patch);
+    const identifier = `e${this.filters.length}`;
+    this.filters.push({ [identifier]: { $type: 'object' } });
+    this.element(path, `${path}.$[${identifier}].`, patch);
+  }
+
+  /** The list at path is optional: a document or an element without it has nothing to change, and is not matched. */
+  requireList(path: string): void {
+    const at = path.lastIndexOf('.$[');
+    if (at < 0) {
+      this.lists.push(path);
+      return;
+    }
+    const end = path.indexOf(']', at);
+    const identifier = path.substring(at + 3, end);
+    const index = Number(identifier.substring(1));
+    this.filters[index] = { $and: [this.filters[index], { [`${identifier}.${path.substring(end + 2)}`]: { $type: 'array' } }] };
+  }
+
+  /** The filter of the document, with the lists it must hold. */
+  guard(filter: Doc | null): Doc | null {
+    const parts = [...(filter === null || Object.keys(filter).length === 0 ? [] : [filter]), ...this.lists.map((list) => ({ [list]: { $type: 'array' } }))];
+    return parts.length === 0 ? filter : parts.length === 1 ? parts[0] : { $and: parts };
   }
 
   private element(path: string, prefix: string, patch: (prefix: string) => void): void {
@@ -525,7 +547,7 @@ export class GLDbContext {
 
 /// `adapters/gl-mongo-adapter.ts`: the adapter on the official `mongodb` driver.
 const typeScriptMongoAdapter = r'''
-import { Decimal128, MongoBulkWriteError, ObjectId, type Collection, type Db, type Document, type UpdateResult } from 'mongodb';
+import { Decimal128, Long, MongoBulkWriteError, ObjectId, type Collection, type Db, type Document, type UpdateResult } from 'mongodb';
 import { GLDbException, type GLDbAdapter } from '../client/graph-link-data.js';
 
 type Doc = Record<string, unknown>;
@@ -704,6 +726,7 @@ function toBson(value: unknown): unknown {
     if (tag === '$oid') return new ObjectId(content as string);
     if (tag === '$date') return new Date(content as string);
     if (tag === '$numberDecimal') return Decimal128.fromString(content as string);
+    if (tag === '$numberLong') return Long.fromString(content as string);
   }
   return Object.fromEntries(entries.map(([key, inner]) => [key, toBson(inner)]));
 }
@@ -716,6 +739,7 @@ function fromBson(value: unknown): unknown {
   if (value instanceof ObjectId) return { $oid: value.toHexString() };
   if (value instanceof Date) return { $date: value.toISOString().replace('.000Z', 'Z') };
   if (value instanceof Decimal128) return { $numberDecimal: value.toString() };
+  if (value instanceof Long) return { $numberLong: value.toString() };
   if (Array.isArray(value)) return value.map(fromBson);
   if (value !== null && typeof value === 'object') {
     return Object.fromEntries(Object.entries(value as Doc).map(([key, inner]) => [key, fromBson(inner)]));

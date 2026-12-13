@@ -6,6 +6,7 @@ import com.mongodb.client.MongoDatabase;
 import dev.graphlink.data.complex.enums.Priority;
 import dev.graphlink.data.complex.enums.Status;
 import dev.graphlink.data.complex.inputs.CustomerFilter;
+import dev.graphlink.data.complex.inputs.CounterInput;
 import dev.graphlink.data.complex.inputs.CustomerInput;
 import dev.graphlink.data.complex.inputs.CustomerPatch;
 import dev.graphlink.data.complex.inputs.CounterFilter;
@@ -241,6 +242,13 @@ class EdgeCasesTest {
         } catch (RuntimeException error) {
             assertTrue(String.valueOf(error.getMessage()).contains("hits"), String.valueOf(error));
         }
+    }
+
+    @Test
+    void aLongIsStoredAsA64BitInteger() {
+        complex.mutations.createCounter(CounterInput.builder().id(2).hits(9000000000L).build());
+        assertEquals(1, database.getCollection("counters").countDocuments(
+                new Document("_id", 2).append("hits", new Document("$type", "long"))));
     }
 
     @Test

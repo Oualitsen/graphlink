@@ -5,6 +5,7 @@ import dev.graphlink.data.complex.client.GraphLinkDataClient
 import dev.graphlink.data.complex.enums.OrderState
 import dev.graphlink.data.complex.inputs.*
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.toList
 import org.bson.Document
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -147,5 +148,30 @@ class ElementEditsTest {
     fun setOnInsertCannotChangeAnElement() = io {
         refused("setOnInsert cannot change an element",
             edit(LineFilter(sku = "A1"), LinePatch(qtyUpdate = GlIntRequiredUpdate(setOnInsert = 1))))
+    }
+
+    @Test
+    fun anElementEditOnAnOptionalListSkipsADocumentWithoutIt() = io {
+        val baskets = database.getCollection("baskets", Document::class.java)
+        fun stored(sku: String, qty: Int) = Document("sku", sku).append("qty", qty)
+        baskets.insertMany(listOf(
+            Document("_id", 1).append("owner", "o").append("status", "NEW").append("lines", listOf(stored("A1", 1), stored("B2", 2))),
+            Document("_id", 2).append("owner", "o").append("status", "NEW"),
+            Document("_id", 3).append("owner", "o").append("status", "NEW").append("lines", null),
+            Document("_id", 4).append("owner", "o").append("status", "NEW").append("lines", listOf(stored("A1", 3)))))
+        suspend fun quantities() = baskets.find().toList().map { b -> b.getList("lines", Document::class.java)?.map { it["qty"] } }
+
+        val all = client.mutations.updateBaskets(BasketFilter(owner = "o"),
+            BasketPatch(status = "DONE", linesUpdate = GlLineInputListUpdate(updateAll = LinePatch(qty = 7))))
+        assertEquals(2, all.matched)
+        assertEquals(2, all.modified)
+        assertEquals(listOf<List<Any?>?>(listOf(7, 7), null, null, listOf(7)), quantities())
+        assertEquals(listOf("DONE", "NEW", "NEW", "DONE"), baskets.find().toList().map { it.getString("status") })
+
+        val some = client.mutations.updateBaskets(BasketFilter(owner = "o"), BasketPatch(
+            linesUpdate = GlLineInputListUpdate(update = GlLineEdit(filter = LineFilter(sku = "A1"), patch = LinePatch(qty = 1)))))
+        assertEquals(2, some.matched)
+        assertEquals(2, some.modified)
+        assertEquals(listOf<List<Any?>?>(listOf(1, 7), null, null, listOf(1)), quantities())
     }
 }

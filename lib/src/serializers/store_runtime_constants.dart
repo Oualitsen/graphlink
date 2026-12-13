@@ -100,6 +100,10 @@ class GLStore {
 
   static dynamic readWhole(Object? value) => whole(value);
 
+  static dynamic wide(Object? value) => whole(value);
+
+  static dynamic readWide(Object? value) => whole(value);
+
   static dynamic readOid(Object? value) => _read(r'$oid', value);
 
   static dynamic readDate(Object? value) => _read(r'$date', value);
@@ -306,6 +310,14 @@ public final class GLStore {
         return whole(value);
     }
 
+    public static Object wide(Object value) {
+        return whole(value);
+    }
+
+    public static Object readWide(Object value) {
+        return whole(value);
+    }
+
     public static Object readOid(Object value) {
         return read("$oid", value);
     }
@@ -460,6 +472,10 @@ object GLStore {
 
     fun readWhole(value: Any?): Any? = whole(value)
 
+    fun wide(value: Any?): Any? = whole(value)
+
+    fun readWide(value: Any?): Any? = whole(value)
+
     fun readOid(value: Any?): Any? = read("\$oid", value)
 
     fun readDate(value: Any?): Any? = read("\$date", value)
@@ -601,6 +617,19 @@ export const GLStore = {
     if (typeof value === 'number' && !Number.isInteger(value)) throw new Error(`Expected an integer, got ${value}`);
     return value;
   },
+  wide: (value: unknown): unknown => {
+    if (value === null || value === undefined) return value;
+    if (typeof value !== 'number' || !Number.isInteger(value)) throw new Error(`Expected an integer, got ${value}`);
+    if (!Number.isSafeInteger(value)) throw new Error(`${value} is beyond 2^53 and would lose digits`);
+    return tag('$numberLong', String(value));
+  },
+  readWide: (value: unknown, path?: string): unknown => {
+    const long = value !== null && typeof value === 'object' ? (value as Record<string, unknown>)['$numberLong'] : undefined;
+    if (typeof long === 'string') {
+      throw new Error(`${path ? path + ': ' : ''}${long} is beyond 2^53 and cannot be read exactly in TypeScript`);
+    }
+    return GLStore.readWhole(value, path);
+  },
   readReal: (value: unknown, path?: string): unknown => {
     if (typeof value === 'number' && !Number.isFinite(value)) throw new Error(`${path ? path + ': ' : ''}${nonFinite(value)} is not a Float`);
     return value;
@@ -735,6 +764,14 @@ class GLStore:
             raise ValueError(f"{path}: {error}" if path else str(error)) from None
 
     @staticmethod
+    def wide(value: Any) -> Any:
+        return GLStore.whole(value)
+
+    @staticmethod
+    def read_wide(value: Any, path: Optional[str] = None) -> Any:
+        return GLStore.read_whole(value, path)
+
+    @staticmethod
     def read_oid(value: Any, path: Optional[str] = None) -> Any:
         return GLStore._read("$oid", value, path)
 
@@ -818,6 +855,10 @@ public enum GLStore {
     public static func readReal(_ value: Any??) throws -> Any? { glPresent(value) }
 
     public static func readWhole(_ value: Any??) throws -> Any? { glPresent(value) }
+
+    public static func wide(_ value: Any??) -> Any? { glPresent(value) }
+
+    public static func readWide(_ value: Any??) throws -> Any? { glPresent(value) }
 
     public static func readOid(_ value: Any??) throws -> Any? { try read("$oid", value) }
 
@@ -991,6 +1032,10 @@ func GLStoreWhole(value any) (any, error) {
 func GLStoreReadReal(value any) (any, error) { return GLStoreReal(value) }
 
 func GLStoreReadWhole(value any) (any, error) { return GLStoreWhole(value) }
+
+func GLStoreWide(value any) (any, error) { return GLStoreWhole(value) }
+
+func GLStoreReadWide(value any) (any, error) { return GLStoreWhole(value) }
 
 func GLStoreReadOid(value any) (any, error) { return glUntagValue("$oid", value) }
 

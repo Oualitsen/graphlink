@@ -15,6 +15,7 @@ import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_aggregate_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_data_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_native_write_types_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
@@ -78,8 +79,13 @@ const _expressionStages = {
   r'$set', r'$addFields', r'$project', r'$replaceRoot', r'$replaceWith', r'$redact', r'$group', r'$sortByCount',
 };
 
-const _valueStages = {
-  r'$match', r'$sort', r'$limit', r'$skip', r'$sample', r'$count', r'$unwind', r'$unset', r'$densify',
+const _valueStages = {r'$match', r'$sort', r'$limit', r'$skip', r'$sample', r'$densify'};
+
+const _nameStages = {r'$count', r'$unwind', r'$unset'};
+
+const _codePlaces = {
+  r'$function': {'body'},
+  r'$accumulator': {'init', 'accumulate', 'merge', 'finalize'},
 };
 
 class _NullableStep {
@@ -178,6 +184,9 @@ extension GLGrammarNativeExtension on GLParser {
       fail("the command ${command.isWrite ? 'writes' : 'reads'} '$collection', and ${entity.token} is stored in "
           "'${collectionNameOf(entity)}'");
     }
+    if (command == GLNativeCommand.distinct && _hasSlot(template['key'])) {
+      fail('an argument cannot name a field or a collection (distinct.key); write it in the command');
+    }
     final slots = <String>{};
     _collectSlots(template, slots, fail);
     if (command.isWrite) {
@@ -189,8 +198,10 @@ extension GLGrammarNativeExtension on GLParser {
     }
     final names = {for (final argument in field.arguments) _nameOf(argument)};
     final roots = {for (final slot in slots) slot.split('.').first};
+    final stored = <String, String>{};
     for (final slot in slots) {
       if (!names.contains(slot.split('.').first)) fail("the slot '$slot' is not an argument of the field");
+      stored[slot] = _storedSlot(field, slot, fail);
     }
     for (final argument in field.arguments) {
       _checkArgument(argument, command, fail);
@@ -201,9 +212,46 @@ extension GLGrammarNativeExtension on GLParser {
     if ((command == GLNativeCommand.find || command == GLNativeCommand.findAndModify) && projection is Map) {
       _checkProjection(field, entity, projection, fail);
     }
+    if (command.isWrite && command != GLNativeCommand.delete) {
+      requireReadableNativeWrite(field, entity, command.isWrite ? _updateOf(command, template) : null, fail);
+    }
     final expressionSlots = <String>{};
     final marked = _markExpressions(field, template, command, expressionSlots, fail) as Map<String, Object?>;
-    return GLNativeOperation(command, marked, writesAs: writesAs, expressionSlots: expressionSlots);
+    return GLNativeOperation(command, _renameSlots(marked, stored) as Map<String, Object?>,
+        writesAs: writesAs, expressionSlots: {for (final slot in expressionSlots) stored[slot] ?? slot});
+  }
+
+  Object? _updateOf(GLNativeCommand command, Map<String, Object?> template) {
+    final statement = _statementKeys[command] == null ? template : (template[_statementKeys[command]] as List).single as Map<String, Object?>;
+    return statement[command == GLNativeCommand.findAndModify ? 'update' : 'u'];
+  }
+
+  /// The binder reads a dotted slot in the stored form of its argument, so the slot is written with stored names.
+  String _storedSlot(GLField field, String slot, Never Function(String) fail) {
+    final parts = slot.split('.');
+    if (parts.length == 1) return slot;
+    var type = field.arguments.firstWhere((a) => _nameOf(a) == parts.first).type;
+    var label = parts.first;
+    final result = [parts.first];
+    for (final part in parts.skip(1)) {
+      final input = type.isList ? null : inputs[type.firstType.token];
+      if (input == null) fail("the slot '$slot': '$label' is not an input object");
+      final matches = input.fields.where((f) => f.name.token == part);
+      if (matches.isEmpty) fail("the slot '$slot': ${input.token} has no field '$part'");
+      type = matches.first.type;
+      label = part;
+      result.add(storedNameOf(matches.first));
+    }
+    return result.join('.');
+  }
+
+  Object? _renameSlots(Object? node, Map<String, String> stored) {
+    if (node is Map) {
+      if (node.containsKey(glSlotKey)) return {...node, glSlotKey: stored[node[glSlotKey]] ?? node[glSlotKey]};
+      return {for (final entry in node.entries) entry.key as String: _renameSlots(entry.value, stored)};
+    }
+    if (node is List) return [for (final element in node) _renameSlots(element, stored)];
+    return node;
   }
 
   /// Marks the slots in an expression place, where a string starting with `$` would be read as a field path.
@@ -219,6 +267,18 @@ extension GLGrammarNativeExtension on GLParser {
           found.add(slot);
           return {...node, glLiteralKey: true};
         }
+        for (final entry in node.entries) {
+          final key = entry.key as String;
+          final value = entry.value;
+          if (key == r'$where' && _hasSlot(value)) {
+            fail('an argument cannot be code (\$where); write the code in the command');
+          }
+          if (_codePlaces.containsKey(key) && value is Map) {
+            for (final part in _codePlaces[key]!) {
+              if (_hasSlot(value[part])) fail('an argument cannot be code ($key.$part); write the code in the command');
+            }
+          }
+        }
         return {
           for (final entry in node.entries)
             entry.key as String: walk(entry.value, expression: expression || entry.key == r'$expr', inList: inList)
@@ -230,13 +290,21 @@ extension GLGrammarNativeExtension on GLParser {
 
     late final Object? Function(Object?) pipeline;
 
-    Object? keyed(Object? value, {Set<String> expressions = const {}, Set<String> pipelines = const {}}) {
-      if (value is! Map || _isSlot(value)) return walk(value, expression: false);
+    Never failName(String place) => fail('an argument cannot name a field or a collection ($place); write it in the command');
+
+    Object? keyed(String stage, Object? value,
+        {Set<String> expressions = const {}, Set<String> pipelines = const {}, Set<String> names = const {}}) {
+      if (value is! Map || _isSlot(value)) {
+        if (names.isNotEmpty && _hasSlot(value)) failName(stage);
+        return walk(value, expression: false);
+      }
       return {
         for (final entry in value.entries)
-          entry.key as String: pipelines.contains(entry.key)
-              ? pipeline(entry.value)
-              : walk(entry.value, expression: expressions.contains(entry.key))
+          entry.key as String: names.contains(entry.key)
+              ? (_hasSlot(entry.value) ? failName('$stage.${entry.key}') : entry.value)
+              : pipelines.contains(entry.key)
+                  ? pipeline(entry.value)
+                  : walk(entry.value, expression: expressions.contains(entry.key))
       };
     }
 
@@ -258,14 +326,14 @@ extension GLGrammarNativeExtension on GLParser {
       switch (stage) {
         case r'$bucket':
         case r'$bucketAuto':
-          return keyed(value, expressions: {'groupBy', 'output'});
+          return keyed(stage, value, expressions: {'groupBy', 'output'});
         case r'$facet':
           if (value is! Map || _isSlot(value)) return value;
           return {for (final entry in value.entries) entry.key as String: pipeline(entry.value)};
         case r'$lookup':
-          return keyed(value, expressions: {'let'}, pipelines: {'pipeline'});
+          return keyed(stage, value, expressions: {'let'}, pipelines: {'pipeline'}, names: {'from', 'localField', 'foreignField', 'as'});
         case r'$unionWith':
-          return keyed(value, pipelines: {'pipeline'});
+          return keyed(stage, value, pipelines: {'pipeline'}, names: {'coll'});
         case r'$setWindowFields':
           if (value is! Map || _isSlot(value)) return walk(value, expression: false);
           return {
@@ -275,17 +343,20 @@ extension GLGrammarNativeExtension on GLParser {
                   : walk(entry.value, expression: entry.key == 'partitionBy')
           };
         case r'$graphLookup':
-          return keyed(value, expressions: {'startWith'});
+          return keyed(stage, value,
+              expressions: {'startWith'},
+              names: {'from', 'connectFromField', 'connectToField', 'as', 'depthField'});
         case r'$fill':
           if (value is! Map || _isSlot(value) || value['output'] is! Map) return walk(value, expression: false);
           return {
             ...value,
             'output': {
               for (final entry in (value['output'] as Map).entries)
-                entry.key as String: keyed(entry.value, expressions: {'value'})
+                entry.key as String: keyed(stage, entry.value, expressions: {'value'})
             }
           };
       }
+      if (_nameStages.contains(stage)) return _hasSlot(value) ? failName(stage) : value;
       if (_valueStages.contains(stage)) return walk(value, expression: false);
       if (_hasSlot(value)) fail('an argument in $stage is not supported, write the value in the command');
       return value;
@@ -372,15 +443,32 @@ extension GLGrammarNativeExtension on GLParser {
       return given(value);
     }
 
-    final query = statement[command == GLNativeCommand.findAndModify ? 'query' : 'q'];
-    if (query is Map) {
+    void addEqualities(Object? query) {
+      if (query is! Map || _isSlot(query)) return;
       for (final entry in query.entries) {
-        if (!(entry.key as String).startsWith(r'$') && equality(entry.value)) written.add(entry.key as String);
+        final key = entry.key as String;
+        if (key == r'$and' && entry.value is List) {
+          (entry.value as List).forEach(addEqualities);
+        } else if (!key.startsWith(r'$') && equality(entry.value)) {
+          written.add(key);
+        }
       }
     }
+
+    addEqualities(statement[command == GLNativeCommand.findAndModify ? 'query' : 'q']);
     final update = statement[command == GLNativeCommand.findAndModify ? 'update' : 'u'];
     void addKeys(Object? keys) {
-      if (keys is! Map || _isSlot(keys)) return;
+      if (keys is Map && _isSlot(keys)) {
+        final slotType = !(keys[glSlotKey] as String).contains('.') && _nullableStep(field, keys[glSlotKey] as String) == null
+            ? field.arguments.where((a) => _nameOf(a) == (keys[glSlotKey] as String).split('.').first)
+            : const <GLArgumentDefinition>[];
+        final input = slotType.isEmpty ? null : inputs[slotType.first.type.firstType.token];
+        for (final inputField in input?.fields ?? const <GLField>[]) {
+          if (!inputField.type.nullable) written.add(storedNameOf(inputField));
+        }
+        return;
+      }
+      if (keys is! Map) return;
       for (final entry in keys.entries) {
         if (given(entry.value)) written.add(entry.key as String);
       }

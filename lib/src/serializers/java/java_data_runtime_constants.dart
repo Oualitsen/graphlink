@@ -419,6 +419,7 @@ public final class GLQuery {
 ''',
   'GLUpdate': r'''
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -433,6 +434,7 @@ public final class GLUpdate {
     private final Map<String, Map<String, Object>> operators = new LinkedHashMap<>();
     private final Set<String> paths = new HashSet<>();
     private final List<Map<String, Object>> arrayFilters = new ArrayList<>();
+    private final List<String> lists = new ArrayList<>();
     private int elements;
     private int changes;
 
@@ -466,7 +468,41 @@ public final class GLUpdate {
     /** Changes every element of the list at path. */
     public void editAll(String path, Consumer<String> patch) {
         claim(path);
-        element(path, path + ".$[].", patch);
+        String identifier = "e" + arrayFilters.size();
+        arrayFilters.add(Collections.singletonMap(identifier, Collections.singletonMap("$type", "object")));
+        element(path, path + ".$[" + identifier + "].", patch);
+    }
+
+    /** The list at path is optional: a document or an element without it has nothing to change, and is not matched. */
+    public void requireList(String path) {
+        int at = path.lastIndexOf(".$[");
+        if (at < 0) {
+            lists.add(path);
+            return;
+        }
+        int end = path.indexOf(']', at);
+        String identifier = path.substring(at + 3, end);
+        int index = Integer.parseInt(identifier.substring(1));
+        Map<String, Object> condition = Collections.singletonMap(
+                identifier + "." + path.substring(end + 2), Collections.singletonMap("$type", "array"));
+        arrayFilters.set(index, Collections.singletonMap("$and", Arrays.asList(arrayFilters.get(index), condition)));
+    }
+
+    /** The filter of the document, with the lists it must hold. */
+    public Map<String, Object> guard(Map<String, Object> filter) {
+        List<Object> parts = new ArrayList<>();
+        if (filter != null && !filter.isEmpty()) {
+            parts.add(filter);
+        }
+        for (String list : lists) {
+            parts.add(Collections.singletonMap(list, Collections.singletonMap("$type", "array")));
+        }
+        if (parts.isEmpty()) {
+            return filter;
+        }
+        @SuppressWarnings("unchecked")
+        Map<String, Object> only = parts.size() == 1 ? (Map<String, Object>) parts.get(0) : null;
+        return only != null ? only : Collections.singletonMap("$and", parts);
     }
 
     private void element(String path, String prefix, Consumer<String> patch) {

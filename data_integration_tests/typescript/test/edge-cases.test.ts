@@ -153,6 +153,15 @@ describe('complex: dates, references and decimals in filters and patches', () =>
     else expect(String(read.hits)).toBe('9007199254740993');
   });
 
+  test('a Long is stored as a 64-bit integer', async () => {
+    await complex.mutations.createCounter({ id: 2, hits: 9000000000 });
+    expect(await database.collection('counters').countDocuments({ _id: 2 as unknown as ObjectId, hits: { $type: 'long' } })).toBe(1);
+    // A number beyond 2^53 has already lost digits in TypeScript: it is refused, not rounded.
+    await refused(complex.mutations.createCounter({ id: 3, hits: 2 ** 53 }));
+    await refused(complex.mutations.createCounter({ id: 4, hits: 1e20 }));
+    expect(await database.collection('counters').countDocuments()).toBe(1);
+  });
+
   test('an int beyond 32 bits reads exactly or names the field', async () => {
     await database.collection('Product').insertOne({ _id: 'p' as unknown as ObjectId, title: 't', price: Decimal128.fromString('1.00'),
       stock: Long.fromNumber(3000000000) });

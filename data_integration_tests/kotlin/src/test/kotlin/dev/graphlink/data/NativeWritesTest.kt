@@ -97,6 +97,14 @@ class NativeWritesTest {
     }
 
     @Test
+    fun aDottedArgumentReadsARenamedInputField() = io {
+        client.mutations.setFirstItem(id, OrderItemInput("z", 7, AT, null, ItemNoteInput("n")))
+        assertEquals(Document("s", "z").append("qty", 7).append("addedAt", date(AT))
+            .append("note", Document("t", "n")), items()[0])
+        assertEquals("z", client.queries.orderById(id)?.items?.get(0)?.sku)
+    }
+
+    @Test
     fun pushesEveryInputOfAList() = io {
         client.mutations.addItems(id, listOf(OrderItemInput("c", 3, AT), OrderItemInput("d", 4, AT)))
         val items = items()

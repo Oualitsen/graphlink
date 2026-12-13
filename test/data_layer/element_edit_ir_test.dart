@@ -84,6 +84,11 @@ void main() {
       expect(members['updateAll'], 'LinePatch');
     });
 
+    test('is optional exactly when the list is', () {
+      expect(parser.optionalListUpdates, contains(input('GLLineInputListUpdate')));
+      expect(parser.optionalListUpdates, isNot(contains(input('GLLineInputListRequiredUpdate'))));
+    });
+
     test('keeps its own operators', () {
       final update = input('GLLineInputListRequiredUpdate');
       expect(parser.patchOperatorOf(update.getFieldByName('update')!), GLPatchOperator.update);

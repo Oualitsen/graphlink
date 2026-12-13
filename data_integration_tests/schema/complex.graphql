@@ -82,6 +82,8 @@ type Product @glEntity @glJson(toJson: true, fromJson: true) {
 
 type Line { sku: String! qty: Int! price: BigDecimal! }
 
+type Basket @glEntity(name: "baskets") { id: ID! @glId owner: String! status: String lines: [Line!] }
+
 interface Audited { createdAt: DateTime! }
 
 type Order implements Audited @glEntity(name: "orders") @glJson(toJson: true, fromJson: true) {
@@ -210,6 +212,8 @@ input CustomerPatch @glPatch(entity: "Customer") {
 input ProductPatch @glPatch(entity: "Product") { title: String price: BigDecimal stock: Int }
 input LinePatch @glPatch(entity: "Line") { qty: Int price: BigDecimal }
 input OrderPatch @glPatch(entity: "Order") { state: OrderState lines: [LineInput!] }
+input BasketFilter @glFilter(entity: "Basket") { id: ID owner: String }
+input BasketPatch @glPatch(entity: "Basket") { status: String lines: [LineInput!] }
 input CounterPatch @glPatch(entity: "Counter") { hits: Long }
 input DocumentPatch @glPatch(entity: "Document") { list: [String!] map: String }
 
@@ -337,6 +341,7 @@ extend type Mutation {
   createOrder(order: OrderInput!): ID! @glData(entity: "Order")
   updateOrder(filter: OrderFilter!, patch: OrderPatch!): Order @glData(entity: "Order")
   updateOrders(filter: OrderFilter!, patch: OrderPatch!): GLUpdateResult! @glData(entity: "Order")
+  updateBaskets(filter: BasketFilter!, patch: BasketPatch!): GLUpdateResult! @glData(entity: "Basket")
   createCounter(counter: CounterInput!): Int! @glData(entity: "Counter")
   hit(filter: CounterFilter!, patch: CounterPatch!): Counter @glData(entity: "Counter")
   saveCounter(filter: CounterFilter!, patch: CounterPatch!): GLUpsertResult! @glData(entity: "Counter")

@@ -263,6 +263,12 @@ func TestEdgeCasesALongBeyondTheDoublePrecisionReadsExactlyOrNamesTheField(t *te
 	equal(t, int64(9007199254740993), counter.Hits)
 }
 
+func TestEdgeCasesALongIsStoredAsA64BitInteger(t *testing.T) {
+	e := edgeCases(t)
+	must[int](t)(e.complex.Mutations.CreateCounter(ctx, complexdb.CounterInput{Id: 2, Hits: 9000000000}))
+	equal(t, int64(1), e.count(t, "counters", bson.M{"_id": 2, "hits": bson.M{"$type": "long"}}))
+}
+
 func TestEdgeCasesAnIntBeyond32BitsReadsExactlyOrNamesTheField(t *testing.T) {
 	e := edgeCases(t)
 	price := must[bson.Decimal128](t)(bson.ParseDecimal128("1.00"))

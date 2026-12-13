@@ -87,6 +87,12 @@ extend type Mutation @glData(entity: "Order") {
         "q": { "_id": {"$gl": "id"} }, "u": { "$push": { "items": { "$each": {"$gl": "items"} } } } } ] }
   """)
 
+  setFirstItem(id: ID!, item: OrderItemInput!): GLUpdateResult! @glData(native: """
+    { "update": "orders", "updates": [ { "q": { "_id": {"$gl": "id"} },
+        "u": { "$set": { "items.0.s": {"$gl": "item.sku"}, "items.0.qty": {"$gl": "item.qty"},
+                         "items.0.addedAt": {"$gl": "item.addedAt"}, "items.0.note.t": {"$gl": "item.note.text"} } } } ] }
+  """)
+
   saveTotals(id: ID!, total: Float): GLUpsertResult! @glData(native: """
     { "update": "orders", "updates": [ { "q": { "_id": {"$gl": "id"} },
         "u": [ { "$set": { "status": { "$ifNull": ["$status", "NEW"] }, "items": { "$ifNull": ["$items", []] },

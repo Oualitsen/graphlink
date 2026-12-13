@@ -184,3 +184,60 @@ func TestElementEditsSetOnInsertCannotChangeAnElement(t *testing.T) {
 	e.refused("setOnInsert cannot change an element", editing(db.LineFilter{Sku: p("A1")},
 		db.LinePatch{QtyUpdate: &db.GlIntRequiredUpdate{SetOnInsert: p(1)}}))
 }
+
+func TestElementEditsAnElementEditOnAnOptionalListSkipsADocumentWithoutIt(t *testing.T) {
+	e := editsClient(t)
+	baskets := e.database.Collection("baskets")
+	line := func(sku string, qty int32) bson.M { return bson.M{"sku": sku, "qty": qty} }
+	if _, err := baskets.InsertMany(ctx, []any{
+		bson.M{"_id": 1, "owner": "o", "status": "NEW", "lines": bson.A{line("A1", 1), line("B2", 2)}},
+		bson.M{"_id": 2, "owner": "o", "status": "NEW"},
+		bson.M{"_id": 3, "owner": "o", "status": "NEW", "lines": nil},
+		bson.M{"_id": 4, "owner": "o", "status": "NEW", "lines": bson.A{line("A1", 3)}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	type row struct {
+		Status string `bson:"status"`
+		Lines  []struct {
+			Qty int `bson:"qty"`
+		} `bson:"lines"`
+	}
+	rows := func() ([][]int, []string) {
+		cursor, err := baskets.Find(ctx, bson.M{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var found []row
+		if err := cursor.All(ctx, &found); err != nil {
+			t.Fatal(err)
+		}
+		quantities, statuses := [][]int{}, []string{}
+		for _, one := range found {
+			var list []int
+			if one.Lines != nil {
+				list = []int{}
+				for _, l := range one.Lines {
+					list = append(list, l.Qty)
+				}
+			}
+			quantities, statuses = append(quantities, list), append(statuses, one.Status)
+		}
+		return quantities, statuses
+	}
+
+	all := must[db.GlUpdateResult](t)(e.client.Mutations.UpdateBaskets(ctx, db.BasketFilter{Owner: p("o")},
+		db.BasketPatch{Status: p("DONE"), LinesUpdate: &db.GlLineInputListUpdate{UpdateAll: &db.LinePatch{Qty: p(7)}}}))
+	equal(t, "2 2", fmt.Sprint(all.Matched, all.Modified))
+	quantities, statuses := rows()
+	if !reflect.DeepEqual(quantities, [][]int{{7, 7}, nil, nil, {7}}) || !reflect.DeepEqual(statuses, []string{"DONE", "NEW", "NEW", "DONE"}) {
+		t.Fatalf("got %v %v", quantities, statuses)
+	}
+
+	some := must[db.GlUpdateResult](t)(e.client.Mutations.UpdateBaskets(ctx, db.BasketFilter{Owner: p("o")},
+		db.BasketPatch{LinesUpdate: &db.GlLineInputListUpdate{Update: &db.GlLineEdit{Filter: db.LineFilter{Sku: p("A1")}, Patch: db.LinePatch{Qty: p(1)}}}}))
+	equal(t, "2 2", fmt.Sprint(some.Matched, some.Modified))
+	if quantities, _ = rows(); !reflect.DeepEqual(quantities, [][]int{{1, 7}, nil, nil, {1}}) {
+		t.Fatalf("got %v", quantities)
+	}
+}

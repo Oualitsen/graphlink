@@ -100,6 +100,7 @@
     "bad values in a patch are refused before the database",
     "bad birthdays are refused",
     "a long beyond the double precision reads exactly or names the field",
+    "a Long is stored as a 64-bit integer",
     "an int beyond 32 bits reads exactly or names the field",
     "a decimal stored as a double reads or names the field",
     "a string argument of a pipeline update is a literal",
@@ -150,6 +151,7 @@
     "updates every match with multi",
     "edits an element of a list",
     "pushes an input under its stored names",
+    "a dotted argument reads a renamed input field",
     "pushes every input of a list",
     "runs a pipeline and upserts",
     "leaves what a null argument names",
@@ -186,7 +188,8 @@
     "an empty element filter is refused",
     "an empty element patch is refused",
     "one operator per list",
-    "setOnInsert cannot change an element"
+    "setOnInsert cannot change an element",
+    "an element edit on an optional list skips a document without it"
   ],
   "aggregate": [
     "computes every function per customer, with a null group for missing and null keys",

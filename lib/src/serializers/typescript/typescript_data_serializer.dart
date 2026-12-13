@@ -338,6 +338,7 @@ class TypeScriptDataSerializer {
       final member = _member(field);
       final type = _typeName(field.type);
       return _utils.ifStatement(condition: '$member != null', ifBlockStatements: [
+        if (grammar.optionalListUpdates.contains(input)) 'update.requireList(key);',
         operator == GLPatchOperator.update
             ? '$type.writeTo($member, update, key);'
             : 'update.editAll(key, (prefix) => $type.writeTo($member!, update, prefix));'
@@ -664,6 +665,7 @@ class TypeScriptDataSerializer {
         '${serializer.resolveCodeName(operation.patch!.type.token)}.writeTo(patch, update, "");',
         'const changes = update.toMap();',
         'variables["$glArrayFiltersSlot"] = update.arrayFilters();',
+        'variables["filter"] = update.guard(where);',
       ] else
         'const changes = ${serializer.resolveCodeName(operation.patch!.type.token)}.toStore(patch);',
       if (operation.rejectsSetOnInsert)
