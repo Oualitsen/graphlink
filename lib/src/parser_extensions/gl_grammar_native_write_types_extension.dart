@@ -9,7 +9,7 @@ import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.da
 import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
 
 const _numbers = {'Int', 'Long', 'Float'};
-const _taggedValues = {r'$oid', r'$date', r'$numberDecimal'};
+const _taggedValues = {r'$oid', r'$date', r'$numberDecimal', r'$numberLong'};
 const _strings = {'String', 'ID'};
 final _positionalStep = RegExp(r'^(\d+|\$|\$\[[A-Za-z0-9]*\])$');
 
@@ -219,6 +219,7 @@ class _NativeWriteTypes {
           ? null
           : 'a string is expected, got ${_kind(value)}';
     }
+    if (token == 'Long' && value is Map && value.containsKey(r'$numberLong')) return null;
     if (token == 'Int' || token == 'Long') return value is int ? null : 'a whole number is expected, got ${_kind(value)}';
     if (token == 'Float') return value is num ? null : 'a number is expected, got ${_kind(value)}';
     if (token == 'Boolean') return value is bool ? null : 'a boolean is expected, got ${_kind(value)}';

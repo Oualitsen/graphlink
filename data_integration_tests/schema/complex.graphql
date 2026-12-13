@@ -346,6 +346,9 @@ extend type Mutation {
   createCounter(counter: CounterInput!): Int! @glData(entity: "Counter")
   hit(filter: CounterFilter!, patch: CounterPatch!): Counter @glData(entity: "Counter")
   saveCounter(filter: CounterFilter!, patch: CounterPatch!): GLUpsertResult! @glData(entity: "Counter")
+  setCounterHits(id: Int!): GLUpdateResult! @glData(entity: "Counter", native: """
+    { "update": "counters", "updates": [ { "q": { "_id": {"$gl": "id"} }, "u": { "$set": { "hits": {"$numberLong": "5"} } } } ] }
+  """)
   createDocument(document: DocumentInput!): ID! @glData(entity: "Document")
   updateDocument(filter: DocumentFilter!, patch: DocumentPatch!): Document @glData(entity: "Document")
   deleteDocuments(filter: DocumentFilter!): GLDeleteResult! @glData(entity: "Document")

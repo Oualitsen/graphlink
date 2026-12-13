@@ -373,8 +373,16 @@ void main() {
     });
 
     test('an Extended JSON tag it cannot write', () {
-      rejected(r'a: [Order!]! @glData(native: """{ "find": "orders", "filter": { "x": {"$numberLong": "1"} } }""")',
-          "'\$numberLong' is not supported");
+      rejected(r'a: [Order!]! @glData(native: """{ "find": "orders", "filter": { "x": {"$numberInt": "1"} } }""")',
+          "'\$numberInt' is not supported");
+    });
+
+    test('a \$numberLong takes a 64-bit whole number written as a string', () {
+      parse(r'a: [Order!]! @glData(native: """{ "find": "orders", "filter": { "x": {"$numberLong": "9223372036854775807"} } }""")');
+      for (final bad in ['"x"', '"1.5"', '"9223372036854775808"', '5']) {
+        rejected('a: [Order!]! @glData(native: """{ "find": "orders", "filter": { "x": {"\$numberLong": $bad} } }""")',
+            '\$numberLong takes a whole number');
+      }
     });
 
     test('the allow-empty-filter directive', () {

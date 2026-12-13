@@ -263,6 +263,14 @@ class EdgeCasesTest {
     }
 
     @Test
+    void aLongWrittenInANativeCommandIsStoredAsA64BitInteger() {
+        complex.mutations.createCounter(CounterInput.builder().id(3).hits(1L).build());
+        complex.mutations.setCounterHits(3);
+        assertEquals(1, database.getCollection("counters").countDocuments(
+                new Document("_id", 3).append("hits", new Document("$type", "long").append("$eq", 5))));
+    }
+
+    @Test
     void anIntBeyond32BitsReadsExactlyOrNamesTheField() {
         database.getCollection("Product").insertOne(new Document("_id", "p").append("title", "t")
                 .append("price", Decimal128.parse("1.00")).append("stock", 3000000000L));
