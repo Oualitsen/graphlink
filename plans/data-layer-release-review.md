@@ -4,7 +4,45 @@ Goal: one release strong enough for production. The same probes were written for
 MongoDB (Swift has no MongoDB suite). Each failing test is a bug or a missing guard. Fix the generator and the test turns
 green. Do not change the test, except where a decision below says so.
 
-Round 1 (below "Round 1") is fixed: every language's full suite passed before round 2 started. Rounds 2 to 6 are fixed too.
+Round 1 (below "Round 1") is fixed: every language's full suite passed before round 2 started. Rounds 2 to 7 are fixed too.
+
+# Round 8 (what the tests missed)
+
+Implementation plan: `plans/data-layer-round8.md`. Round 7 (#671) is merged. This round looked at the tests: what they
+check, what they let through, and what a round-7 rule left untested.
+
+## What was done
+
+- Regenerated the store output of all seven languages in a scratch copy and ran the store fixture through harnesses
+  that print the error type and kind of every `invalid` and `unwritable` case (nothing added to the repo).
+- Ran 33 wrong-type documents and 31 valid and 37 invalid edge values of the decimal and date rules through all seven; ran the same edge values through the IR literal check.
+- Read the round-7 tests of the six languages against the plan.
+
+## Findings
+
+| # | Finding | Severity |
+|---|---|---|
+| R8-1 | A stored value of the wrong JSON type: raw `TypeError` in TypeScript (any non-list where a list goes), raw pydantic `ValidationError` in Python (string, ID and string-list fields), also through the client; `DECODE` in the other five | Medium |
+| R8-2 | Kotlin stores an unknown enum value with a raw `IllegalArgumentException`; `INVALID_ARGUMENT` in the other six | Medium |
+| R8-3 | A date in year 0000, or moved out of 0001 to 9999 by its offset, passes the rule and the IR, then fails in the Python adapter only | Low |
+
+Test gaps: the store runners accept any exception (T1, all seven); one list field has a wrong-type case (T2); two
+edge-case tests still accept two outcomes (T3); the edges of the round-7 rules are not locked (T4); Swift's `real` and
+`wide` checks have no test (T5).
+
+## Decisions to take
+
+None: each fix is the recommended one in the plan.
+
+## GA rule
+
+Not met: R8-1 and R8-2 are Medium.
+
+## Checked, no problem
+
+- All seven agree on every edge value of the decimal and date rules, and the IR literal check agrees with them.
+- The number tags the IR accepts in a native command are parsed by every adapter.
+- The round-7 native null tests check a stored `null`, not a missing key. No test is skipped in any language.
 
 # Round 7 (hardening and cross-language unification)
 
@@ -40,7 +78,7 @@ differently from one language to another, and for bugs missed or created by earl
 - R7-1 decided: a `null` written in a native command is kept and sent with MongoDB's meaning (filters and updates); only a slot bound to null is removed. No `$glIsNull`.
 - D15 decided: Dart keeps the scale of a decimal (its own Decimal128 encoder, `12.50` stays `12.50` both ways).
 - D16 decided: a date with a lowercase `t` or `z` is refused (`INVALID_ARGUMENT`), in the store and in native literals.
-- D17: Swift's store error model: `GLDbException` with kinds like the six (recommended) or `GraphLinkDecodeError`.
+- D17 decided: Swift's store throws `GLDbException` with kinds like the six (implemented in #671).
 - D19 decided: TypeScript keeps `number` for `Long`; the 2^53 limit is documented (unification is about the generator, not a language's types).
 
 ## GA rule

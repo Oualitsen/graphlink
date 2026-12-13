@@ -2,6 +2,8 @@ package dev.graphlink.data
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import dev.graphlink.data.generated.client.GLDbErrorKind
+import dev.graphlink.data.generated.client.GLDbException
 import dev.graphlink.data.generated.types.Appointment
 import dev.graphlink.data.generated.types.Counter
 import dev.graphlink.data.generated.types.Customer
@@ -20,13 +22,18 @@ private class Model<T>(
     val fromJson: (Doc) -> T,
     val toJson: (T) -> Doc,
 ) {
+    fun checkWritable(json: Doc) {
+        toStore(fromJson(json))
+    }
+
     fun checkUnwritable(json: Doc, fromJsonMayRefuse: Boolean) {
         if (fromJsonMayRefuse) {
             assertThrows(Exception::class.java) { toStore(fromJson(json)) }
             return
         }
         val value = fromJson(json)
-        assertThrows(Exception::class.java) { toStore(value) }
+        val error = assertThrows(GLDbException::class.java) { toStore(value) }
+        assertEquals(GLDbErrorKind.INVALID_ARGUMENT, error.kind)
     }
 
     fun check(store: Doc, expectedStore: Doc, expectedJson: Doc) {
@@ -91,10 +98,18 @@ class StoreSerializationTest {
     }
 
     @TestFactory
+    fun edgeValuesCanBeStored(): List<DynamicTest> = cases("writable").map { c ->
+        DynamicTest.dynamicTest(c.get("name").asText()) {
+            models.getValue(c.get("type").asText()).checkWritable(map(c.get("json")))
+        }
+    }
+
+    @TestFactory
     fun invalidDocumentsAreRejected(): List<DynamicTest> = cases("invalid").map { c ->
         DynamicTest.dynamicTest(c.get("name").asText()) {
             val model = models.getValue(c.get("type").asText())
-            assertThrows(Exception::class.java) { model.fromStore(map(c.get("store"))) }
+            val error = assertThrows(GLDbException::class.java) { model.fromStore(map(c.get("store"))) }
+            assertEquals(GLDbErrorKind.DECODE, error.kind)
         }
     }
 }

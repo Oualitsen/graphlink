@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { Appointment } from '../lib/generated/types/appointment.js';
 import { Counter } from '../lib/generated/types/counter.js';
 import { Customer } from '../lib/generated/types/customer.js';
+import { GLDbErrorKind, GLDbException } from '../lib/generated/client/graph-link-store.js';
 
 type Doc = Record<string, unknown>;
 
@@ -23,9 +24,20 @@ interface Model<T> {
 
 const models: Record<string, Model<any>> = { Customer, Counter, Appointment };
 
-const table: { cases: Case[]; invalid: Case[]; unwritable: Case[] } = JSON.parse(
+const table: { cases: Case[]; invalid: Case[]; unwritable: Case[]; writable: Case[] } = JSON.parse(
   readFileSync(process.env.FIXTURES ?? '../fixtures/store_cases.json', 'utf8'),
 );
+
+const expectKind = (body: () => unknown, kind: GLDbErrorKind): void => {
+  try {
+    body();
+  } catch (error) {
+    expect(error).toBeInstanceOf(GLDbException);
+    expect((error as GLDbException).kind).toBe(kind);
+    return;
+  }
+  throw new Error('expected a GLDbException');
+};
 
 const numberTags = ['$numberLong', '$numberInt', '$numberDouble'];
 
@@ -67,12 +79,19 @@ describe('an unknown enum value from the API cannot be stored', () => {
   test.each(table.unwritable)('$name', (c) => {
     const model = models[c.type];
     const value = model.fromJson(c.json);
-    expect(() => model.toStore(value)).toThrow();
+    expectKind(() => model.toStore(value), GLDbErrorKind.INVALID_ARGUMENT);
+  });
+});
+
+describe('edge values can be stored', () => {
+  test.each(table.writable)('$name', (c) => {
+    const model = models[c.type];
+    expect(() => model.toStore(model.fromJson(c.json))).not.toThrow();
   });
 });
 
 describe('invalid documents are rejected', () => {
   test.each(table.invalid)('$name', (c) => {
-    expect(() => models[c.type].fromStore(c.store)).toThrow();
+    expectKind(() => models[c.type].fromStore(c.store), GLDbErrorKind.DECODE);
   });
 });

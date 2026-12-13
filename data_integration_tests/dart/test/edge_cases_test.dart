@@ -174,17 +174,12 @@ void main() {
       expect(await db.collection('customers').count(), 0);
     });
 
-    test('a long beyond the double precision reads exactly or names the field', () async {
+    test('a long beyond the double precision reads exactly', () async {
       await insert(db, 'counters', [
         {'_id': 1, 'hits': {'\$numberLong': '9007199254740993'}}
       ]);
-      try {
-        final counter = await complexClient.queries.findCounter(filter: const complex.CounterFilter(id: 1));
-        expect(counter?.hits, 9007199254740993);
-      } catch (e) {
-        if (e is TestFailure) rethrow;
-        expect('$e', contains('hits'));
-      }
+      final counter = await complexClient.queries.findCounter(filter: const complex.CounterFilter(id: 1));
+      expect(counter?.hits, 9007199254740993);
     });
 
     test('a Long is stored as a 64-bit integer', () async {
@@ -250,20 +245,18 @@ void main() {
       expect(await db.collection('counters').count({'_id': 8, 'hits': {'\$type': 'long', '\$eq': 5}}), 1);
     });
 
-    test('an int beyond 32 bits reads exactly or names the field', () async {
+    test('an int beyond 32 bits in the store is DECODE', () async {
       await insert(db, 'Product', [
         {'_id': 'p', 'title': 't', 'price': {'\$numberDecimal': '1.00'}, 'stock': {'\$numberLong': '3000000000'}}
       ]);
-      try {
-        final product = await complexClient.queries.findProduct(filter: const complex.ProductFilter(sku: 'p'));
-        expect(product?.stock, 3000000000);
-      } catch (e) {
-        if (e is TestFailure) rethrow;
-        expect('$e', contains('stock'));
-      }
+      await expectLater(
+          complexClient.queries.findProduct(filter: const complex.ProductFilter(sku: 'p')),
+          throwsA(isA<complex.GLDbException>()
+              .having((e) => e.kind, 'kind', complex.GLDbErrorKind.decode)
+              .having((e) => e.message, 'message', contains('stock'))));
     });
 
-    test('a decimal stored as a double reads or names the field', () async {
+    test('a decimal stored as a double reads as its text', () async {
       await insert(db, 'Product', [
         {'_id': 'p', 'title': 't', 'price': 1.5, 'stock': 1}
       ]);

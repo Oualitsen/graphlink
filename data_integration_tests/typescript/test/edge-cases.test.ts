@@ -149,11 +149,12 @@ describe('complex: dates, references and decimals in filters and patches', () =>
     expect(await database.collection('customers').countDocuments()).toBe(0);
   });
 
-  test('a long beyond the double precision reads exactly or names the field', async () => {
+  test('a long beyond the double precision reads exactly', async () => {
     await database.collection('counters').insertOne({ _id: 1 as unknown as ObjectId, hits: Long.fromString('9007199254740993') });
-    const read = await complex.queries.findCounter({ id: 1 }).then((c) => ({ hits: c?.hits }), (e: Error) => ({ error: e }));
-    if ('error' in read) expect(String(read.error.message)).toContain('hits');
-    else expect(String(read.hits)).toBe('9007199254740993');
+    const error = await complex.queries.findCounter({ id: 1 }).then(() => undefined, (e: Error) => e);
+    expect(error, 'a JavaScript number cannot hold it: DECODE, not a rounded value').toBeInstanceOf(ComplexException);
+    expect((error as ComplexException).kind).toBe(ComplexKind.DECODE);
+    expect(String((error as Error).message)).toContain('hits');
   });
 
   test('a Long is stored as a 64-bit integer', async () => {
@@ -226,15 +227,16 @@ describe('complex: dates, references and decimals in filters and patches', () =>
     expect(await database.collection('counters').countDocuments({ _id: 8 as unknown as ObjectId, hits: { $type: 'long', $eq: 5 } })).toBe(1);
   });
 
-  test('an int beyond 32 bits reads exactly or names the field', async () => {
+  test('an int beyond 32 bits in the store is DECODE', async () => {
     await database.collection('Product').insertOne({ _id: 'p' as unknown as ObjectId, title: 't', price: Decimal128.fromString('1.00'),
       stock: Long.fromNumber(3000000000) });
-    const read = await complex.queries.findProduct({ sku: 'p' }).then((p) => ({ stock: p?.stock }), (e: Error) => ({ error: e }));
-    if ('error' in read) expect(String(read.error.message)).toContain('stock');
-    else expect(read.stock).toBe(3000000000);
+    const error = await complex.queries.findProduct({ sku: 'p' }).then(() => undefined, (e: Error) => e);
+    expect(error).toBeInstanceOf(ComplexException);
+    expect((error as ComplexException).kind).toBe(ComplexKind.DECODE);
+    expect(String((error as Error).message)).toContain('stock');
   });
 
-  test('a decimal stored as a double reads or names the field', async () => {
+  test('a decimal stored as a double reads as its text', async () => {
     await database.collection('Product').insertOne({ _id: 'p' as unknown as ObjectId, title: 't', price: 1.5, stock: 1 });
     expect(Number((await complex.queries.findProduct({ sku: 'p' }))?.price)).toBe(1.5);
   });
