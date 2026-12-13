@@ -1,6 +1,5 @@
 import 'package:data_store_tests/clients/complex.dart' as complex;
 import 'package:data_store_tests/clients/users.dart';
-import 'package:data_store_tests/clients/users/client/graph_link_store.dart';
 import 'package:mongo_dart/mongo_dart.dart' hide State;
 import 'package:test/test.dart';
 
@@ -35,7 +34,7 @@ void main() {
   });
 
   test('a refused argument is INVALID_ARGUMENT', () async {
-    final emptied = await failure(() => users.mutations.banUsers(filter: const UserFilter(), patch: UserPatch(name: 'x')));
+    final emptied = await failure(() => users.mutations.banUsers(filter: const UserFilter(), patch: const UserPatch(name: 'x')));
     expect(emptied.kind, GLDbErrorKind.invalidArgument);
     expect(() => GLStore.oid('not an id'), throwsA(isA<GLDbException>().having((e) => e.kind, 'kind', GLDbErrorKind.invalidArgument)));
   });
