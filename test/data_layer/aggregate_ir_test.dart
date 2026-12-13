@@ -4,7 +4,6 @@ import 'package:graphlink/src/grammar_factory.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_aggregate_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_data_projection_extension.dart';
-import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_sort_extension.dart';
 import 'package:test/test.dart';

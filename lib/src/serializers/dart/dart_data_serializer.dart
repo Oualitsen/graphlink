@@ -1,3 +1,4 @@
+import 'package:graphlink/src/code_gen_utils.dart' show Interpolation;
 import 'package:graphlink/src/dart_code_gen_utils.dart';
 import 'package:graphlink/src/extensions.dart';
 import 'package:graphlink/src/model/gl_argument.dart';
@@ -120,8 +121,30 @@ class DartDataSerializer {
     return GLType(type.tokenInfo, false, wrapper: type.wrapper, wrapperImport: type.wrapperImport, externalImport: type.externalImport);
   }
 
-  /// Through `this`, so a member named like a parameter or a local (`prefix`, `document`) is still the member.
-  String _member(GLField field) => 'this.${field.codeName}';
+  Set<String> _locals = const {};
+
+  /// Builds a method body that declares [locals] (parameters and variables), so a member of the same name is still reached through `this`.
+  List<String> _within(Set<String> locals, List<String> Function() body) {
+    final outer = _locals;
+    _locals = locals;
+    try {
+      return body();
+    } finally {
+      _locals = outer;
+    }
+  }
+
+  String _member(GLField field) => _locals.contains(field.codeName) ? 'this.${field.codeName}' : field.codeName;
+
+  /// The stored key `prefix + name`, followed by the value of [then] when it is given.
+  String _prefixed(String name, {String? then}) {
+    final quoted = _literal(name);
+    return _utils.interpolate([
+      const Interpolation('prefix'),
+      quoted.substring(1, quoted.length - 1),
+      if (then != null) Interpolation(then),
+    ]);
+  }
 
   /// [name] once it is known not to be null.
   String _present(GLField field) => field.type.nullable ? '${_member(field)}!' : _member(field);
@@ -129,12 +152,12 @@ class DartDataSerializer {
   String serializeFilter(GLInputDefinition input) {
     if (grammar.generatedComparisonTypes.contains(input)) {
       return _class(input, [
-        _method('$_doc?', 'toStore', ['$_tagFunction tag'], [
+        _method('$_doc?', 'toStore', ['$_tagFunction tag'], _within({'tag', 'operators'}, () => [
           _utils.constDecl('operators', '<String, dynamic>{}'),
           for (final f in input.fields) ..._requirement(input, f),
           for (final f in input.fields) _operator(input, f),
           'return ${_either('operators.isEmpty', 'null', 'operators')};',
-        ]),
+        ])),
       ]);
     }
     return _class(input, [
@@ -143,10 +166,10 @@ class DartDataSerializer {
         'writeTo(query, prefix);',
         'return query.toMap();',
       ]),
-      _method('void', 'writeTo', ['GLQuery query', 'String prefix'], [
+      _method('void', 'writeTo', ['GLQuery query', 'String prefix'], _within({'query', 'prefix'}, () => [
         for (final f in input.fields)
           if (grammar.filterMemberOf(f)!.kind != GLFilterMemberKind.operators) _write(input, f),
-      ]),
+      ])),
     ]);
   }
 
@@ -163,7 +186,7 @@ class DartDataSerializer {
   String _write(GLInputDefinition input, GLField field) {
     final member = grammar.filterMemberOf(field)!;
     final name = _member(field);
-    final key = 'prefix + ${_literal(member.storedName ?? '')}';
+    final key = _prefixed(member.storedName ?? '');
     switch (member.kind) {
       case GLFilterMemberKind.equality:
         final operators = input.fields.where((f) =>
@@ -176,7 +199,7 @@ class DartDataSerializer {
       case GLFilterMemberKind.nested:
         final nested = member.elementMatch
             ? 'query.elementMatch($key, ${_literal(grammar.store.dialect.elementMatch)}, ${_present(field)}.toStore());'
-            : '${_present(field)}.writeTo(query, prefix + ${_literal(grammar.nestedStoredPrefixOf(member.entityField!))});';
+            : '${_present(field)}.writeTo(query, ${_prefixed(grammar.nestedStoredPrefixOf(member.entityField!))});';
         return _utils.ifStatement(condition: '$name != null', ifBlockStatements: [nested]);
       case GLFilterMemberKind.and:
       case GLFilterMemberKind.or:
@@ -233,11 +256,11 @@ class DartDataSerializer {
       input.addImport('${serializer.importPrefix}/client/graph_link_store.dart');
     }
     return [
-      _method(_doc, 'toStore', [], [
+      _method(_doc, 'toStore', [], _within({'document'}, () => [
         _utils.constDecl('document', '<String, dynamic>{}'),
         for (final member in shape.members) _documentMember(input, member),
         'return ${shape.hasColumns ? 'GLStore.flat(document)' : 'document'};',
-      ]),
+      ])),
     ];
   }
 
@@ -262,7 +285,7 @@ class DartDataSerializer {
     if (grammar.generatedUpdateTypes.containsKey(input)) {
       return _class(input, [
         _method('void', 'writeTo', ['GLUpdate update', 'String key', '$_tagFunction tag'],
-            [for (final f in input.fields) _updateOperator(input, f)]),
+            _within({'update', 'key', 'tag'}, () => [for (final f in input.fields) _updateOperator(input, f)])),
       ]);
     }
     return _class(input, [
@@ -271,13 +294,18 @@ class DartDataSerializer {
         "writeTo(update, '');",
         'return update.toMap();',
       ]),
-      _method('void', 'writeTo', ['GLUpdate update', 'String prefix'], [for (final f in input.fields) _patchMember(input, f)]),
+      _method('void', 'writeTo', ['GLUpdate update', 'String prefix'],
+          _within({'update', 'prefix'}, () => [for (final f in input.fields) _patchMember(input, f)])),
     ]);
   }
 
   String _writeEdit(GLInputDefinition input) {
-    final filter = _member(input.getFieldByName('filter')!);
-    final patch = _member(input.getFieldByName('patch')!);
+    final names = _within({'update', 'key', 'prefix'}, () => [
+      _member(input.getFieldByName('filter')!),
+      _member(input.getFieldByName('patch')!),
+    ]);
+    final filter = names[0];
+    final patch = names[1];
     return _method('void', 'writeTo', ['GLUpdate update', 'String key'],
         ['update.edit(key, $filter.toStore(), (prefix) => $patch.writeTo(update, prefix));']);
   }
@@ -286,9 +314,10 @@ class DartDataSerializer {
     final member = grammar.patchMemberOf(field)!;
     final name = _member(field);
     final present = _present(field);
-    final key = 'prefix + ${_literal(member.storedName)}';
+    final key = _prefixed(member.storedName);
     final set = _literal(grammar.store.dialect.setOperator);
-    final nested = 'prefix + ${_literal(grammar.nestedStoredPrefixOf(member.entityField))}';
+    final nestedPrefix = grammar.nestedStoredPrefixOf(member.entityField);
+    final nested = _prefixed(nestedPrefix);
     final String statement;
     switch (member.kind) {
       case GLPatchMemberKind.set:
@@ -311,7 +340,7 @@ class DartDataSerializer {
             : _utils.forEachLoop(
                 variable: 'column',
                 iterable: _keys(member),
-                statements: ['$present.writeTo(update, $nested + column, ${_tagger(member.entityField)});']);
+                statements: ['$present.writeTo(update, ${_prefixed(nestedPrefix, then: 'column')}, ${_tagger(member.entityField)});']);
         break;
     }
     if (!field.type.nullable) return statement;
@@ -602,17 +631,19 @@ class DartDataSerializer {
   }
 
   String _throwIf(String condition, String message) =>
-      _utils.ifStatement(condition: condition, ifBlockStatements: ['throw GLDbException(${_literal(message)});']);
+      _utils.ifStatement(condition: condition, ifBlockStatements: ['throw const GLDbException(${_literal(message)});']);
 
   List<String> _bindFilter(GLDataProjection projection) {
     final operation = projection.operation;
     final filter = operation.filter;
     final passed = projection.passes(filter);
     if (!passed && !operation.rejectsEmptyFilter) return const [];
+    final nullable = !passed || filter!.type.nullable;
     return [
-      _utils.constDecl('where', '${passed ? (filter!.type.nullable ? 'filter?.toStore()' : 'filter.toStore()') : 'null'}', type: '$_doc?'),
+      _utils.constDecl('where', '${passed ? (nullable ? 'filter?.toStore()' : 'filter.toStore()') : 'null'}', type: nullable ? '$_doc?' : _doc),
       if (operation.rejectsEmptyFilter)
-        _throwIf('where == null || GLQuery.matchesAll(where)', '${methodName(projection)}: the filter is empty or matches every document'),
+        _throwIf(nullable ? 'where == null || GLQuery.matchesAll(where)' : 'GLQuery.matchesAll(where)',
+            '${methodName(projection)}: the filter is empty or matches every document'),
       "variables['filter'] = where;",
     ];
   }

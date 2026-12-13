@@ -102,7 +102,7 @@ class GLDbBinder {
         final value = entry.value;
         final tag = value is Map && value.length == 1 && const {r'$oid', r'$date', r'$numberDecimal', r'$numberLong'}.contains(value.keys.first);
         final operators = value is Map && !tag && value.isNotEmpty && value.keys.every((key) => (key as String).startsWith(r'$'));
-        if (!operators || (value as Map).containsKey(r'$eq') && value[r'$eq'] != null) yield entry.key;
+        if (!operators || value.containsKey(r'$eq') && value[r'$eq'] != null) yield entry.key;
       }
     }
   }

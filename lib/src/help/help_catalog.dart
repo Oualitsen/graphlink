@@ -444,7 +444,7 @@ HelpTopic _openapi() {
       HelpOption.flag('serve', 'Generate the routes that serve the spec and the docs page. false writes the file only.', c.serve),
       HelpOption('specPath', 'string', 'Route serving the spec. Starts with /.', defaultValue: c.specPath),
       HelpOption('docsPath', 'string', 'Route serving Swagger UI. Starts with /, differs from specPath.', defaultValue: c.docsPath),
-      HelpOption('title', 'string', 'info.title of the spec and the page title.', defaultValue: '""'),
+      const HelpOption('title', 'string', 'info.title of the spec and the page title.', defaultValue: '""'),
       HelpOption('version', 'string', 'info.version of the spec.', defaultValue: c.version),
       HelpOption('serverUrl', 'string', 'servers[0].url of the spec.', defaultValue: c.serverUrl),
     ],
@@ -460,14 +460,14 @@ HelpTopic _openapi() {
 
 // ── Data layer ───────────────────────────────────────────────────────────────
 
-HelpTopic _mongoTopic() => HelpTopic(
+HelpTopic _mongoTopic() => const HelpTopic(
       name: 'mongo',
-      aliases: const ['mongodb', 'data', 'datalayer', 'db'],
+      aliases: ['mongodb', 'data', 'datalayer', 'db'],
       title: 'Data layer: a generated MongoDB client (alpha)',
       summary: 'Entities, filters, patches and operations declared in GraphQL become a typed MongoDB client. '
           'No ORM and no migrations: a method builds a command, hands it to an adapter and decodes the result.',
       configPath: 'mongodbConfig.<language>',
-      options: const [
+      options: [
         HelpOption('java', 'object', 'Java client of the database. Options of clientConfig.java (packageName, ...). Adapter: org.mongodb:mongodb-driver-sync.'),
         HelpOption('kotlin', 'object', 'Kotlin client. Options of clientConfig.kotlin. Adapter: org.mongodb:mongodb-driver-kotlin-coroutine.'),
         HelpOption('typescript', 'object', 'TypeScript client. Options of clientConfig.typescript. Adapter: mongodb.'),
@@ -486,13 +486,13 @@ HelpTopic _mongoTopic() => HelpTopic(
           'java': {'packageName': 'com.example.db'}
         },
       },
-      notes: const [
+      notes: [
         'A config with only mongodbConfig (no clientConfig, no serverConfig, no mode) generates the data layer and nothing else.',
         'Entities, embedded types and operation inputs get toStore / fromStore, not toJson / fromJson. @glJson asks for them.',
         'A null member of a filter drops its condition; a null member of a patch leaves the field untouched.',
         'Writes are checked at generation time: a native write that would leave a document unreadable is refused.',
       ],
-      rules: const [
+      rules: [
         'Entity: type X @glEntity(name: "collection") with exactly one @glId field. @glField(name:, storage: COLUMNS) renames or flattens a field.',
         'Filter: input XFilter @glFilter(entity: "X"). Patch: input XPatch @glPatch(entity: "X"). Operators are members like totalFilter and totalUpdate.',
         'Operations: fields of extend type Query / Mutation @glData(entity: "X") become methods. The return type says what they do: [X!]! reads many, X reads one, Long! counts, ID! inserts, GLUpdateResult updates, GLUpsertResult upserts, GLDeleteResult deletes, X with a filter and a patch is findAndModify.',

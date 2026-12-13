@@ -126,6 +126,10 @@ class TypeScriptCodeGenUtils implements CodeGenUtilsBase {
   }
 
   @override
+  String interpolate(List<Object> parts) =>
+      '`${parts.map((part) => part is Interpolation ? '\${${part.expression}}' : part as String).join()}`';
+
+  @override
   String constDecl(String name, String value, {String? type}) =>
       'const $name${type == null ? '' : ': $type'} = $value;';
 

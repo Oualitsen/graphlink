@@ -552,7 +552,6 @@ class FlutterInputsFieldSerializer {
 
   String enumListWidgetExpr(GLField f, String enabledExpr) {
     final name = f.codeName;
-    final enumType = _types.resolveTypeCodeName(f.type.inlineType.firstType.token);
     if (_config.listWidget == ListWidget.checkboxes) {
       return _u.callExpression('Column', [
         'crossAxisAlignment: CrossAxisAlignment.start',
