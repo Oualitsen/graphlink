@@ -148,7 +148,7 @@ class ComplexSchemaTest {
         matchesAnn(CustomerFilter(days = "2026-02-01"))
         matchesAnn(CustomerFilter(bigFilter = GlLongFilter(gt = 8000000000L)))
         matchesAnn(CustomerFilter(prioritiesFilter = GlPriorityListFilter(all = listOf(Priority.LOW, Priority.HIGH))))
-        matchesAnn(CustomerFilter(maybeStatusFilter = GlStatusFilter(exists = true)))
+        matchesAnn(CustomerFilter(maybeStatusFilter = GlStatusFilter(isNull = false)))
     }
 
     @Test
