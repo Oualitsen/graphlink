@@ -60,7 +60,7 @@ class NativeQueriesTest(unittest.TestCase):
         self.assertEqual(10.5, self.client.queries.order_by_id(str(self.first)).total)
         self.assertIsNone(self.client.queries.order_by_id(str(ObjectId())))
 
-    def test_a_single_result_raises_when_there_are_many(self):
+    def test_a_single_result_throws_when_there_are_many(self):
         with self.assertRaisesRegex(ValueError, "more than one result"):
             self.client.queries.any_order_of("c1")
         self.assertIsNotNone(self.client.queries.any_order_of("c2"))

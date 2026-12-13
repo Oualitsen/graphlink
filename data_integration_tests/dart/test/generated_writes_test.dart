@@ -1,3 +1,5 @@
+import 'dart:mirrors';
+
 import 'package:data_store_tests/clients/users.dart';
 import 'package:mongo_dart/mongo_dart.dart';
 import 'package:test/test.dart';
@@ -88,9 +90,36 @@ void main() {
     expect(matched.upsertedId, isNull);
   });
 
-  test('deletes and returns one', () async {
+  test('refuses unknown members instead of dropping their condition', () async {
+    Set<String> members(Type type) => reflectClass(type)
+        .declarations
+        .values
+        .whereType<VariableMirror>()
+        .where((v) => !v.isStatic)
+        .map((v) => MirrorSystem.getName(v.simpleName))
+        .toSet();
+    final declared = members(User);
+    final filter = members(UserFilter);
+    final patch = members(UserPatch);
+    for (final member in filter) {
+      expect(['and', 'or', 'not'].contains(member) || declared.contains(member) || declared.contains(member.replaceAll(RegExp(r'Filter$'), '')), isTrue, reason: member);
+    }
+    for (final member in patch) {
+      expect(declared.contains(member) || declared.contains(member.replaceAll(RegExp(r'Update$'), '')), isTrue, reason: member);
+    }
+    for (final typo in ['gtt', 'nmae', 'agee']) {
+      expect(filter.contains(typo) || patch.contains(typo), isFalse, reason: typo);
+    }
+    expect(patch.contains('ageFilter'), isFalse);
+    expect(await count(), 3);
+  });
+
+  test('deletes', () async {
     expect((await client.mutations.deleteUsers(filter: named('joe'))).deleted, 1);
     expect(await count(), 2);
+  });
+
+  test('updates and returns one', () async {
     expect(
         (await client.mutations.renameUser(filter: const UserFilter(id: bob), patch: const UserPatch(name: 'robert')))?.name,
         'robert');
@@ -104,14 +133,22 @@ void main() {
     expect(await count(), 2);
   });
 
-  test('refuses filters that match every document', () async {
-    const excludingNone = UserFilter(nameFilter: GlStringFilter(nin: []));
-    const nothing = UserFilter(nameFilter: GlStringFilter(in_: []));
+  test('refuses to write without a filter', () async {
     for (final filter in [
       const UserFilter(),
       const UserFilter(and: []),
       const UserFilter(and: [UserFilter()]),
       UserFilter(or: [named('bob'), const UserFilter()]),
+    ]) {
+      await expectLater(client.mutations.deleteUsers(filter: filter), failsWith('matches every document'), reason: '$filter');
+    }
+    expect(await count(), 3);
+  });
+
+  test('refuses to write with a filter that matches every document', () async {
+    const excludingNone = UserFilter(nameFilter: GlStringFilter(nin: []));
+    const nothing = UserFilter(nameFilter: GlStringFilter(in_: []));
+    for (final filter in [
       excludingNone,
       const UserFilter(and: [excludingNone]),
       UserFilter(or: [named('bob'), excludingNone]),

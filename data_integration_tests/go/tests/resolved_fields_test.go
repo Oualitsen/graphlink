@@ -3,6 +3,7 @@ package tests
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -112,7 +113,7 @@ func resolvedClient(t *testing.T) *resolvedFixture {
 	return f
 }
 
-func TestResolvedOnlyWhatIsSelectedInOneCall(t *testing.T) {
+func TestResolvedFieldsResolvesOnlyWhatIsSelectedInOneCall(t *testing.T) {
 	f := resolvedClient(t)
 	found := must[[]db.User_IdNameOrders](t)(f.client.Queries.UserOrders(ctx, nil, nil))
 	equalSlices(t, []string{"orders 3 [userId amount]", "user 2"}, f.resolvers.calls)
@@ -129,13 +130,13 @@ func TestResolvedOnlyWhatIsSelectedInOneCall(t *testing.T) {
 	}
 }
 
-func TestResolvedNothingWhenNothingResolvedIsSelected(t *testing.T) {
+func TestResolvedFieldsCallsNothingWhenNothingResolvedIsSelected(t *testing.T) {
 	f := resolvedClient(t)
 	equal(t, 3, len(must[[]db.User_Name](t)(f.client.Queries.UserNames(ctx, nil))))
 	equal(t, 0, len(f.resolvers.calls))
 }
 
-func TestResolvedOncePerKeyWithoutBatching(t *testing.T) {
+func TestResolvedFieldsCallsOncePerKeyWithoutBatching(t *testing.T) {
 	f := resolvedClient(t)
 	for _, user := range must[[]db.User_IdNameRegion_90d7mr](t)(f.client.Queries.UserStats(ctx, nil, nil)) {
 		if user.Name == "ann" {
@@ -145,7 +146,7 @@ func TestResolvedOncePerKeyWithoutBatching(t *testing.T) {
 	equalSlices(t, []string{"stats NORTH [visits]", "stats NORTH [visits]", "stats SOUTH [visits]"}, f.resolvers.calls)
 }
 
-func TestResolvedFailsWhenANonNullFieldHasNoValue(t *testing.T) {
+func TestResolvedFieldsFailsWhenANonNullFieldHasNoValue(t *testing.T) {
 	f := resolvedClient(t)
 	f.resolvers.withoutStats = true
 	_, err := f.client.Queries.UserStats(ctx, nil, nil)
@@ -155,7 +156,7 @@ func TestResolvedFailsWhenANonNullFieldHasNoValue(t *testing.T) {
 	}
 }
 
-func TestResolvedSharesKeysAndSkipsNullOnes(t *testing.T) {
+func TestResolvedFieldsSharesKeysAndSkipsNullOnes(t *testing.T) {
 	f := resolvedClient(t)
 	found := must[[]db.User_IdMoodNickname_16dx8th](t)(f.client.Queries.UserMoods(ctx, nil, nil))
 	equalSlices(t, []string{"password 3", "mood [a]", "rank [NORTH SOUTH]"}, f.resolvers.calls)
@@ -170,7 +171,7 @@ func TestResolvedSharesKeysAndSkipsNullOnes(t *testing.T) {
 	}
 }
 
-func TestResolvedDoesNotAskForNoDocuments(t *testing.T) {
+func TestResolvedFieldsDoesNotAskForNoDocuments(t *testing.T) {
 	f := resolvedClient(t)
 	equal(t, 0, len(must[[]db.User_IdNameOrders](t)(f.client.Queries.UserOrders(ctx, &db.UserFilter{Name: p("nobody")}, nil))))
 	if must[*db.User](t)(f.client.Queries.FindUser(ctx, db.UserFilter{Name: p("nobody")}, nil)) != nil {
@@ -179,7 +180,7 @@ func TestResolvedDoesNotAskForNoDocuments(t *testing.T) {
 	equal(t, 0, len(f.resolvers.calls))
 }
 
-func TestResolvedAWholeEntityAndTheDocumentOfAWrite(t *testing.T) {
+func TestResolvedFieldsResolvesAWholeEntityAndTheDocumentOfAWrite(t *testing.T) {
 	f := resolvedClient(t)
 	user := must[*db.User](t)(f.client.Queries.FindUser(ctx, db.UserFilter{Name: p("ann")}, nil))
 	equal(t, "secret", *user.Password)
@@ -192,7 +193,7 @@ func TestResolvedAWholeEntityAndTheDocumentOfAWrite(t *testing.T) {
 	}
 }
 
-func TestResolvedIsNeverStored(t *testing.T) {
+func TestResolvedFieldsNeverStoresAResolvedField(t *testing.T) {
 	f := resolvedClient(t)
 	user := must[*db.User](t)(f.client.Queries.FindUser(ctx, db.UserFilter{Id: p(f.ann)}, nil))
 	stored := must[db.JsonObject](t)(user.ToStore())
@@ -207,4 +208,17 @@ func TestResolvedIsNeverStored(t *testing.T) {
 		t.Fatal(err)
 	}
 	equal(t, "ann", document["user_name"].(string))
+}
+
+func TestResolvedFieldsNeedsEveryResolver(t *testing.T) {
+	database := connect(t, "graphlink_go_resolved")
+	r := &resolvers{t: t}
+	defer func() {
+		message, _ := recover().(string)
+		if !strings.Contains(message, "userResolvers is missing") {
+			t.Fatalf("expected a panic naming userResolvers, got %q", message)
+		}
+	}()
+	db.NewGraphLinkDataClient(db.NewGLMongoAdapter(database), nil, r)
+	t.Fatal("expected a panic")
 }

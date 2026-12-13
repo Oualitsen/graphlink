@@ -29,6 +29,11 @@ void main() {
   Future<List<dynamic>> lines() async => (await stored(db, 'orders', {'_id': oid(id)}))['lines'] as List;
   Future<List<dynamic>> quantities() async => [for (final item in await lines()) item['qty']];
 
+  test('changes one matching element', () async {
+    expect((await update(edit(const LineFilter(sku: 'B2'), const LinePatch(qty: 9)))).modified, 1);
+    expect(await quantities(), [1, 9, 3]);
+  });
+
   test('changes every matching element', () async {
     await update(edit(const LineFilter(sku: 'A1'), const LinePatch(qty: 9)));
     expect(await quantities(), [9, 5, 9]);
@@ -37,6 +42,7 @@ void main() {
   test('changes nothing when no element matches', () async {
     final result = await update(edit(const LineFilter(sku: 'ZZ'), const LinePatch(qty: 9)));
     expect([result.matched, result.modified], [1, 0]);
+    expect(await quantities(), [1, 5, 3]);
   });
 
   test('changes every element', () async {
@@ -44,17 +50,22 @@ void main() {
     expect(await quantities(), [7, 7, 7]);
   });
 
-  test('changes the parent and increments an element in one write', () async {
-    await update(edit(const LineFilter(sku: 'B2'), const LinePatch(priceUpdate: GlBigDecimalRequiredUpdate(inc: '1.50')),
-        state: OrderState.paid));
-    final order = await stored(db, 'orders', {'_id': oid(id)});
-    expect([order['state'], num.parse('${order['lines'][1]['price']}')], ['PAID', 21.5]);
+  test('changes the parent and its elements in one write', () async {
+    await update(edit(const LineFilter(sku: 'B2'), const LinePatch(qty: 2), state: OrderState.paid));
+    expect(await quantities(), [1, 2, 3]);
+    expect((await stored(db, 'orders', {'_id': oid(id)}))['state'], 'PAID');
+  });
+
+  test('increments an element', () async {
+    await update(edit(const LineFilter(sku: 'B2'), const LinePatch(priceUpdate: GlBigDecimalRequiredUpdate(inc: '1.50'))));
+    expect([for (final item in await lines()) num.parse('${item['price']}')], [10, 21.5, 30]);
   });
 
   test('the element filter takes operators and logic', () async {
-    await update(edit(const LineFilter(or: [LineFilter(sku: 'B2'), LineFilter(qtyFilter: GlIntFilter(gt: 2))]),
-        const LinePatch(qty: 0)));
+    await update(edit(const LineFilter(qtyFilter: GlIntFilter(gt: 2)), const LinePatch(qty: 0)));
     expect(await quantities(), [1, 0, 0]);
+    await update(edit(const LineFilter(or: [LineFilter(sku: 'B2'), LineFilter(qty: 1)]), const LinePatch(qty: 8)));
+    expect(await quantities(), [8, 8, 0]);
   });
 
   test('findAndModify takes an element edit', () async {
@@ -77,20 +88,39 @@ void main() {
                 filter: StayFilter(room: 'r1'),
                 patch: StayPatch(
                     guestsUpdate: GlGuestInputListUpdate(
-                        update: GlGuestEdit(filter: GuestFilter(name: 'ann'), patch: GuestPatch(name: 'amy'))))))));
+                        update: GlGuestEdit(filter: GuestFilter(name: 'ann'), patch: GuestPatch(name: 'amy', age: 31))))))));
     final stays = (await stored(db, 'bookings', {'_id': oid(booking)}))['stays'] as List;
     expect([for (final stay in stays) [for (final guest in stay['guests']) guest['n']]], [['amy', 'bob'], ['ann']]);
+    expect(stays[0]['guests'][0], {'n': 'amy', 'age': 31});
+    expect(stays[0]['guests'][1], {'n': 'bob', 'age': 40});
+    expect(stays[1]['guests'][0], {'n': 'ann', 'age': 50});
   });
 
-  test('refused', () async {
-    Matcher refused(String message) => throwsA(isA<GLDbException>().having((e) => '$e', 'message', contains(message)));
-    const changed = GlLineEdit(filter: LineFilter(sku: 'A1'), patch: LinePatch(qty: 9));
+  Matcher refused(String message) => throwsA(isA<GLDbException>().having((e) => '$e', 'message', contains(message)));
+
+  test('an empty element filter is refused', () async {
     await expectLater(update(edit(const LineFilter(), const LinePatch(qty: 9))), refused("element filter of 'lines' is empty"));
+    expect(await quantities(), [1, 5, 3]);
+  });
+
+  test('an empty element patch is refused', () async {
     await expectLater(update(edit(const LineFilter(sku: 'A1'), const LinePatch())),
         refused("element patch of 'lines' changes nothing"));
+    expect(await quantities(), [1, 5, 3]);
+  });
+
+  test('one operator per list', () async {
+    const changed = GlLineEdit(filter: LineFilter(sku: 'A1'), patch: LinePatch(qty: 9));
     await expectLater(
         update(OrderPatch(linesUpdate: GlLineInputListRequiredUpdate(push: line('C3', 1, '1.00'), update: changed))),
         refused("changes 'lines' twice"));
+    await expectLater(
+        update(OrderPatch(lines: [line('C3', 1, '1.00')], linesUpdate: GlLineInputListRequiredUpdate(update: changed))),
+        refused("changes 'lines' twice"));
+    expect(await quantities(), [1, 5, 3]);
+  });
+
+  test('setOnInsert cannot change an element', () async {
     await expectLater(
         update(edit(const LineFilter(sku: 'A1'), const LinePatch(qtyUpdate: GlIntRequiredUpdate(setOnInsert: 1)))),
         refused('setOnInsert cannot change an element'));

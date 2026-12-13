@@ -112,7 +112,7 @@ class AggregateHardeningTest(unittest.TestCase):
         self.sales.insert_many([sale("c1", 1.0, 2147483647, "2026-01-10T10:00:00Z"), sale("c1", 1.0, 2147483647, "2026-01-11T10:00:00Z")])
         self.assertEqual(2 * 2147483647, self.queries.by_customer()[0].units)
 
-    def test_totals_over_missing_amounts_are_zero_and_none(self):
+    def test_totals_over_missing_amounts_are_zero_and_null(self):
         self.sales.insert_one({"customerId": "c1", "channel": "WEB", "units": 1,
                                "placedAt": datetime.fromtimestamp(0, timezone.utc), "shipping": {"city": "Paris"}})
         totals = self.queries.totals()

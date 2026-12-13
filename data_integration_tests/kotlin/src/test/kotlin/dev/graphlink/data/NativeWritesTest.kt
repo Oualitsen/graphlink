@@ -17,6 +17,7 @@ import org.junit.jupiter.api.assertThrows
 import java.time.Instant
 import java.util.Date
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 private const val AT = "2026-04-01T10:00:00Z"
@@ -68,12 +69,17 @@ class NativeWritesTest {
     private val id get() = firstId.toHexString()
 
     @Test
-    fun updatesOneOrEveryMatchWithMulti() = io {
+    fun updatesOne() = io {
         assertEquals(1L, client.mutations.markPaid(id, AT).modified)
+        assertEquals("PAID", stored().getString("status"))
         assertEquals(date(AT), stored().getDate("paidAt"))
         assertEquals(2L, count("PAID"))
-        assertEquals(1L, client.mutations.cancelAll(OrderStatus.NEW).matched)
-        assertEquals(1L, count("CANCELLED"))
+    }
+
+    @Test
+    fun updatesEveryMatchWithMulti() = io {
+        assertEquals(2L, client.mutations.cancelAll(OrderStatus.NEW).matched)
+        assertEquals(2L, count("CANCELLED"))
     }
 
     @Test
@@ -83,31 +89,40 @@ class NativeWritesTest {
     }
 
     @Test
-    fun pushesInputsUnderTheirStoredNames() = io {
+    fun pushesAnInputUnderItsStoredNames() = io {
         client.mutations.addItem(id, OrderItemInput("c", 3, AT, Priority.HIGH, ItemNoteInput("gift")))
-        client.mutations.addItems(id, listOf(OrderItemInput("d", 4, AT), OrderItemInput("e", 5, AT)))
-        val items = items()
         assertEquals(Document("s", "c").append("qty", 3).append("addedAt", date(AT)).append("priority", "HIGH")
-            .append("note", Document("t", "gift")), items[2])
-        // A null field of an input is left out, not written as null.
+            .append("note", Document("t", "gift")), items()[2])
+        assertEquals("gift", client.queries.orderById(id)?.items?.get(2)?.note?.text)
+    }
+
+    @Test
+    fun pushesEveryInputOfAList() = io {
+        client.mutations.addItems(id, listOf(OrderItemInput("c", 3, AT), OrderItemInput("d", 4, AT)))
+        val items = items()
+        assertEquals(4, items.size)
         assertEquals(Document("s", "d").append("qty", 4).append("addedAt", date(AT)), items[3])
-        assertEquals(5, items.size)
     }
 
     @Test
     fun runsAPipelineAndUpserts() = io {
         assertNull(client.mutations.saveTotals(id, 25.0).upsertedId)
         assertEquals(25.0, stored().getDouble("total"))
+        assertNotNull(stored().getDate("paidAt"))
         val missing = ObjectId().toHexString()
         assertEquals(missing, client.mutations.saveTotals(missing, 5.0).upsertedId)
         assertEquals(4L, orders.countDocuments())
     }
 
     @Test
-    fun refusesAnUpdateLeftEmpty() = io {
+    fun leavesWhatANullArgumentNames() = io {
         client.mutations.rename(id, null, OrderStatus.PAID)
         assertEquals(10.0, stored().getDouble("total"))
-        sent = 0
+        assertEquals("PAID", stored().getString("status"))
+    }
+
+    @Test
+    fun refusesAnUpdateLeftEmpty() = io {
         assertThrows<IllegalArgumentException> { io { client.mutations.rename(id, null, null) } }
         assertThrows<IllegalArgumentException> { io { client.mutations.recompute(id, null) } }
         assertEquals(0, sent)
@@ -121,20 +136,31 @@ class NativeWritesTest {
     }
 
     @Test
-    fun refusesAFilterLeftEmptyUnlessTheFieldAllowsIt() = io {
+    fun refusesAFilterLeftEmpty() = io {
         assertThrows<IllegalArgumentException> { io { client.mutations.purgeBefore(null) } }
         assertThrows<IllegalArgumentException> { io { client.mutations.cancelAll(null) } }
         assertEquals(0, sent)
+        assertEquals(3L, orders.countDocuments())
+    }
+
+    @Test
+    fun deletesEverythingWhenTheFieldAllowsAnEmptyFilter() = io {
         assertEquals(3L, client.mutations.wipe(null).deleted)
     }
 
     @Test
-    fun returnsTheDocumentAfterTheChangeResolved() = io {
+    fun returnsTheDocumentAfterTheChangeAndResolvesIt() = io {
         val claimed = client.mutations.claimNext("w1")!!
         assertEquals(1, claimed.rank)
         assertEquals(JobStatus.RUNNING, claimed.status)
         assertEquals("w1", claimed.worker)
         assertEquals(10.0, claimed.order?.total)
+    }
+
+    @Test
+    fun returnsTheDocumentBeforeTheChange() = io {
+        assertNull(client.mutations.peekNext("w1")?.worker)
+        assertEquals("w1", client.mutations.peekNext("w2")?.worker)
     }
 
     @Test
@@ -144,9 +170,7 @@ class NativeWritesTest {
     }
 
     @Test
-    fun returnsTheDocumentBeforeTheChangeOrTheRemovedOne() = io {
-        assertNull(client.mutations.peekNext("w1")?.worker)
-        assertEquals("w1", client.mutations.peekNext("w2")?.worker)
+    fun removesAndReturnsTheDocument() = io {
         assertEquals(JobStatus.DONE, client.mutations.takeJob(JobStatus.DONE)?.status)
         assertNull(client.mutations.takeJob(JobStatus.DONE))
         assertEquals(2L, jobs.countDocuments())

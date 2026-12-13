@@ -225,7 +225,7 @@ class HardeningTest {
     }
 
     @Test
-    void keepsMillisecondsOfADate() {
+    void keepsTheMillisecondsOfADate() {
         String id = client.mutations.createUser(UserInput.builder().name("zed").status(UserStatus.TRIAL)
                 .tags(Collections.<String>emptyList()).createdAt("2026-04-01T10:00:00.123Z").build());
         assertEquals("2026-04-01T10:00:00.123Z", client.queries.findUser(new UserFilter().id(id)).getCreatedAt());
@@ -238,9 +238,16 @@ class HardeningTest {
     }
 
     @Test
-    void aDateWithoutAnOffsetIsRefusedWithAnIllegalArgument() {
+    void aDateWithoutAnOffsetIsRefused() {
         assertThrows(IllegalArgumentException.class, () -> client.mutations.createUser(UserInput.builder().name("zed")
                 .status(UserStatus.TRIAL).tags(Collections.<String>emptyList()).createdAt("2026-04-01T10:00:00").build()));
+        assertEquals(3L, client.queries.countUsers(null));
+    }
+
+    @Test
+    void aTextThatIsNoDateIsRefused() {
+        assertThrows(IllegalArgumentException.class, () -> client.mutations.createUser(UserInput.builder().name("zed")
+                .status(UserStatus.TRIAL).tags(Collections.<String>emptyList()).createdAt("yesterday").build()));
         assertEquals(3L, client.queries.countUsers(null));
     }
 
@@ -253,7 +260,7 @@ class HardeningTest {
     // Ids
 
     @Test
-    void aMalformedIdIsRefusedWithAnIllegalArgument() {
+    void aMalformedIdIsRefused() {
         assertThrows(IllegalArgumentException.class, () -> client.queries.findUser(new UserFilter().id("not-an-id")));
     }
 

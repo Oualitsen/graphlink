@@ -27,38 +27,51 @@ const order = async () => (await database.collection('orders').findOne({}))!;
 const quantities = async () => (await order()).lines.map((l: { qty: number }) => l.qty);
 
 describe('element edits, against MongoDB', () => {
-  test('change every matching element', async () => {
+  test('changes one matching element', async () => {
+    expect((await update(edit({ sku: 'B2' }, { qty: 9 }))).modified).toBe(1);
+    expect(await quantities()).toEqual([1, 9, 3]);
+  });
+
+  test('changes every matching element', async () => {
     await update(edit({ sku: 'A1' }, { qty: 9 }));
     expect(await quantities()).toEqual([9, 5, 9]);
   });
 
-  test('change nothing when no element matches', async () => {
+  test('changes nothing when no element matches', async () => {
     const result = await update(edit({ sku: 'ZZ' }, { qty: 9 }));
     expect([result.matched, result.modified]).toEqual([1, 0]);
+    expect(await quantities()).toEqual([1, 5, 3]);
   });
 
-  test('change every element', async () => {
+  test('changes every element', async () => {
     await update({ lines: { updateAll: { qty: 7 } } });
     expect(await quantities()).toEqual([7, 7, 7]);
   });
 
-  test('change the parent and increment an element in one write', async () => {
-    await update({ ...edit({ sku: 'B2' }, { price: { inc: '1.50' } }), state: OrderState.Paid });
-    const stored = await order();
-    expect([stored.state, stored.lines[1].price.toString()]).toEqual(['PAID', '21.50']);
+  test('changes the parent and its elements in one write', async () => {
+    await update({ ...edit({ sku: 'B2' }, { qty: 2 }), state: OrderState.Paid });
+    expect(await quantities()).toEqual([1, 2, 3]);
+    expect((await order()).state).toBe('PAID');
   });
 
-  test('take operators and logic in the element filter', async () => {
-    await update(edit({ or: [{ sku: 'B2' }, { qty: { gt: 2 } }] }, { qty: 0 }));
+  test('increments an element', async () => {
+    await update(edit({ sku: 'B2' }, { price: { inc: '1.50' } }));
+    expect((await order()).lines.map((l: { price: { toString(): string } }) => l.price.toString())).toEqual(['10.00', '21.50', '30.00']);
+  });
+
+  test('the element filter takes operators and logic', async () => {
+    await update(edit({ qty: { gt: 2 } }, { qty: 0 }));
     expect(await quantities()).toEqual([1, 0, 0]);
+    await update(edit({ or: [{ sku: 'B2' }, { qty: 1 }] }, { qty: 8 }));
+    expect(await quantities()).toEqual([8, 8, 0]);
   });
 
-  test('work with findAndModify', async () => {
+  test('findAndModify takes an element edit', async () => {
     const changed = await client.mutations.updateOrder({ id }, edit({ sku: 'B2' }, { qty: 6 }));
     expect(changed!.lines[1].qty).toBe(6);
   });
 
-  test('nest, with stored names', async () => {
+  test('edits nest and use stored names', async () => {
     const booking = await client.mutations.createBooking({ label: 'a', ward: { code: 'W1' } });
     await client.mutations.updateBookings({ id: booking }, {
       stays: [
@@ -68,18 +81,35 @@ describe('element edits, against MongoDB', () => {
     });
     await client.mutations.updateBookings({ id: booking }, {
       stays: { update: { filter: { room: 'r1' }, patch: {
-        guests: { update: { filter: { name: 'ann' }, patch: { name: 'amy' } } },
+        guests: { update: { filter: { name: 'ann' }, patch: { name: 'amy', age: 31 } } },
       } } },
     });
     const stays = (await database.collection('bookings').findOne({}))!.stays;
     expect(stays.map((s: { guests: { n: string }[] }) => s.guests.map((g) => g.n))).toEqual([['amy', 'bob'], ['ann']]);
+    expect(stays[0].guests[0]).toEqual({ n: 'amy', age: 31 });
+    expect(stays[0].guests[1]).toEqual({ n: 'bob', age: 40 });
+    expect(stays[1].guests[0]).toEqual({ n: 'ann', age: 50 });
   });
 
-  test('are refused when they would change nothing or too much', async () => {
-    const changed = { filter: { sku: 'A1' }, patch: { qty: 9 } };
+  test('an empty element filter is refused', async () => {
     await expect(update(edit({}, { qty: 9 }))).rejects.toThrow("element filter of 'lines' is empty");
+    expect(await quantities()).toEqual([1, 5, 3]);
+  });
+
+  test('an empty element patch is refused', async () => {
     await expect(update(edit({ sku: 'A1' }, {}))).rejects.toThrow("element patch of 'lines' changes nothing");
+    expect(await quantities()).toEqual([1, 5, 3]);
+  });
+
+  test('one operator per list', async () => {
+    const changed = { filter: { sku: 'A1' }, patch: { qty: 9 } };
     await expect(update({ lines: { push: line('C3', 1, '1.00'), update: changed } })).rejects.toThrow("changes 'lines' twice");
+    const both = { lines: [line('C3', 1, '1.00')], linesUpdate: { update: changed } } as unknown as OrderPatch;
+    await expect(update(both)).rejects.toThrow("unknown member 'linesUpdate'");
+    expect(await quantities()).toEqual([1, 5, 3]);
+  });
+
+  test('setOnInsert cannot change an element', async () => {
     await expect(update(edit({ sku: 'A1' }, { qty: { setOnInsert: 1 } }))).rejects.toThrow('setOnInsert cannot change an element');
     expect(await quantities()).toEqual([1, 5, 3]);
   });

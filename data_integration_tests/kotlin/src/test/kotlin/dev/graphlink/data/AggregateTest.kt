@@ -60,7 +60,7 @@ class AggregateTest {
     private fun expected(vararg pairs: Pair<Any, Int>) = pairs.associate { it.first.toString() to it.second.toLong() }
 
     @Test
-    fun computesEveryFunctionPerCustomerWithANullGroup() = io {
+    fun computesEveryFunctionPerCustomerWithANullGroupForMissingAndNullKeys() = io {
         seed()
         val rows = queries.byCustomer().associateBy { it.customerId.toString() }
         assertEquals(3, rows.size)
@@ -93,7 +93,7 @@ class AggregateTest {
     }
 
     @Test
-    fun groupsByEmbeddedPathsAndSeveralKeys() = io {
+    fun groupsByAPathIntoAnEmbeddedObjectAndBySeveralKeys() = io {
         seed()
         assertEquals(expected("Paris/69000" to 1, "Paris/null" to 3, "Lyon/null" to 2),
             counted(queries.byCity(), { "${it.city}/${it.billingZip}" }, { it.orders }))
@@ -102,7 +102,7 @@ class AggregateTest {
     }
 
     @Test
-    fun countsAndCollectsWhatHasAValue() = io {
+    fun countsAndCollectsWhatHasAValueWhetherMissingOrNull() = io {
         seed()
         val stats = queries.noteStats()
         assertEquals(listOf(4L, 2L), listOf(stats.withNote, stats.notes))
@@ -168,7 +168,7 @@ class AggregateTest {
     }
 
     @Test
-    fun cutsADateAndALongThatHoldsMillisecondsOrSeconds() = io {
+    fun cutsADateAndALongThatHoldsMillisecondsOrSecondsWrittenBackAsStored() = io {
         seed()
         assertEquals(expected("2026-01-01" to 1, "2026-02-01" to 1, "2026-03-01" to 2, "2026-06-01" to 1, "2027-01-01" to 1),
             counted(queries.byDay(), { it.start }, { it.orders }))

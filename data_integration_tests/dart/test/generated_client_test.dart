@@ -31,10 +31,13 @@ void main() {
     expect(found.createdAt, '2026-01-01T10:00:00Z');
   });
 
-  test('filters', () async {
+  test('filters by equality and id', () async {
     expect(await names(client, const UserFilter(name: 'ann')), ['ann']);
     expect(await names(client, const UserFilter(id: bob)), ['bob']);
     expect(await names(client, const UserFilter(idFilter: GlidFilter(ne: bob))), ['ann', 'joe']);
+  });
+
+  test('filters with operators', () async {
     expect(
         await names(
             client,
@@ -45,6 +48,9 @@ void main() {
     expect(await names(client, const UserFilter(age: 25, ageFilter: GlFloatFilter(gt: 10))), ['bob']);
     expect(await names(client, const UserFilter(nameFilter: GlStringFilter(regex: '^an'))), ['ann']);
     expect(await names(client, const UserFilter(statusFilter: GlUserStatusFilter(in_: []))), isEmpty);
+  });
+
+  test('filters lists and embedded documents', () async {
     expect(await names(client, const UserFilter(tags: 'vip')), ['bob']);
     expect(await names(client, const UserFilter(tagsFilter: GlStringListFilter(size: 0))), ['ann']);
     expect(await names(client, const UserFilter(address: AddressFilter(city: 'Lyon'))), ['ann']);
@@ -74,10 +80,13 @@ void main() {
     expect((await client.queries.findUser(filter: const UserFilter(), options: youngest))?.name, 'joe');
   });
 
-  test('counts, checks and projects', () async {
+  test('counts and checks', () async {
     expect(await client.queries.countUsers(), 3);
     expect(await client.queries.countUsers(filter: const UserFilter(status: UserStatus.banned)), 1);
     expect(await client.queries.hasUser(filter: const UserFilter(name: 'bob')), isTrue);
+  });
+
+  test('fetches only the selection', () async {
     expect((await client.queries.userNames(filter: const UserFilter(id: bob))).single.name, 'bob');
   });
 }

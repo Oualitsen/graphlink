@@ -130,3 +130,7 @@ class ResolvedFieldsTest(unittest.TestCase):
         self.assertNotIn("password", User.to_store(user))
         self.assertNotIn("orders", User.to_store(user))
         self.assertEqual("ann", self.database["users"].find_one({"_id": ObjectId(self.ann)})["user_name"])
+
+    def test_needs_every_resolver(self):
+        with self.assertRaises((TypeError, ValueError)):
+            GraphLinkDataClient(GLMongoAdapter(self.database), None, self.resolvers)

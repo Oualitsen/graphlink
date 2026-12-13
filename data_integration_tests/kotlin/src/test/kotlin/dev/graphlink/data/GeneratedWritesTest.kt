@@ -117,6 +117,27 @@ class GeneratedWritesTest {
         assertNull(matched.upsertedId)
     }
 
+    private fun members(type: Class<*>): Set<String> =
+        type.declaredFields.filter { !it.isSynthetic && !java.lang.reflect.Modifier.isStatic(it.modifiers) }.map { it.name }.toSet()
+
+    @Test
+    fun refusesUnknownMembersInsteadOfDroppingTheirCondition() = io {
+        val declared = members(dev.graphlink.data.users.types.User::class.java)
+        val filter = members(UserFilter::class.java)
+        val patch = members(UserPatch::class.java)
+        for (member in filter) {
+            assertTrue(member in listOf("and", "or", "not") || member in declared || member.removeSuffix("Filter") in declared, member)
+        }
+        for (member in patch) {
+            assertTrue(member in declared || member.removeSuffix("Update") in declared, member)
+        }
+        for (typo in listOf("gtt", "nmae", "agee")) {
+            assertFalse(typo in filter || typo in patch, typo)
+        }
+        assertFalse("ageFilter" in patch)
+        assertEquals(3L, client.queries.countUsers())
+    }
+
     @Test
     fun deletes() = io {
         assertEquals(1L, client.mutations.deleteUsers(named("joe")).deleted)

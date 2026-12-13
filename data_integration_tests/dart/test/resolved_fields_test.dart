@@ -88,12 +88,12 @@ void main() {
     expect(byId[bob]!.orders, isEmpty);
   });
 
-  test('resolves nothing when nothing resolved is selected', () async {
+  test('calls nothing when nothing resolved is selected', () async {
     expect(await client.queries.userNames(), hasLength(3));
     expect(resolvers.calls, isEmpty);
   });
 
-  test('resolves once per key without batching', () async {
+  test('calls once per key without batching', () async {
     final found = await client.queries.userStats();
     expect(found.firstWhere((user) => user.name == 'ann').stats.visits, 3);
     expect(resolvers.calls, ['stats NORTH [visits]', 'stats NORTH [visits]', 'stats SOUTH [visits]']);
@@ -136,5 +136,11 @@ void main() {
     final document = await stored(db, 'users', {'_id': oid(ann)});
     expect(document['user_name'], 'ann');
     expect(document.containsKey('password'), isFalse);
+  });
+
+  test('needs every resolver', () {
+    expect(
+        () => Function.apply(GraphLinkDataClient.new, [GLMongoAdapter(db)], {#userResolvers: null, #orderResolvers: resolvers}),
+        throwsA(isA<TypeError>()));
   });
 }

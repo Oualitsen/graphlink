@@ -130,4 +130,8 @@ describe('@glResolved with hand-written resolvers against MongoDB', () => {
     expect('orders' in User.toStore(user)).toBe(false);
     expect((await database.collection('users').findOne({ _id: new ObjectId(ann) }))!.user_name).toBe('ann');
   });
+
+  test('needs every resolver', () => {
+    expect(() => new GraphLinkDataClient(new GLMongoAdapter(database), null as never, orders)).toThrow('userResolvers is missing');
+  });
 });

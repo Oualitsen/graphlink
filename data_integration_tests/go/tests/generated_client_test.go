@@ -34,7 +34,7 @@ func userNames(t *testing.T, client *db.GraphLinkDataClient, filter db.UserFilte
 	return names
 }
 
-func TestClientFindsEverythingDecoded(t *testing.T) {
+func TestGeneratedClientFindsEverythingDecoded(t *testing.T) {
 	client, _ := usersClient(t, "graphlink_go_client")
 	users := must[[]db.User](t)(client.Queries.FindUsers(ctx, nil, nil))
 	equal(t, 3, len(users))
@@ -50,12 +50,17 @@ func TestClientFindsEverythingDecoded(t *testing.T) {
 	t.Fatal("bob not found")
 }
 
-func TestClientFilters(t *testing.T) {
+func TestGeneratedClientFiltersByEqualityAndId(t *testing.T) {
 	client, _ := usersClient(t, "graphlink_go_client")
 	names := func(filter db.UserFilter) []string { return userNames(t, client, filter) }
 	equalSlices(t, []string{"ann"}, names(db.UserFilter{Name: p("ann")}))
 	equalSlices(t, []string{"bob"}, names(db.UserFilter{Id: p(bob)}))
 	equalSlices(t, []string{"ann", "joe"}, names(db.UserFilter{IdFilter: &db.GlidFilter{Ne: p(bob)}}))
+}
+
+func TestGeneratedClientFiltersWithOperators(t *testing.T) {
+	client, _ := usersClient(t, "graphlink_go_client")
+	names := func(filter db.UserFilter) []string { return userNames(t, client, filter) }
 	equalSlices(t, []string{"bob"}, names(db.UserFilter{
 		StatusFilter: &db.GlUserStatusFilter{In: []db.UserStatus{db.UserStatusActive, db.UserStatusTrial}},
 		AgeFilter:    &db.GlFloatFilter{Gte: p(18.0), Lt: p(30.0)},
@@ -63,12 +68,17 @@ func TestClientFilters(t *testing.T) {
 	equalSlices(t, []string{"bob"}, names(db.UserFilter{Age: p(25.0), AgeFilter: &db.GlFloatFilter{Gt: p(10.0)}}))
 	equalSlices(t, []string{"ann"}, names(db.UserFilter{NameFilter: &db.GlStringFilter{Regex: p("^an")}}))
 	equalSlices(t, []string{}, names(db.UserFilter{StatusFilter: &db.GlUserStatusFilter{In: []db.UserStatus{}}}))
+}
+
+func TestGeneratedClientFiltersListsAndEmbeddedDocuments(t *testing.T) {
+	client, _ := usersClient(t, "graphlink_go_client")
+	names := func(filter db.UserFilter) []string { return userNames(t, client, filter) }
 	equalSlices(t, []string{"bob"}, names(db.UserFilter{Tags: p("vip")}))
 	equalSlices(t, []string{"ann"}, names(db.UserFilter{TagsFilter: &db.GlStringListFilter{Size: p(0)}}))
 	equalSlices(t, []string{"ann"}, names(db.UserFilter{Address: &db.AddressFilter{City: p("Lyon")}}))
 }
 
-func TestClientCombinesFilters(t *testing.T) {
+func TestGeneratedClientCombinesFilters(t *testing.T) {
 	client, _ := usersClient(t, "graphlink_go_client")
 	names := func(filter db.UserFilter) []string { return userNames(t, client, filter) }
 	vip := db.UserFilter{Tags: p("vip")}
@@ -79,7 +89,7 @@ func TestClientCombinesFilters(t *testing.T) {
 	equalSlices(t, []string{}, names(db.UserFilter{Or: []db.UserFilter{}}))
 }
 
-func TestClientPages(t *testing.T) {
+func TestGeneratedClientPages(t *testing.T) {
 	client, _ := usersClient(t, "graphlink_go_client")
 	options := db.NewGLFindUsersOptions().Sort(db.GlUserSortFieldCreatedAt, db.GlSortDirectionDesc).Limit(1).Skip(1)
 	page := must[[]db.User](t)(client.Queries.FindUsers(ctx, nil, options))
@@ -87,7 +97,7 @@ func TestClientPages(t *testing.T) {
 	equal(t, "ann", *page[0].Name)
 }
 
-func TestClientFindsOne(t *testing.T) {
+func TestGeneratedClientFindsOne(t *testing.T) {
 	client, _ := usersClient(t, "graphlink_go_client")
 	equal(t, "bob", *must[*db.User](t)(client.Queries.FindUser(ctx, db.UserFilter{Name: p("bob")}, nil)).Name)
 	if must[*db.User](t)(client.Queries.FindUser(ctx, db.UserFilter{Name: p("nobody")}, nil)) != nil {
@@ -98,10 +108,14 @@ func TestClientFindsOne(t *testing.T) {
 	equal(t, "joe", *must[*db.User](t)(client.Queries.FindUser(ctx, db.UserFilter{}, youngest)).Name)
 }
 
-func TestClientCountsChecksAndProjects(t *testing.T) {
+func TestGeneratedClientCountsAndChecks(t *testing.T) {
 	client, _ := usersClient(t, "graphlink_go_client")
 	equal(t, 3, must[int](t)(client.Queries.CountUsers(ctx, nil)))
 	equal(t, 1, must[int](t)(client.Queries.CountUsers(ctx, &db.UserFilter{Status: p(db.UserStatusBanned)})))
 	equal(t, true, must[bool](t)(client.Queries.HasUser(ctx, db.UserFilter{Name: p("bob")})))
+}
+
+func TestGeneratedClientFetchesOnlyTheSelection(t *testing.T) {
+	client, _ := usersClient(t, "graphlink_go_client")
 	equal(t, "bob", *must[[]db.User_IdName](t)(client.Queries.UserNames(ctx, &db.UserFilter{Id: p(bob)}, nil))[0].Name)
 }

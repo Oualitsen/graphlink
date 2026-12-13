@@ -60,12 +60,16 @@ void main() {
   Future<int> count(String status) => db.collection('orders').count({'status': status});
   Matcher refused(String message) => throwsA(isA<GLDbException>().having((e) => e.message, 'message', contains(message)));
 
-  test('updates one, or every match with multi', () async {
+  test('updates one', () async {
     expect((await client.mutations.markPaid(id: first.oid, at: at)).modified, 1);
+    expect((await current())['status'], 'PAID');
     expect((await current())['paidAt'], DateTime.parse(at));
     expect(await count('PAID'), 2);
-    expect((await client.mutations.cancelAll(status: OrderStatus.new_)).matched, 1);
-    expect(await count('CANCELLED'), 1);
+  });
+
+  test('updates every match with multi', () async {
+    expect((await client.mutations.cancelAll(status: OrderStatus.new_)).matched, 2);
+    expect(await count('CANCELLED'), 2);
   });
 
   test('edits an element of a list', () async {
@@ -73,33 +77,42 @@ void main() {
     expect([for (final item in (await current())['items'] as List) (item as Map)['qty']], [1, 9]);
   });
 
-  test('pushes inputs under their stored names, leaving out null fields', () async {
+  test('pushes an input under its stored names', () async {
     await client.mutations.addItem(
         id: first.oid,
         item: const OrderItemInput(
             sku: 'c', qty: 3, addedAt: at, priority: Priority.high, note: ItemNoteInput(text: 'gift')));
-    await client.mutations.addItems(id: first.oid, items: const [
-      OrderItemInput(sku: 'd', qty: 4, addedAt: at),
-      OrderItemInput(sku: 'e', qty: 5, addedAt: at),
-    ]);
     final items = (await current())['items'] as List;
     expect(items[2], {'s': 'c', 'qty': 3, 'addedAt': DateTime.parse(at), 'priority': 'HIGH', 'note': {'t': 'gift'}});
+    expect((await client.queries.orderById(id: first.oid))?.items[2].note?.text, 'gift');
+  });
+
+  test('pushes every input of a list', () async {
+    await client.mutations.addItems(id: first.oid, items: const [
+      OrderItemInput(sku: 'c', qty: 3, addedAt: at),
+      OrderItemInput(sku: 'd', qty: 4, addedAt: at),
+    ]);
+    final items = (await current())['items'] as List;
+    expect(items, hasLength(4));
     expect(items[3], {'s': 'd', 'qty': 4, 'addedAt': DateTime.parse(at)});
-    expect(items, hasLength(5));
   });
 
   test('runs a pipeline and upserts', () async {
     expect((await client.mutations.saveTotals(id: first.oid, total: 25.5)).upsertedId, isNull);
     expect((await current())['total'], 25.5);
+    expect((await current())['paidAt'], isNotNull);
     final missing = ObjectId().oid;
     expect((await client.mutations.saveTotals(id: missing, total: 5.5)).upsertedId, missing);
     expect(await db.collection('orders').count(), 4);
   });
 
-  test('leaves what a null argument names, and refuses an update left empty', () async {
+  test('leaves what a null argument names', () async {
     await client.mutations.rename(id: first.oid, status: OrderStatus.paid);
     expect((await current())['total'], 10.5);
-    adapter.sent = 0;
+    expect((await current())['status'], 'PAID');
+  });
+
+  test('refuses an update left empty', () async {
     await expectLater(client.mutations.rename(id: first.oid), refused('changes nothing'));
     await expectLater(client.mutations.recompute(id: first.oid), refused('changes nothing'));
     expect(adapter.sent, 0);
@@ -111,16 +124,25 @@ void main() {
     expect((await client.mutations.purgeBefore(before: '2027-01-01T00:00:00Z')).deleted, 2);
   });
 
-  test('refuses a filter left empty, unless the field allows it', () async {
+  test('refuses a filter left empty', () async {
     await expectLater(client.mutations.purgeBefore(), refused('the filter is empty'));
     await expectLater(client.mutations.cancelAll(), refused('the filter is empty'));
     expect(adapter.sent, 0);
+    expect(await db.collection('orders').count(), 3);
+  });
+
+  test('deletes everything when the field allows an empty filter', () async {
     expect((await client.mutations.wipe()).deleted, 3);
   });
 
-  test('findAndModify returns the document after the change, resolved', () async {
+  test('returns the document after the change and resolves it', () async {
     final claimed = (await client.mutations.claimNext(worker: 'w1'))!;
     expect([claimed.rank, claimed.status, claimed.worker, claimed.order?.total], [1, JobStatus.running, 'w1', 10.5]);
+  });
+
+  test('returns the document before the change', () async {
+    expect((await client.mutations.peekNext(worker: 'w1'))?.worker, isNull);
+    expect((await client.mutations.peekNext(worker: 'w2'))?.worker, 'w1');
   });
 
   test('sorts by the keys in the order they are written', () async {
@@ -128,9 +150,7 @@ void main() {
     expect((await client.mutations.reserveNext(worker: 'w1'))?.rank, 1);
   });
 
-  test('findAndModify returns the document before the change, or the removed one', () async {
-    expect((await client.mutations.peekNext(worker: 'w1'))?.worker, isNull);
-    expect((await client.mutations.peekNext(worker: 'w2'))?.worker, 'w1');
+  test('removes and returns the document', () async {
     expect((await client.mutations.takeJob(status: JobStatus.done))?.status, JobStatus.done);
     expect(await client.mutations.takeJob(status: JobStatus.done), isNull);
     expect(await db.collection('jobs').count(), 2);
