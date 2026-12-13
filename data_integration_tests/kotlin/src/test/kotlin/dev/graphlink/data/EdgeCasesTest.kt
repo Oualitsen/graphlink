@@ -2,6 +2,7 @@ package dev.graphlink.data
 
 import dev.graphlink.data.complex.enums.Status
 import dev.graphlink.data.complex.inputs.CounterFilter
+import dev.graphlink.data.complex.inputs.CounterInput
 import dev.graphlink.data.complex.inputs.CustomerFilter
 import dev.graphlink.data.complex.inputs.CustomerInput
 import dev.graphlink.data.complex.inputs.CustomerPatch
@@ -186,6 +187,12 @@ class EdgeCasesTest {
         } catch (error: RuntimeException) {
             assertTrue(error.message.orEmpty().contains("hits"), error.toString())
         }
+    }
+
+    @Test
+    fun aLongIsStoredAsA64BitInteger() = io {
+        complex.mutations.createCounter(CounterInput(id = 2, hits = 9000000000L))
+        assertEquals(1L, collection("counters").countDocuments(Document("_id", 2).append("hits", Document("\$type", "long"))))
     }
 
     @Test

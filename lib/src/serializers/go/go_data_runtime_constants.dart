@@ -269,11 +269,14 @@ func glDbResolveSlot(value any, variables map[string]any) any {
 func glDbLookup(variables map[string]any, path string) any {
 	var value any = variables
 	for _, part := range strings.Split(path, ".") {
-		m, ok := GLDbPlain(value).(map[string]any)
-		if !ok {
+		switch m := GLDbPlain(value).(type) {
+		case map[string]any:
+			value = m[part]
+		case JsonObject:
+			value = m.Get(part)
+		default:
 			return nil
 		}
-		value = m[part]
 	}
 	return GLDbPlain(value)
 }
@@ -658,6 +661,7 @@ type GLUpdate struct {
 	operators map[string]map[string]any
 	paths     map[string]bool
 	filters   []any
+	lists     []string
 	elements  int
 	changes   int
 	err       error
@@ -722,9 +726,45 @@ func (u *GLUpdate) Edit(path string, filter any, patch func(prefix string)) {
 
 // EditAll changes every element of the list at path.
 func (u *GLUpdate) EditAll(path string, patch func(prefix string)) {
-	if u.claim(path) {
-		u.element(path, path+".$[].", patch)
+	if !u.claim(path) {
+		return
 	}
+	identifier := fmt.Sprintf("e%d", len(u.filters))
+	u.filters = append(u.filters, map[string]any{identifier: map[string]any{"$type": "object"}})
+	u.element(path, path+".$["+identifier+"].", patch)
+}
+
+// RequireList says the list at path is optional: a document or an element without it has nothing to change, and is not matched.
+func (u *GLUpdate) RequireList(path string) {
+	at := strings.LastIndex(path, ".$[")
+	if at < 0 {
+		u.lists = append(u.lists, path)
+		return
+	}
+	end := at + strings.Index(path[at:], "]")
+	identifier := path[at+3 : end]
+	var index int
+	fmt.Sscanf(identifier[1:], "%d", &index)
+	condition := map[string]any{identifier + "." + path[end+2:]: map[string]any{"$type": "array"}}
+	u.filters[index] = map[string]any{"$and": []any{u.filters[index], condition}}
+}
+
+// Guard is the filter of the document, with the lists it must hold.
+func (u *GLUpdate) Guard(filter map[string]any) map[string]any {
+	parts := []any{}
+	if len(filter) > 0 {
+		parts = append(parts, filter)
+	}
+	for _, list := range u.lists {
+		parts = append(parts, map[string]any{list: map[string]any{"$type": "array"}})
+	}
+	switch len(parts) {
+	case 0:
+		return filter
+	case 1:
+		return parts[0].(map[string]any)
+	}
+	return map[string]any{"$and": parts}
 }
 
 func (u *GLUpdate) element(path, prefix string, patch func(prefix string)) {

@@ -324,6 +324,7 @@ class DartDataSerializer {
     if (operator.isElementEdit) {
       final present = _present(field);
       return _utils.ifStatement(condition: '${_member(field)} != null', ifBlockStatements: [
+        if (grammar.optionalListUpdates.contains(input)) 'update.requireList(key);',
         operator == GLPatchOperator.update
             ? '$present.writeTo(update, key);'
             : 'update.editAll(key, (prefix) => $present.writeTo(update, prefix));'
@@ -641,6 +642,7 @@ class DartDataSerializer {
         "patch.writeTo(update, '');",
         'final changes = update.toMap();',
         "variables['$glArrayFiltersSlot'] = update.arrayFilters();",
+        "variables['filter'] = update.guard(where);",
       ] else
         'final changes = patch.toStore();',
       if (operation.rejectsSetOnInsert)

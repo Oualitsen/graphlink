@@ -359,6 +359,7 @@ extension GLGrammarPatchExtension on GLParser {
     final input = GLInputDefinition(
         directives: [], name: usedBy.name.ofNewName(name), declaredName: name, fields: fields, extension: false);
     generatedUpdateTypes[input] = shape;
+    if (!required) optionalListUpdates.add(input);
     return inputs[name] = input;
   }
 

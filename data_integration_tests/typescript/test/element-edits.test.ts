@@ -113,4 +113,25 @@ describe('element edits, against MongoDB', () => {
     await expect(update(edit({ sku: 'A1' }, { qty: { setOnInsert: 1 } }))).rejects.toThrow('setOnInsert cannot change an element');
     expect(await quantities()).toEqual([1, 5, 3]);
   });
+
+  test('an element edit on an optional list skips a document without it', async () => {
+    const baskets = database.collection('baskets');
+    const stored = (sku: string, qty: number) => ({ sku, qty });
+    await baskets.insertMany([
+      { owner: 'o', status: 'NEW', lines: [stored('A1', 1), stored('B2', 2)] },
+      { owner: 'o', status: 'NEW' },
+      { owner: 'o', status: 'NEW', lines: null },
+      { owner: 'o', status: 'NEW', lines: [stored('A1', 3)] },
+    ] as never[]);
+    const quantitiesOf = async () => (await baskets.find({}).toArray()).map((b) => b.lines?.map((l: { qty: number }) => l.qty) ?? null);
+
+    const all = await client.mutations.updateBaskets({ owner: 'o' }, { status: 'DONE', lines: { updateAll: { qty: 7 } } });
+    expect([all.matched, all.modified]).toEqual([2, 2]);
+    expect(await quantitiesOf()).toEqual([[7, 7], null, null, [7]]);
+    expect((await baskets.find({}).toArray()).map((b) => b.status)).toEqual(['DONE', 'NEW', 'NEW', 'DONE']);
+
+    const some = await client.mutations.updateBaskets({ owner: 'o' }, { lines: { update: { filter: { sku: 'A1' }, patch: { qty: 1 } } } });
+    expect([some.matched, some.modified]).toEqual([2, 2]);
+    expect(await quantitiesOf()).toEqual([[1, 7], null, null, [1]]);
+  });
 });

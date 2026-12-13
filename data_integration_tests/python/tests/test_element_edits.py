@@ -2,6 +2,8 @@ import unittest
 
 from clients.complex.adapters.gl_mongo_adapter import GLMongoAdapter
 from clients.complex.client.graph_link_data_client import GraphLinkDataClient
+from clients.complex.inputs.basket_filter import BasketFilter
+from clients.complex.inputs.basket_patch import BasketPatch
 from clients.complex.inputs.booking_filter import BookingFilter
 from clients.complex.inputs.booking_input import BookingInput
 from clients.complex.inputs.booking_patch import BookingPatch
@@ -115,3 +117,27 @@ class ElementEditsTest(unittest.TestCase):
 
     def test_set_on_insert_cannot_change_an_element(self):
         self.refused("setOnInsert cannot change an element", lambda: edit({"sku": "A1"}, {"qty": {"setOnInsert": 1}}))
+
+    def test_an_element_edit_on_an_optional_list_skips_a_document_without_it(self):
+        baskets = self.database["baskets"]
+        stored = lambda sku, qty: {"sku": sku, "qty": qty}
+        baskets.insert_many([
+            {"_id": 1, "owner": "o", "status": "NEW", "lines": [stored("A1", 1), stored("B2", 2)]},
+            {"_id": 2, "owner": "o", "status": "NEW"},
+            {"_id": 3, "owner": "o", "status": "NEW", "lines": None},
+            {"_id": 4, "owner": "o", "status": "NEW", "lines": [stored("A1", 3)]},
+        ])
+
+        def quantities():
+            return [None if b.get("lines") is None else [l["qty"] for l in b["lines"]] for b in baskets.find({})]
+
+        everything = self.client.mutations.update_baskets(BasketFilter(owner="o"), BasketPatch.model_validate(
+            {"status": "DONE", "lines": {"updateAll": {"qty": 7}}}))
+        self.assertEqual((2, 2), (everything.matched, everything.modified))
+        self.assertEqual([[7, 7], None, None, [7]], quantities())
+        self.assertEqual(["DONE", "NEW", "NEW", "DONE"], [b["status"] for b in baskets.find({})])
+
+        some = self.client.mutations.update_baskets(BasketFilter(owner="o"), BasketPatch.model_validate(
+            {"lines": {"update": {"filter": {"sku": "A1"}, "patch": {"qty": 1}}}}))
+        self.assertEqual((2, 2), (some.matched, some.modified))
+        self.assertEqual([[1, 7], None, None, [1]], quantities())

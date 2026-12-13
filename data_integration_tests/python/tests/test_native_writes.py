@@ -87,6 +87,12 @@ class NativeWritesTest(unittest.TestCase):
                          self.stored()["items"][2])
         self.assertEqual("gift", GraphLinkDataClient(self.adapter).queries.order_by_id(str(self.first)).items[2].note.text)
 
+    def test_a_dotted_argument_reads_a_renamed_input_field(self):
+        self.mutations.set_first_item(str(self.first), OrderItemInput(
+            sku="z", qty=7, added_at=AT, note=ItemNoteInput(text="n")))
+        self.assertEqual({"s": "z", "qty": 7, "addedAt": date(AT), "note": {"t": "n"}}, self.stored()["items"][0])
+        self.assertEqual("z", GraphLinkDataClient(self.adapter).queries.order_by_id(str(self.first)).items[0].sku)
+
     def test_pushes_every_input_of_a_list(self):
         self.mutations.add_items(str(self.first), [
             OrderItemInput(sku="c", qty=3, added_at=AT), OrderItemInput(sku="d", qty=4, added_at=AT)])

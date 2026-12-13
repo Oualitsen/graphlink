@@ -14,6 +14,7 @@ type Order @glEntity(name: "orders") {
   id: ID! @glId
   status: String!
   total: Float!
+  note: String
   items: [OrderItem!]!
 }
 type OrderItem { sku: String! @glField(name: "s") qty: Int! }
@@ -78,15 +79,10 @@ void main() {
       expect(operation(parser, 'b').native!.expressionSlots, isEmpty);
     });
 
-    test('a pipeline update wraps set and leaves unset alone', () {
-      final parser = parse(r'''
-  a(id: ID!, s: String!): GLUpdateResult! @glData(native: """{ "update": "orders", "updates": [ { "q": { "_id": {"$gl": "id"} },
-      "u": [ { "$set": { "note": {"$gl": "s"} } }, { "$unset": {"$gl": "s"} } ] } ] }""")
-''');
-      expect(operation(parser, 'a').native!.statement['u'], [
-        {r'$set': {'note': {r'$gl': 's', r'$glLiteral': true}}},
-        {r'$unset': {r'$gl': 's'}},
-      ]);
+    test('a pipeline update refuses an argument that names the fields to unset', () {
+      rejected(r'''a(id: ID!, s: String!): GLUpdateResult! @glData(native: """{ "update": "orders", "updates": [ { "q": { "_id": {"$gl": "id"} },
+      "u": [ { "$set": { "note": {"$gl": "s"} } }, { "$unset": {"$gl": "s"} } ] } ] }""")''',
+          r'an argument cannot name a field or a collection ($unset)');
     });
   });
 
@@ -108,6 +104,90 @@ void main() {
     });
   });
 
+  group('writes keep documents readable', () {
+    const types = {'id': 'ID!', 's': 'String!', 'f': 'Float!', 'n': 'Float'};
+
+    String signature(String update) {
+      final used = [for (final name in types.keys) if (name == 'id' || update.contains('"\$gl": "$name"')) '$name: ${types[name]}'];
+      return 'a(${used.join(', ')}): GLUpdateResult!';
+    }
+
+    String change(String update, {String? arguments}) =>
+        '${arguments ?? signature(update)} @glData(native: """{ "update": "orders", "updates": [ { "q": { "_id": {"\$gl": "id"} }, "u": $update } ] }""")';
+
+    void refusedUpdate(String update, String message) => rejected(change(update), message);
+
+    test('a required field is not removed, renamed away or set to null', () {
+      refusedUpdate(r'{ "$unset": { "status": "" } }', 'Order.status is required');
+      refusedUpdate(r'{ "$set": { "status": null } }', 'Order.status');
+      refusedUpdate(r'{ "$rename": { "status": "old" } }', 'Order.status is required');
+      refusedUpdate(r'[ { "$unset": "status" } ]', 'Order.status is required');
+      refusedUpdate(r'[ { "$unset": ["note", "status"] } ]', 'Order.status is required');
+      refusedUpdate(r'[ { "$set": { "status": null } } ]', 'Order.status');
+      refusedUpdate(r'{ "$unset": { "items.0.s": "" } }', 'OrderItem.sku is required');
+      refusedUpdate(r'{ "$unset": { "items": "" } }', 'Order.items is required');
+    });
+
+    test('a value of another type is refused', () {
+      refusedUpdate(r'{ "$set": { "status": 5 } }', 'a string is expected');
+      refusedUpdate(r'{ "$set": { "total": "x" } }', 'a number is expected');
+      refusedUpdate(r'{ "$set": { "items.0.qty": 1.5 } }', 'a whole number is expected');
+      refusedUpdate(r'{ "$set": { "total": {"$gl": "s"} } }', "the slot 's' (String) does not fit");
+      refusedUpdate(r'{ "$set": { "items.$[e].qty": {"$gl": "f"} } }', "the slot 'f' (Float) does not fit");
+      refusedUpdate(r'{ "$inc": { "status": 1 } }', 'not a number');
+      refusedUpdate(r'{ "$push": { "status": "x" } }', 'not a list');
+      refusedUpdate(r'{ "$push": { "items": { "s": "a" } } }', 'OrderItem.qty is required');
+      refusedUpdate(r'[ { "$set": { "total": "x" } } ]', 'a number is expected');
+    });
+
+    test('an input stored in an embedded field needs its required fields, with the same types', () {
+      const inputs = {
+        'Complete': 'input Complete { sku: String! @glField(name: "s") qty: Int! }',
+        'Short': 'input Short { qty: Int! }',
+        'Wrong': 'input Wrong { sku: String! @glField(name: "s") qty: String! }',
+      };
+      String push(String type) => change(r'{ "$push": { "items": {"$gl": "item"} } }', arguments: 'a(id: ID!, item: $type!): GLUpdateResult!');
+      parse(push('Complete'), inputs: inputs['Complete']!);
+      expect(() => parse(push('Short'), inputs: inputs['Short']!), rejects("the slot 'item' (Short) does not fit"));
+      expect(() => parse(push('Wrong'), inputs: inputs['Wrong']!), rejects("the slot 'item' (Wrong) does not fit"));
+    });
+
+    test('an optional field, an unknown key and a fitting type are accepted', () {
+      parse(change(r'{ "$unset": { "note": "" } }'));
+      parse(change(r'{ "$set": { "note": null } }'));
+      parse(change(r'{ "$set": { "status": {"$gl": "id"}, "total": {"$gl": "f"}, "note": {"$gl": "s"} } }'));
+      parse(change(r'{ "$set": { "legacy": 5 }, "$unset": { "gone": "" } }'));
+      parse(change(r'{ "$inc": { "total": 1 } }'));
+      parse(change(r'{ "$inc": { "total": {"$gl": "f"} } }'));
+      parse(change(r'[ { "$set": { "total": { "$add": ["$total", 1] }, "status": "$note" } }, { "$unset": "note" } ]'));
+      parse(change(r'{ "$set": { "items.0.s": "a", "items.$[e].qty": 2 }, "$push": { "items": { "s": "a", "qty": 1 } } }'));
+    });
+  });
+
+  group('a dotted slot', () {
+    const inputs = 'input NoteInput { text: String! @glField(name: "t") }\n'
+        'input ItemInput { sku: String! @glField(name: "s") note: NoteInput tags: [String!] }';
+
+    String set(String path) =>
+        'a(id: ID!, item: ItemInput!): GLUpdateResult! @glData(native: """{ "update": "orders", "updates": [ { "q": { "_id": {"\$gl": "id"} }, "u": { "\$set": { "x": {"\$gl": "$path"} } } } ] }""")';
+
+    test('is written with the stored names of the input fields', () {
+      final parser = parse(set('item.sku') + '\n' + set('item.note.text').replaceFirst('a(', 'b('), inputs: inputs);
+      expect(operation(parser, 'a').native!.statement['u'], {
+        r'$set': {'x': {r'$gl': 'item.s'}}
+      });
+      expect(operation(parser, 'b').native!.statement['u'], {
+        r'$set': {'x': {r'$gl': 'item.note.t'}}
+      });
+    });
+
+    test('is refused when a step is not there, or is not an input object', () {
+      rejected(set('item.nope'), "the slot 'item.nope': ItemInput has no field 'nope'", inputs: inputs);
+      rejected(set('id.x'), "the slot 'id.x': 'id' is not an input object", inputs: inputs);
+      rejected(set('item.tags.x'), "the slot 'item.tags.x': 'tags' is not an input object", inputs: inputs);
+    });
+  });
+
   group('a native upsert', () {
     String upsert(String arguments, String query, String update, {String command = 'update'}) => command == 'update'
         ? 'a${arguments.isEmpty ? "" : "($arguments)"}: GLUpsertResult! @glData(native: """{ "update": "orders", "updates": [ { "q": $query, "u": $update, "upsert": true } ] }""")'
@@ -115,12 +195,19 @@ void main() {
 
     const required = 'an upsert can insert, and Order';
 
+    test('counts the equalities of a top-level and, and the non-null fields of a whole input', () {
+      parse(upsert('', r'{ "$and": [ { "_id": "x" }, { "status": "NEW" } ] }', r'{ "$set": { "total": 1, "items": [] } }'));
+      const inputs = 'input NewOrder { status: String! total: Float! items: [OrderItemInput!]! }\n'
+          'input OrderItemInput { sku: String! @glField(name: "s") qty: Int! addedAt: DateTime! }';
+      parse(upsert('order: NewOrder!', r'{ "_id": "x" }', r'{ "$set": {"$gl": "order"} }'), inputs: inputs);
+    });
+
     test('counts a non-null argument or a value in the command, in each operator', () {
       const cases = {
         r'{ "$set": { "status": {"$gl": "s"}, "total": 1, "items": [] } }': 's: String!',
         r'{ "$setOnInsert": { "status": "NEW", "total": 0, "items": [] } }': '',
-        r'{ "$set": { "status": "NEW" }, "$inc": { "total": {"$gl": "t"} }, "$push": { "items": {"$gl": "i"} } }':
-            't: Float!, i: String!',
+        r'{ "$set": { "status": "NEW" }, "$inc": { "total": {"$gl": "t"} }, "$push": { "items": { "s": "a", "qty": 1 } } }':
+            't: Float!',
         r'[ { "$set": { "status": "NEW", "total": {"$gl": "t"} } }, { "$addFields": { "items": [] } } ]': 't: Float!',
       };
       for (final entry in cases.entries) {
@@ -336,6 +423,7 @@ void main() {
 
   group('input arguments', () {
     final add = field('addItem(id: ID!, item: OrderItemInput!): GLUpdateResult!', addItem);
+    final loose = field('addItem(id: ID!, item: OrderItemInput!): GLUpdateResult!', addItem.replaceFirst('"items"', '"extras"'));
 
     List<String> keys(GLParser parser, String input) =>
         [for (final m in parser.documentShapes[parser.inputs[input]!]!.members) m.storedName];
@@ -350,7 +438,7 @@ void main() {
     test('nest, come in lists, and encode each field by its own type', () {
       final parser = parse(
           field('a(id: ID!, items: [Line!]!): GLUpdateResult!',
-              r'{ "update": "orders", "updates": [ { "q": { "_id": {"$gl": "id"} }, "u": { "$push": { "items": { "$each": {"$gl": "items"} } } } } ] }'),
+              r'{ "update": "orders", "updates": [ { "q": { "_id": {"$gl": "id"} }, "u": { "$push": { "extras": { "$each": {"$gl": "items"} } } } } ] }'),
           inputs: 'input Line { id: ID! note: Note priority: Priority } input Note { text: String! @glField(name: "t") }');
       expect(keys(parser, 'Line'), ['id', 'note', 'priority']);
       expect(keys(parser, 'Note'), ['t']);
@@ -372,17 +460,17 @@ void main() {
     test('keep glField to themselves', () {
       rejected(field('markPaid(id: ID!): GLUpdateResult!', markPaid), 'only applies to the inputs of native writes',
           inputs: 'input Other { a: String @glField(name: "b") }');
-      rejected(add, 'takes only a name', inputs: itemInput.replaceFirst('name: "s"', 'storage: COLUMNS'));
-      rejected(add, "stored name 'qty' is already used", inputs: itemInput.replaceFirst('name: "s"', 'name: "qty"'));
+      rejected(loose, 'takes only a name', inputs: itemInput.replaceFirst('name: "s"', 'storage: COLUMNS'));
+      rejected(loose, "stored name 'qty' is already used", inputs: itemInput.replaceFirst('name: "s"', 'name: "qty"'));
     });
 
     test('have one role', () {
       const insert = 'create(order: NewOrder!): ID!';
-      rejected('$insert\n$add', 'is also',
+      rejected('$insert\n$loose', 'is also',
           inputs: 'input OrderItemInput { sku: String! qty: Int! } '
               'input NewOrder { status: String! total: Float! items: [OrderItemInput!]! }');
       rejected(
-          field('a(id: ID!, item: Filter!): GLUpdateResult!', addItem), 'is also',
+          field('a(id: ID!, item: Filter!): GLUpdateResult!', addItem.replaceFirst('"items"', '"extras"')), 'is also',
           inputs: 'input Filter @glFilter(entity: "Order") { status: String }');
     });
   });

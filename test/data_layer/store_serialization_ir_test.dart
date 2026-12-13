@@ -13,6 +13,7 @@ scalar Date
 scalar Birthday
 scalar Ref
 scalar Tags
+scalar Long
 enum Status { ON OFF }
 enum Unused { A }
 type User @glEntity {
@@ -31,6 +32,7 @@ type User @glEntity {
 }
 type Address { city: String }
 type Counter @glEntity { key: Int! @glId }
+type Meter @glEntity { id: ID! @glId hits: Long! }
 type Query { a: String unused: Unused }
 ''';
 
@@ -69,7 +71,7 @@ void main() {
 
   test('entities and embedded types are the store types', () {
     final parser = parse(schema);
-    expect(parser.storeTypes.map((t) => t.token), unorderedEquals(['User', 'Counter', 'Address']));
+    expect(parser.storeTypes.map((t) => t.token), unorderedEquals(['User', 'Counter', 'Meter', 'Address']));
     expect(parser.storeEnums.map((e) => e.token), ['Status']);
   });
 
@@ -102,6 +104,7 @@ void main() {
       'address': null,
     });
     expect(parser.storeTagOf(parser.types['Counter']!.fields.single), GLStoreTag.whole);
+    expect(parser.storeTagOf(parser.types['Meter']!.getFieldByName('hits')!), GLStoreTag.wide);
   });
 
   test('db.ordered is read', () {

@@ -125,6 +125,15 @@ class NativeWritesTest {
     }
 
     @Test
+    void aDottedArgumentReadsARenamedInputField() {
+        client.mutations.setFirstItem(first.toHexString(), OrderItemInput.builder().sku("z").qty(7).addedAt(AT)
+                .note(ItemNoteInput.builder().text("n").build()).build());
+        assertEquals(new Document("s", "z").append("qty", 7).append("addedAt", date(AT))
+                .append("note", new Document("t", "n")), items().get(0));
+        assertEquals("z", client.queries.orderById(first.toHexString()).getItems().get(0).getSku());
+    }
+
+    @Test
     void pushesEveryInputOfAList() {
         client.mutations.addItems(first.toHexString(), Arrays.asList(
                 OrderItemInput.builder().sku("c").qty(3).addedAt(AT).build(),

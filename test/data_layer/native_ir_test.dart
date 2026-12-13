@@ -198,7 +198,7 @@ void main() {
       final parser = parse(r'''
   a(s: String!): [Revenue!]! @glData(native: """{ "aggregate": "orders", "pipeline": [
       { "$match": { "status": {"$gl": "s"}, "$expr": { "$eq": ["$status", {"$gl": "s"}] } } },
-      { "$sort": { "_id": {"$gl": "s"} } }, { "$unset": {"$gl": "s"} } ] }""")
+      { "$sort": { "_id": {"$gl": "s"} } } ] }""")
 ''');
       final stages = stagesOf(parser, 'a');
       expect((stages[0] as Map)[r'$match'], {
@@ -208,7 +208,6 @@ void main() {
         }
       });
       expect(stages[1], {r'$sort': {'_id': slot}});
-      expect(stages[2], {r'$unset': slot});
     });
 
     test('a slot in a stage that is not known is refused', () {
@@ -217,6 +216,66 @@ void main() {
           r'an argument in $geoNear is not supported, write the value in the command');
     });
 
+  });
+
+  group('code places', () {
+    String pipe(String stage) => '{ "aggregate": "orders", "pipeline": [ $stage ] }';
+
+    test('an argument is refused where MongoDB runs code', () {
+      const refusal = 'an argument cannot be code';
+      rejected(r'a(code: String!): [Order!]! @glData(native: """{ "find": "orders", "filter": { "$where": {"$gl": "code"} } }""")', refusal);
+      rejected('a(code: String!): [Revenue!]! @glData(native: """${pipe(r'{ "$match": { "$where": {"$gl": "code"} } }')}""")', refusal);
+      rejected(
+          'a(code: String!): [Revenue!]! @glData(native: """${pipe(r'{ "$match": { "$expr": { "$function": { "body": {"$gl": "code"}, "args": [], "lang": "js" } } } }')}""")',
+          r'$function.body');
+      rejected(
+          'a(code: String!): [Revenue!]! @glData(native: """${pipe(r'{ "$group": { "_id": null, "x": { "$accumulator": { "init": "function() { return 0 }", "accumulate": {"$gl": "code"}, "accumulateArgs": [], "merge": "function(a, b) { return a }", "lang": "js" } } } }')}""")',
+          r'$accumulator.accumulate');
+    });
+
+    test('the arguments of a function and code written in the command stay allowed', () {
+      parse(
+          'a(n: Int!): [Revenue!]! @glData(native: """${pipe(r'{ "$match": { "$expr": { "$function": { "body": "function(x) { return x }", "args": [{"$gl": "n"}], "lang": "js" } } } }')}""")');
+      parse(r'a: [Order!]! @glData(native: """{ "find": "orders", "filter": { "$where": "this.a == this.b" } }""")');
+    });
+  });
+
+  group('name places', () {
+    const refusal = 'an argument cannot name a field or a collection';
+
+    String pipe(String stage) => '{ "aggregate": "orders", "pipeline": [ $stage ] }';
+
+    void refused(String stage, String place) =>
+        rejected('a(s: String!): [Revenue!]! @glData(native: """${pipe(stage)}""")', '$refusal ($place)');
+
+    test('a field or a collection in a command is refused', () {
+      rejected(r'a(s: String!): [String!]! @glData(native: """{ "distinct": "orders", "key": {"$gl": "s"} }""")', '$refusal (distinct.key)');
+      refused(r'{ "$lookup": { "from": {"$gl": "s"}, "localField": "a", "foreignField": "b", "as": "c" } }', r'$lookup.from');
+      refused(r'{ "$lookup": { "from": "users", "localField": {"$gl": "s"}, "foreignField": "b", "as": "c" } }', r'$lookup.localField');
+      refused(r'{ "$lookup": { "from": "users", "localField": "a", "foreignField": {"$gl": "s"}, "as": "c" } }', r'$lookup.foreignField');
+      refused(r'{ "$lookup": { "from": "users", "localField": "a", "foreignField": "b", "as": {"$gl": "s"} } }', r'$lookup.as');
+      refused(r'{ "$graphLookup": { "from": {"$gl": "s"}, "startWith": "$a", "connectFromField": "a", "connectToField": "b", "as": "c" } }', r'$graphLookup.from');
+      refused(r'{ "$graphLookup": { "from": "orders", "startWith": "$a", "connectFromField": {"$gl": "s"}, "connectToField": "b", "as": "c" } }', r'$graphLookup.connectFromField');
+      refused(r'{ "$graphLookup": { "from": "orders", "startWith": "$a", "connectFromField": "a", "connectToField": {"$gl": "s"}, "as": "c" } }', r'$graphLookup.connectToField');
+      refused(r'{ "$graphLookup": { "from": "orders", "startWith": "$a", "connectFromField": "a", "connectToField": "b", "as": {"$gl": "s"} } }', r'$graphLookup.as');
+      refused(r'{ "$graphLookup": { "from": "orders", "startWith": "$a", "connectFromField": "a", "connectToField": "b", "as": "c", "depthField": {"$gl": "s"} } }', r'$graphLookup.depthField');
+      refused(r'{ "$unionWith": { "coll": {"$gl": "s"} } }', r'$unionWith.coll');
+      refused(r'{ "$unionWith": {"$gl": "s"} }', r'$unionWith');
+      refused(r'{ "$unwind": {"$gl": "s"} }', r'$unwind');
+      refused(r'{ "$unwind": { "path": {"$gl": "s"} } }', r'$unwind');
+      refused(r'{ "$unwind": { "path": "$a", "includeArrayIndex": {"$gl": "s"} } }', r'$unwind');
+      refused(r'{ "$count": {"$gl": "s"} }', r'$count');
+      refused(r'{ "$unset": {"$gl": "s"} }', r'$unset');
+      refused(r'{ "$unset": [ {"$gl": "s"} ] }', r'$unset');
+    });
+
+    test('a sort direction, a limit and the let of a lookup stay arguments', () {
+      parse(r'''
+  a(d: Int!, n: Int!, s: String!): [Revenue!]! @glData(native: """{ "aggregate": "orders", "pipeline": [
+      { "$sort": { "_id": {"$gl": "d"} } }, { "$limit": {"$gl": "n"} },
+      { "$lookup": { "from": "users", "let": { "v": {"$gl": "s"} }, "pipeline": [], "as": "u" } } ] }""")
+''');
+    });
   });
 
   group('null in expression lists', () {

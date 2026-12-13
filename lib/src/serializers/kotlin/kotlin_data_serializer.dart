@@ -262,6 +262,7 @@ class KotlinDataSerializer {
     if (operator.isElementEdit) {
       final member = _memberRef(field);
       return _utils.ifStatement(condition: '$member != null', ifBlockStatements: [
+        if (grammar.optionalListUpdates.contains(input)) 'update.requireList(key)',
         operator == GLPatchOperator.update
             ? '$member.writeTo(update, key)'
             : 'update.editAll(key) { prefix -> $member.writeTo(update, prefix) }'
@@ -552,6 +553,7 @@ class KotlinDataSerializer {
         'patch.writeTo(update, "")',
         'val changes = update.toMap()',
         'variables["$glArrayFiltersSlot"] = update.arrayFilters()',
+        'variables["filter"] = update.guard(where)',
       ] else
         'val changes = patch.toStore()',
       if (operation.rejectsSetOnInsert)

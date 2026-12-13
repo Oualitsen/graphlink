@@ -115,6 +115,10 @@ db.mutations.updateCarts(new CartFilter().id(cartId),
 - The element patch works like any patch (`inc`, `unset`, ...), except `setOnInsert`. Lists inside the element can be
   edited the same way.
 - The filter of the document is unchanged: add `lines` to it to match only documents that have such an element.
+- When the list is optional (`lines: [Line!]`), a document with no list (missing or null) is **not matched** by an element
+  edit: MongoDB would stop half-way on it, so `glink` adds `lines: {$type: "array"}` to the filter of the document. Its
+  other changes in the same patch are skipped too, and `matched` does not count it. For an optional list inside an
+  element, the element without it is skipped the same way.
 
 ## Operations
 
@@ -174,7 +178,8 @@ Each of these fails in the generated code, before the database is called.
   and exists in the calendar too. A decimal is digits with an optional sign, fraction and exponent (`1.5`, `-2e3`); `abc`
   throws.
 - **Numbers.** `NaN` and the infinities are refused in a `Float`, and a fraction in an `Int` (TypeScript included),
-  on writes, filters and patches; a stored one fails the read naming the field.
+  on writes, filters and patches; a stored one fails the read naming the field. In TypeScript a `Long` is written as a
+  64-bit integer and must be a safe integer (below 2^53); a stored one beyond 2^53 fails the read.
 - **Upserts.** An upsert that could insert a document without a required field throws (`saveUser: an inserted document would
   miss status, tags`). The patch must write the field (`set`, `setOnInsert`, `push`, ...), or the filter must say it equals a value.
 - **Batch inserts.** `createX([...])` inserts in order and cannot be undone without a transaction. When one document fails, the
@@ -272,12 +277,25 @@ text, in any aggregation stage (`$set`, `$group`, `$facet`, `$lookup`, `$sortByC
 `$unset`, `$limit`, ...) keep the argument as it is. An argument in a stage `glink` does not know (`$geoNear`, ...) is
 refused: write the value in the command. To compute something from a field, write the field path in the command itself.
 
+An argument never reaches a place where MongoDB runs code (`$where`, `$function.body`, `$accumulator.init`, `.accumulate`,
+`.merge`, `.finalize`) or reads a name: `distinct.key`, `$lookup` and `$graphLookup` (`from`, the field names, `as`),
+`$unionWith`, `$unwind`, `$count` and `$unset`. `glink` refuses these: write them in the command. `$function.args`,
+`$sort` directions, `$limit` and `let` stay arguments.
+
+A dotted argument (`{"$gl": "item.sku"}`) is checked step by step: each step before the last is a field of an input
+that is not a list. It reads the field under its stored name.
+
+A native write must leave documents every read can decode: `glink` refuses `$unset`, `$rename` (the source) and a
+`null` on a required stored field (the `$unset` stage and `$set: null` of a pipeline update too), a literal of the wrong
+JSON type, and an argument whose type does not fit the stored field (`ID` and `String` are the same family; an input
+written to an embedded field needs the embedded type's required fields). A key that names no stored field stays allowed.
+
 Inside a list of an expression (`$concat`, `$subtract`, `$cond`, ...), a null argument would remove its element and move
 the values after it, so an argument there must be non-null (`String!`); `glink` refuses a nullable one. A filter list
 (`$in`) still drops a null value.
 
 A native upsert (`"upsert": true`) is checked like a declared one: every required field must be written by the update with
-a non-null value, or be an equality of the query. A pipeline update can only be read through `$set` and `$addFields`.
+a non-null value (a whole input counts its non-null fields), or be an equality of the query (a top-level `$and` included). A pipeline update can only be read through `$set` and `$addFields`.
 
 ```graphql
 type CustomerRevenue {

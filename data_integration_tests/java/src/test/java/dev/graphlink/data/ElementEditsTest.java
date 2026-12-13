@@ -188,4 +188,40 @@ class ElementEditsTest {
         refused("setOnInsert cannot change an element", edit(new LineFilter().sku("A1"),
                 new LinePatch().qtyUpdate(new GlIntRequiredUpdate().setOnInsert(1))));
     }
+
+    @Test
+    void anElementEditOnAnOptionalListSkipsADocumentWithoutIt() {
+        com.mongodb.client.MongoCollection<Document> baskets = database.getCollection("baskets");
+        baskets.insertMany(Arrays.asList(
+                new Document("_id", 1).append("owner", "o").append("status", "NEW")
+                        .append("lines", Arrays.asList(stored("A1", 1), stored("B2", 2))),
+                new Document("_id", 2).append("owner", "o").append("status", "NEW"),
+                new Document("_id", 3).append("owner", "o").append("status", "NEW").append("lines", null),
+                new Document("_id", 4).append("owner", "o").append("status", "NEW")
+                        .append("lines", Arrays.asList(stored("A1", 3)))));
+
+        GlUpdateResult all = client.mutations.updateBaskets(new BasketFilter().owner("o"), new BasketPatch().status("DONE")
+                .linesUpdate(new GlLineInputListUpdate().updateAll(new LinePatch().qty(7))));
+        assertEquals(2, all.getMatched());
+        assertEquals(2, all.getModified());
+        assertEquals(Arrays.asList(Arrays.asList(7, 7), null, null, Arrays.asList(7)), basketQuantities(baskets));
+        assertEquals(Arrays.asList("DONE", "NEW", "NEW", "DONE"), baskets.find().map(b -> b.getString("status")).into(new java.util.ArrayList<>()));
+
+        GlUpdateResult some = client.mutations.updateBaskets(new BasketFilter().owner("o"), new BasketPatch()
+                .linesUpdate(new GlLineInputListUpdate().update(new GlLineEdit(new LineFilter().sku("A1"), new LinePatch().qty(1)))));
+        assertEquals(2, some.getMatched());
+        assertEquals(2, some.getModified());
+        assertEquals(Arrays.asList(Arrays.asList(1, 7), null, null, Arrays.asList(1)), basketQuantities(baskets));
+    }
+
+    private static Document stored(String sku, int qty) {
+        return new Document("sku", sku).append("qty", qty);
+    }
+
+    private static List<List<Integer>> basketQuantities(com.mongodb.client.MongoCollection<Document> baskets) {
+        return baskets.find().map(b -> {
+            List<Document> lines = b.getList("lines", Document.class);
+            return lines == null ? null : lines.stream().map(l -> l.getInteger("qty")).collect(Collectors.toList());
+        }).into(new java.util.ArrayList<>());
+    }
 }

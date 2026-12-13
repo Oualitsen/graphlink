@@ -126,4 +126,33 @@ void main() {
         refused('setOnInsert cannot change an element'));
     expect(await quantities(), [1, 5, 3]);
   });
+
+  test('an element edit on an optional list skips a document without it', () async {
+    final baskets = db.collection('baskets');
+    Map<String, Object?> stored(String sku, int qty) => {'sku': sku, 'qty': qty};
+    await baskets.insertAll([
+      {'_id': 1, 'owner': 'o', 'status': 'NEW', 'lines': [stored('A1', 1), stored('B2', 2)]},
+      {'_id': 2, 'owner': 'o', 'status': 'NEW'},
+      {'_id': 3, 'owner': 'o', 'status': 'NEW', 'lines': null},
+      {'_id': 4, 'owner': 'o', 'status': 'NEW', 'lines': [stored('A1', 3)]},
+    ]);
+    Future<List<dynamic>> basketQuantities() async => [
+          for (final basket in await baskets.find().toList())
+            basket['lines'] == null ? null : [for (final item in basket['lines'] as List) item['qty']]
+        ];
+
+    final all = await client.mutations.updateBaskets(
+        filter: BasketFilter(owner: 'o'),
+        patch: BasketPatch(status: 'DONE', linesUpdate: GlLineInputListUpdate(updateAll: LinePatch(qty: 7))));
+    expect([all.matched, all.modified], [2, 2]);
+    expect(await basketQuantities(), [[7, 7], null, null, [7]]);
+    expect([for (final basket in await baskets.find().toList()) basket['status']], ['DONE', 'NEW', 'NEW', 'DONE']);
+
+    final some = await client.mutations.updateBaskets(
+        filter: BasketFilter(owner: 'o'),
+        patch: BasketPatch(
+            linesUpdate: GlLineInputListUpdate(update: GlLineEdit(filter: LineFilter(sku: 'A1'), patch: LinePatch(qty: 1)))));
+    expect([some.matched, some.modified], [2, 2]);
+    expect(await basketQuantities(), [[1, 7], null, null, [1]]);
+  });
 }

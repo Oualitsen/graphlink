@@ -330,6 +330,7 @@ class PythonDataSerializer {
     if (operator.isElementEdit) {
       final member = _member(field);
       return _utils.ifStatement(condition: '$member is not None', ifBlockStatements: [
+        if (grammar.optionalListUpdates.contains(input)) 'update.require_list(key)',
         operator == GLPatchOperator.update
             ? '$member.write_to(update, key)'
             : 'update.edit_all(key, lambda prefix: $member.write_to(update, prefix))'
@@ -665,6 +666,7 @@ class PythonDataSerializer {
         'patch.write_to(update, "")',
         'changes = update.to_map()',
         'variables["$glArrayFiltersSlot"] = update.array_filters()',
+        'variables["filter"] = update.guard(where)',
       ] else
         'changes = patch.to_store()',
       if (operation.rejectsSetOnInsert)

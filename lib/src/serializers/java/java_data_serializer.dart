@@ -338,6 +338,7 @@ class JavaDataSerializer {
     if (operator.isElementEdit) {
       final member = _memberRef(field);
       return serializer.codeGenUtils.ifStatement(condition: '$member != null', ifBlockStatements: [
+        if (grammar.optionalListUpdates.contains(input)) 'update.requireList(key);',
         operator == GLPatchOperator.update
             ? '$member.writeTo(update, key);'
             : 'update.editAll(key, prefix -> $member.writeTo(update, prefix));'
@@ -734,6 +735,7 @@ class JavaDataSerializer {
         'patch.writeTo(update, "");',
         '$_map changes = update.toMap();',
         'variables.put("$glArrayFiltersSlot", update.arrayFilters());',
+        'variables.put("filter", update.guard(where));',
       ] else
         '$_map changes = patch.toStore();',
       if (operation.rejectsSetOnInsert)

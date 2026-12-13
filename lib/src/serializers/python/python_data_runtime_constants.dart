@@ -255,6 +255,7 @@ class GLUpdate:
         self._operators: Dict[str, Doc] = {}
         self._paths: Set[str] = set()
         self._filters: List[Doc] = []
+        self._lists: List[str] = []
         self._elements = 0
         self._changes = 0
 
@@ -282,7 +283,27 @@ class GLUpdate:
     def edit_all(self, path: str, patch: Callable[[str], None]) -> None:
         """Changes every element of the list at path."""
         self._claim(path)
-        self._element(path, f"{path}.$[].", patch)
+        identifier = f"e{len(self._filters)}"
+        self._filters.append({identifier: {"$type": "object"}})
+        self._element(path, f"{path}.$[{identifier}].", patch)
+
+    def require_list(self, path: str) -> None:
+        """The list at path is optional: a document or an element without it has nothing to change, and is not matched."""
+        at = path.rfind(".$[")
+        if at < 0:
+            self._lists.append(path)
+            return
+        end = path.index("]", at)
+        identifier = path[at + 3:end]
+        index = int(identifier[1:])
+        self._filters[index] = {"$and": [self._filters[index], {f"{identifier}.{path[end + 2:]}": {"$type": "array"}}]}
+
+    def guard(self, filter: Optional[Doc]) -> Optional[Doc]:
+        """The filter of the document, with the lists it must hold."""
+        parts: List[Doc] = ([filter] if filter else []) + [{name: {"$type": "array"}} for name in self._lists]
+        if not parts:
+            return filter
+        return parts[0] if len(parts) == 1 else {"$and": parts}
 
     def _element(self, path: str, prefix: str, patch: Callable[[str], None]) -> None:
         before = self._changes

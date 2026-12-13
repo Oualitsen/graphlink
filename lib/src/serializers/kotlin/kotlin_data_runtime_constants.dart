@@ -239,6 +239,7 @@ class GLUpdate {
     private val operators = LinkedHashMap<String, MutableMap<String, Any?>>()
     private val paths = HashSet<String>()
     private val filters = ArrayList<Map<String, Any?>>()
+    private val lists = ArrayList<String>()
     private var elements = 0
     private var changes = 0
 
@@ -265,7 +266,33 @@ class GLUpdate {
     /** Changes every element of the list at path. */
     fun editAll(path: String, patch: (String) -> Unit) {
         claim(path)
-        element(path, "$path.\$[].", patch)
+        val identifier = "e${filters.size}"
+        filters.add(mapOf(identifier to mapOf("\$type" to "object")))
+        element(path, "$path.\$[$identifier].", patch)
+    }
+
+    /** The list at path is optional: a document or an element without it has nothing to change, and is not matched. */
+    fun requireList(path: String) {
+        val at = path.lastIndexOf(".\$[")
+        if (at < 0) {
+            lists.add(path)
+            return
+        }
+        val end = path.indexOf(']', at)
+        val identifier = path.substring(at + 3, end)
+        val index = identifier.substring(1).toInt()
+        val condition = mapOf("$identifier.${path.substring(end + 2)}" to mapOf("\$type" to "array"))
+        filters[index] = mapOf("\$and" to listOf(filters[index], condition))
+    }
+
+    /** The filter of the document, with the lists it must hold. */
+    fun guard(filter: Map<String, Any?>?): Map<String, Any?>? {
+        val parts = listOfNotNull(filter?.takeIf { it.isNotEmpty() }) + lists.map { mapOf(it to mapOf("\$type" to "array")) }
+        return when (parts.size) {
+            0 -> filter
+            1 -> parts.single()
+            else -> mapOf("\$and" to parts)
+        }
     }
 
     private fun element(path: String, prefix: String, patch: (String) -> Unit) {

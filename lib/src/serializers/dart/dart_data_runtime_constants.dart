@@ -265,6 +265,7 @@ class GLUpdate {
   final _operators = <String, Map<String, dynamic>>{};
   final _paths = <String>{};
   final _filters = <Map<String, dynamic>>[];
+  final _lists = <String>[];
   var _elements = 0;
   var _changes = 0;
 
@@ -293,7 +294,37 @@ class GLUpdate {
   /// Changes every element of the list at [path].
   void editAll(String path, void Function(String prefix) patch) {
     _claim(path);
-    _element(path, '$path.\$[].', patch);
+    final identifier = 'e${_filters.length}';
+    _filters.add({identifier: {r'$type': 'object'}});
+    _element(path, '$path.\$[$identifier].', patch);
+  }
+
+  /// The list at [path] is optional: a document or an element without it has nothing to change, and is not matched.
+  void requireList(String path) {
+    final at = path.lastIndexOf(r'.$[');
+    if (at < 0) {
+      _lists.add(path);
+      return;
+    }
+    final end = path.indexOf(']', at);
+    final identifier = path.substring(at + 3, end);
+    final index = int.parse(identifier.substring(1));
+    _filters[index] = {
+      r'$and': [
+        _filters[index],
+        {'$identifier.${path.substring(end + 2)}': {r'$type': 'array'}}
+      ]
+    };
+  }
+
+  /// The filter of the document, with the lists it must hold.
+  Map<String, dynamic>? guard(Map<String, dynamic>? filter) {
+    final parts = <Map<String, dynamic>>[
+      if (filter != null && filter.isNotEmpty) filter,
+      for (final list in _lists) {list: {r'$type': 'array'}}
+    ];
+    if (parts.isEmpty) return filter;
+    return parts.length == 1 ? parts.single : {r'$and': parts};
   }
 
   void _element(String path, String prefix, void Function(String prefix) patch) {

@@ -67,6 +67,12 @@ describe('native writes against MongoDB', () => {
     expect((await client.queries.orderById(first.toHexString()))?.items?.[2]?.note?.text).toBe('gift');
   });
 
+  test('a dotted argument reads a renamed input field', async () => {
+    await client.mutations.setFirstItem(first.toHexString(), { sku: 'z', qty: 7, addedAt: AT, note: { text: 'n' } });
+    expect((await stored())['items'][0]).toEqual({ s: 'z', qty: 7, addedAt: new Date(AT), note: { t: 'n' } });
+    expect((await client.queries.orderById(first.toHexString()))?.items?.[0]?.sku).toBe('z');
+  });
+
   test('pushes every input of a list', async () => {
     await client.mutations.addItems(first.toHexString(), [item('c', 3), item('d', 4)]);
     const items = (await stored())['items'];

@@ -236,7 +236,7 @@ class GoDataSerializer {
         _struct(input),
         _method('v *$name', 'WriteTo', ['update *GLUpdate', 'key string', 'tag $_tagFunction'], '', [
           _utils.ifStatement(condition: 'v == nil', ifBlockStatements: ['return']),
-          for (final f in input.fields) _updateOperator(f),
+          for (final f in input.fields) _updateOperator(input, f),
         ]),
       ]);
     }
@@ -301,13 +301,15 @@ class GoDataSerializer {
 
   String _keys(GLPatchMember member) => '[]string{${member.columnKeys.map(_literal).join(', ')}}';
 
-  String _updateOperator(GLField field) {
+  String _updateOperator(GLInputDefinition input, GLField field) {
     final operator = grammar.patchOperatorOf(field)!;
     if (operator.isElementEdit) {
       final member = _member(field);
       final apply = _utils.functionLiteral(['prefix string'], ['$member.WriteTo(update, prefix)']);
-      return _ifPresent(field.type, member,
-          [operator == GLPatchOperator.update ? '$member.WriteTo(update, key)' : 'update.EditAll(key, $apply)']);
+      return _ifPresent(field.type, member, [
+        if (grammar.optionalListUpdates.contains(input)) 'update.RequireList(key)',
+        operator == GLPatchOperator.update ? '$member.WriteTo(update, key)' : 'update.EditAll(key, $apply)'
+      ]);
     }
     final term = grammar.store.dialect.updateTerm(operator);
     final name = _member(field);
@@ -670,6 +672,7 @@ class GoDataSerializer {
         'changes, err := update.ToMap()',
         _fail(zero),
         'variables["$glArrayFiltersSlot"] = update.ArrayFilters()',
+        'variables["filter"] = update.Guard(where)',
       ] else ...[
         'changes, err := patch.ToStore()',
         _fail(zero),
