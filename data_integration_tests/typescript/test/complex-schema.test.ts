@@ -123,7 +123,7 @@ describe('the generated TypeScript client of schema/complex.graphql against Mong
     await matchesAnn({ days: '2026-02-01' });
     await matchesAnn({ big: { gt: 8000000000 } });
     await matchesAnn({ priorities: { all: [Priority.Low, Priority.High] } });
-    await matchesAnn({ maybeStatus: { exists: true } });
+    await matchesAnn({ maybeStatus: { isNull: false } });
   });
 
   test('filters embedded documents', async () => {
