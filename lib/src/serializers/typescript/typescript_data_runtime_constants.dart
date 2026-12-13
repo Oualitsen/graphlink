@@ -29,7 +29,7 @@ export const GLDbBinder = {
     const command: Doc = {};
     for (const [key, value] of Object.entries(template)) {
       const resolved = resolve(value, variables);
-      if (resolved != null) command[key] = resolved;
+      if (resolved !== ABSENT) command[key] = resolved;
     }
     return command;
   },
@@ -123,18 +123,21 @@ function* equalities(filter: Doc | null): Generator<string> {
   }
 }
 
+const ABSENT = Symbol('absent');
+
 function resolve(value: unknown, variables: Doc): unknown {
   if (isDoc(value)) {
     if (SLOT in value) {
       const found = lookup(variables, value[SLOT] as string);
-      return found != null && LITERAL in value ? { $literal: found } : found;
+      if (found == null) return ABSENT;
+      return LITERAL in value ? { $literal: found } : found;
     }
     const bound = GLDbBinder.bind(value, variables);
-    return Object.keys(bound).length === 0 && Object.keys(value).length > 0 ? null : bound;
+    return Object.keys(bound).length === 0 && Object.keys(value).length > 0 ? ABSENT : bound;
   }
   if (Array.isArray(value)) {
-    const bound = value.map((item) => resolve(item, variables)).filter((item) => item != null);
-    return bound.length === 0 && value.length > 0 ? null : bound;
+    const bound = value.map((item) => resolve(item, variables)).filter((item) => item !== ABSENT);
+    return bound.length === 0 && value.length > 0 ? ABSENT : bound;
   }
   return value;
 }
@@ -573,7 +576,9 @@ export class GLMongoAdapter implements GLDbAdapter {
       if (error instanceof GLDbException) throw error;
       if (error instanceof MongoError) throw new GLDbException(error.message, [], kindOf(error), error);
       if (error instanceof BSON.BSONError) throw new GLDbException(error.message, [], GLDbErrorKind.INVALID_ARGUMENT, error);
-      throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      const conversion = error instanceof TypeError || error instanceof RangeError || error instanceof SyntaxError;
+      throw new GLDbException(message, [], conversion ? GLDbErrorKind.INVALID_ARGUMENT : GLDbErrorKind.DATABASE, error);
     }
   }
 

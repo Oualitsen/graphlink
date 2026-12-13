@@ -216,4 +216,23 @@ class NativeWritesTest {
         assertNull(client.mutations.takeJob(JobStatus.DONE));
         assertEquals(2, database.getCollection("jobs").countDocuments());
     }
+
+    @Test
+    void aLiteralNullInANativeSetClearsTheField() {
+        Document job = database.getCollection("jobs").find(new Document("rank", 1)).first();
+        database.getCollection("jobs").updateOne(new Document("_id", job.get("_id")), new Document("$set", new Document("worker", "w1")));
+        client.mutations.unassign(job.getObjectId("_id").toHexString(), JobStatus.DONE);
+        Document after = database.getCollection("jobs").find(new Document("_id", job.get("_id"))).first();
+        assertTrue(after.containsKey("worker"));
+        assertNull(after.get("worker"));
+        assertEquals("DONE", after.getString("status"));
+    }
+
+    @Test
+    void aNativeDeleteWithALiteralNullDeletesOnlyTheMatchingDocuments() {
+        database.getCollection("orders").updateOne(new Document("_id", first), new Document("$set", new Document("paidAt", date(AT))));
+        assertEquals(1L, client.mutations.purgeUnpaid(OrderStatus.NEW).getDeleted());
+        assertEquals("NEW", stored().getString("status"));
+        assertEquals(2, database.getCollection("orders").countDocuments());
+    }
 }

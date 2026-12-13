@@ -339,12 +339,8 @@ class EdgeCasesTest {
     void aDecimalStoredAsADoubleReadsOrNamesTheField() {
         database.getCollection("Product").insertOne(new Document("_id", "p").append("title", "t")
                 .append("price", 1.5).append("stock", 1));
-        try {
-            assertEquals(0, new java.math.BigDecimal("1.5").compareTo(
-                    new java.math.BigDecimal(complex.queries.findProduct(new ProductFilter().sku("p")).getPrice())));
-        } catch (RuntimeException error) {
-            assertTrue(String.valueOf(error.getMessage()).contains("price"), String.valueOf(error));
-        }
+        assertEquals(0, new java.math.BigDecimal("1.5").compareTo(
+                new java.math.BigDecimal(complex.queries.findProduct(new ProductFilter().sku("p")).getPrice())));
     }
 
     // Native writes

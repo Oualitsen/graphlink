@@ -3,6 +3,7 @@ package tests
 import (
 	"errors"
 	"math/big"
+	"strings"
 	"testing"
 	"time"
 
@@ -110,4 +111,29 @@ func TestErrorsAFailedNativeWriteIsDatabase(t *testing.T) {
 	if errors.Unwrap(err) == nil {
 		t.Fatal("the driver error is lost")
 	}
+}
+
+func TestErrorsADecimalBeyond34DigitsIsRefused(t *testing.T) {
+	for _, value := range []string{"1.0000000000000000000000000000000000001", "12345678901234567890123456789012345", "1e7000", "1e-7000"} {
+		_, err := db.GLStoreDecimal(value)
+		equal(t, db.GLDbInvalidArgument, kindOf(t, err))
+	}
+	must[any](t)(db.GLStoreDecimal("1.000000000000000000000000000000000"))
+}
+
+func TestErrorsADateWithALowercaseTOrZIsRefused(t *testing.T) {
+	for _, value := range []string{"2026-01-01t10:00:00Z", "2026-01-01T10:00:00z"} {
+		_, err := db.GLStoreDate(value)
+		equal(t, db.GLDbInvalidArgument, kindOf(t, err))
+		if !strings.Contains(err.Error(), "T and Z") {
+			t.Fatalf("expected the message to say T and Z, got %v", err)
+		}
+	}
+}
+
+func TestErrorsAMalformedTagSentToTheAdapterIsAnInvalidArgument(t *testing.T) {
+	database := connect(t, "graphlink_go_errors")
+	_, err := db.NewGLMongoAdapter(database).Execute(ctx, map[string]any{
+		"find": "x", "filter": map[string]any{"at": map[string]any{"$date": map[string]any{"x": 1}}}})
+	equal(t, db.GLDbInvalidArgument, kindOf(t, err))
 }

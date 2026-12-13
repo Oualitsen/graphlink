@@ -104,3 +104,22 @@ class ErrorsTest(unittest.TestCase):
             self.complex.mutations.inc_counter_hits_literal(1)
         self.assertEqual(GLDbErrorKind.DATABASE, raised.exception.kind)
         self.assertIsInstance(raised.exception.__cause__, PyMongoError)
+
+    def test_a_decimal_beyond_34_digits_is_refused(self):
+        for value in ("1.0000000000000000000000000000000000001", "12345678901234567890123456789012345", "1e7000", "1e-7000"):
+            with self.assertRaises(GLDbException) as raised:
+                GLStore.decimal(value)
+            self.assertEqual(GLDbErrorKind.INVALID_ARGUMENT, raised.exception.kind)
+        self.assertIsNotNone(GLStore.decimal("1.000000000000000000000000000000000"))
+
+    def test_a_date_with_a_lowercase_t_or_z_is_refused(self):
+        for value in ("2026-01-01t10:00:00Z", "2026-01-01T10:00:00z"):
+            with self.assertRaises(GLDbException) as raised:
+                GLStore.date(value)
+            self.assertEqual(GLDbErrorKind.INVALID_ARGUMENT, raised.exception.kind)
+            self.assertIn("T and Z", str(raised.exception))
+
+    def test_a_malformed_tag_sent_to_the_adapter_is_an_invalid_argument(self):
+        with self.assertRaises(GLDbException) as raised:
+            GLMongoAdapter(self.database).execute({"find": "x", "filter": {"at": {"$date": {"x": 1}}}})
+        self.assertEqual(GLDbErrorKind.INVALID_ARGUMENT, raised.exception.kind)

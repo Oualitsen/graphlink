@@ -250,11 +250,7 @@ class EdgeCasesTest(unittest.TestCase):
 
     def test_a_decimal_stored_as_a_double_reads_or_names_the_field(self):
         self.database["Product"].insert_one({"_id": "p", "title": "t", "price": 1.5, "stock": 1})
-        try:
-            price = self.complex.queries.find_product(ProductFilter(sku="p")).price
-        except Exception as error:
-            self.assertIn("price", str(error), repr(error))
-            return
+        price = self.complex.queries.find_product(ProductFilter(sku="p")).price
         self.assertEqual(Decimal("1.5"), Decimal(price))
 
     # Native writes

@@ -111,4 +111,28 @@ class ErrorsTest {
         assertEquals(dev.graphlink.data.complex.client.GLDbErrorKind.DATABASE, error.kind)
         assertTrue(error.cause is MongoException)
     }
+
+    @Test
+    fun aDecimalBeyond34DigitsIsRefused() {
+        for (value in listOf("1.0000000000000000000000000000000000001", "12345678901234567890123456789012345", "1e7000", "1e-7000")) {
+            assertEquals(GLDbErrorKind.INVALID_ARGUMENT, assertThrows<GLDbException> { GLStore.decimal(value) }.kind)
+        }
+        assertEquals(1, GLStore.decimal("1.000000000000000000000000000000000")?.size)
+    }
+
+    @Test
+    fun aDateWithALowercaseTOrZIsRefused() {
+        for (value in listOf("2026-01-01t10:00:00Z", "2026-01-01T10:00:00z")) {
+            val error = assertThrows<GLDbException> { GLStore.date(value) }
+            assertEquals(GLDbErrorKind.INVALID_ARGUMENT, error.kind)
+            assertTrue(error.message.orEmpty().contains("T and Z"))
+        }
+    }
+
+    @Test
+    fun aMalformedTagSentToTheAdapterIsAnInvalidArgument() = io {
+        val command = mapOf("find" to "x", "filter" to mapOf("at" to mapOf("\$date" to mapOf("x" to 1))))
+        val error = assertThrows<GLDbException> { runBlocking { dev.graphlink.data.users.adapters.GLMongoAdapter(database).execute(command) } }
+        assertEquals(GLDbErrorKind.INVALID_ARGUMENT, error.kind)
+    }
 }

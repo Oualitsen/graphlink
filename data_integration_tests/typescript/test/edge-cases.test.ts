@@ -236,9 +236,7 @@ describe('complex: dates, references and decimals in filters and patches', () =>
 
   test('a decimal stored as a double reads or names the field', async () => {
     await database.collection('Product').insertOne({ _id: 'p' as unknown as ObjectId, title: 't', price: 1.5, stock: 1 });
-    const read = await complex.queries.findProduct({ sku: 'p' }).then((p) => ({ price: p?.price }), (e: Error) => ({ error: e }));
-    if ('error' in read) expect(String(read.error.message)).toContain('price');
-    else expect(Number(read.price)).toBe(1.5);
+    expect(Number((await complex.queries.findProduct({ sku: 'p' }))?.price)).toBe(1.5);
   });
 });
 

@@ -35,11 +35,15 @@ func GLRequireResolver(name string, resolver any) {
 const glDbSlot = "$gl"
 const glDbLiteral = "$glLiteral"
 
+type glDbAbsentMarker struct{}
+
+var glDbAbsent = glDbAbsentMarker{}
+
 // GLDbBind fills the slots of a command template. A slot bound to nil removes its key, and a parent left empty with it.
 func GLDbBind(template map[string]any, variables map[string]any) map[string]any {
 	command := map[string]any{}
 	for key, value := range template {
-		if resolved := glDbResolveSlot(value, variables); resolved != nil {
+		if resolved := glDbResolveSlot(value, variables); resolved != glDbAbsent {
 			command[key] = resolved
 		}
 	}
@@ -214,43 +218,49 @@ func glDbResolveSlot(value any, variables map[string]any) any {
 	case JsonObject:
 		if path, ok := v.Get(glDbSlot).(string); ok {
 			found := glDbLookup(variables, path)
-			if v.Get(glDbLiteral) != nil && found != nil {
+			if found == nil {
+				return glDbAbsent
+			}
+			if v.Get(glDbLiteral) != nil {
 				return map[string]any{"$literal": found}
 			}
 			return found
 		}
 		bound := NewJsonObject()
 		for _, key := range v.Keys() {
-			if resolved := glDbResolveSlot(v.Get(key), variables); resolved != nil {
+			if resolved := glDbResolveSlot(v.Get(key), variables); resolved != glDbAbsent {
 				bound.Set(key, resolved)
 			}
 		}
 		if len(bound.Keys()) == 0 && len(v.Keys()) > 0 {
-			return nil
+			return glDbAbsent
 		}
 		return bound
 	case map[string]any:
 		if path, ok := v[glDbSlot].(string); ok {
 			found := glDbLookup(variables, path)
-			if _, literal := v[glDbLiteral]; literal && found != nil {
+			if found == nil {
+				return glDbAbsent
+			}
+			if _, literal := v[glDbLiteral]; literal {
 				return map[string]any{"$literal": found}
 			}
 			return found
 		}
 		bound := GLDbBind(v, variables)
 		if len(bound) == 0 && len(v) > 0 {
-			return nil
+			return glDbAbsent
 		}
 		return bound
 	case []any:
 		items := []any{}
 		for _, item := range v {
-			if resolved := glDbResolveSlot(item, variables); resolved != nil {
+			if resolved := glDbResolveSlot(item, variables); resolved != glDbAbsent {
 				items = append(items, resolved)
 			}
 		}
 		if len(items) == 0 && len(v) > 0 {
-			return nil
+			return glDbAbsent
 		}
 		return items
 	}

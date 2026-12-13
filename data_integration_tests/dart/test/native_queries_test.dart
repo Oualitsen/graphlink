@@ -69,4 +69,14 @@ void main() {
     expect(await client.queries.paidOrNew(statuses: [OrderStatus.paid, OrderStatus.new_]), hasLength(3));
     expect(await client.queries.paidOrNew(), hasLength(4));
   });
+
+  test('a literal null in a native filter is kept', () async {
+    expect((await client.queries.unpaidOf(customerId: 'c1')).map((o) => o.total), [5.5]);
+    expect((await client.queries.unpaid()).map((o) => o.total), [5.5]);
+  });
+
+  test('a native date literal in milliseconds runs', () async {
+    final totals = (await client.queries.paidFromFebruary()).map((o) => o.total).toList()..sort();
+    expect(totals, [7.5, 30.5]);
+  });
 }

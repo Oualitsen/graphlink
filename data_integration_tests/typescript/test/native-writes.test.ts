@@ -138,4 +138,20 @@ describe('native writes against MongoDB', () => {
     expect(await client.mutations.takeJob(JobStatus.Done)).toBeNull();
     expect(await database.collection('jobs').countDocuments()).toBe(2);
   });
+
+  test('a literal null in a native set clears the field', async () => {
+    const job = (await database.collection('jobs').findOne({ rank: 1 }))!;
+    await database.collection('jobs').updateOne({ _id: job['_id'] }, { $set: { worker: 'w1' } });
+    await client.mutations.unassign(job['_id'].toHexString(), JobStatus.Done);
+    const after = (await database.collection('jobs').findOne({ _id: job['_id'] }))!;
+    expect(after['worker']).toBeNull();
+    expect(after['status']).toBe('DONE');
+  });
+
+  test('a native delete with a literal null deletes only the matching documents', async () => {
+    await orders().updateOne({ _id: first }, { $set: { paidAt: new Date(AT) } });
+    expect((await client.mutations.purgeUnpaid(OrderStatus.New)).deleted).toBe(1);
+    expect((await orders().findOne({ status: 'NEW' }))!['_id']).toEqual(first);
+    expect(await orders().countDocuments()).toBe(2);
+  });
 });

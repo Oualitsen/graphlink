@@ -21,7 +21,7 @@ class GLDbBinder {
     final command = <String, dynamic>{};
     template.forEach((key, value) {
       final resolved = _resolve(value, variables);
-      if (resolved != null) command[key] = resolved;
+      if (!identical(resolved, _absent)) command[key] = resolved;
     });
     return command;
   }
@@ -113,18 +113,21 @@ class GLDbBinder {
   static List<Map<String, dynamic>> documents(Map<String, dynamic> result) =>
       (result['documents'] as List<dynamic>).cast<Map<String, dynamic>>();
 
+  static const Object _absent = Object();
+
   static Object? _resolve(Object? value, Map<String, dynamic> variables) {
     if (value is Map<String, dynamic>) {
       if (value.containsKey(_slot)) {
         final found = _lookup(variables, value[_slot] as String);
-        return found != null && value.containsKey(_literal) ? {r'$literal': found} : found;
+        if (found == null) return _absent;
+        return value.containsKey(_literal) ? {r'$literal': found} : found;
       }
       final bound = bind(value, variables);
-      return bound.isEmpty && value.isNotEmpty ? null : bound;
+      return bound.isEmpty && value.isNotEmpty ? _absent : bound;
     }
     if (value is List) {
-      final bound = [for (final item in value) _resolve(item, variables)].where((item) => item != null).toList();
-      return bound.isEmpty && value.isNotEmpty ? null : bound;
+      final bound = [for (final item in value) _resolve(item, variables)].where((item) => !identical(item, _absent)).toList();
+      return bound.isEmpty && value.isNotEmpty ? _absent : bound;
     }
     return value;
   }
@@ -535,6 +538,8 @@ class GLMongoAdapter implements GLDbAdapter {
     } on FormatException catch (e) {
       throw GLDbException(e.message, cause: e);
     } on ArgumentError catch (e) {
+      throw GLDbException('$e', cause: e);
+    } on TypeError catch (e) {
       throw GLDbException('$e', cause: e);
     } catch (e) {
       throw GLDbException('$e', kind: GLDbErrorKind.database, cause: e);

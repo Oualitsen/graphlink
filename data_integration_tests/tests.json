@@ -152,7 +152,9 @@
     "an id argument is an ObjectId",
     "a single result throws when there are many",
     "enum arguments and null filters",
-    "an empty pipeline stage is dropped"
+    "an empty pipeline stage is dropped",
+    "a literal null in a native filter is kept",
+    "a native date literal in milliseconds runs"
   ],
   "native-writes": [
     "updates one",
@@ -170,7 +172,9 @@
     "returns the document after the change and resolves it",
     "returns the document before the change",
     "sorts by the keys in the order they are written",
-    "removes and returns the document"
+    "removes and returns the document",
+    "a literal null in a native set clears the field",
+    "a native delete with a literal null deletes only the matching documents"
   ],
   "resolved-fields": [
     "resolves only what is selected in one call",
@@ -225,6 +229,9 @@
     "a failure of the database is DATABASE with the driver error as cause",
     "every refusal is a GLDbException",
     "a Long beyond 64 bits is refused",
-    "a failed native write is DATABASE"
+    "a failed native write is DATABASE",
+    "a decimal beyond 34 digits is refused",
+    "a date with a lowercase t or z is refused",
+    "a malformed tag sent to the adapter is an invalid argument"
   ]
 }

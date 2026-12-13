@@ -34,6 +34,18 @@ extend type Query @glData(entity: "Order") {
 
   revenueByCustomer(since: DateTime!): [CustomerRevenue!]! @glData(nativeFile: "native/revenue_by_customer.json")
 
+  unpaidOf(customerId: String!): [Order!]! @glData(native: """
+    { "find": "orders", "filter": { "customerId": {"$gl": "customerId"}, "paidAt": null }, "sort": { "_id": 1 } }
+  """)
+
+  paidFromFebruary: [Order!]! @glData(native: """
+    { "find": "orders", "filter": { "paidAt": { "$gte": { "$date": { "$numberLong": "1769904000000" } } } }, "sort": { "_id": 1 } }
+  """)
+
+  unpaid: [Order!]! @glData(native: """
+    { "aggregate": "orders", "pipeline": [ { "$match": { "paidAt": null } }, { "$sort": { "_id": 1 } } ] }
+  """)
+
   usedStatuses: [OrderStatus!]! @glData(native: """ { "distinct": "orders", "key": "status" } """)
 
   paidCount(since: DateTime!): Int! @glData(native: """

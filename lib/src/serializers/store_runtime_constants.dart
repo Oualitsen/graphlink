@@ -51,7 +51,7 @@ class GLStore {
 
   static final _oidText = RegExp(r'^[0-9a-fA-F]{24}$');
   static final _dateText =
-      RegExp(r'^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(\.\d{1,3}0*)?([Zz]|[+-](\d{2}):(\d{2}))$');
+      RegExp(r'^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,3})?(Z|[+-](\d{2}):(\d{2}))$');
   static final _dayText = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$');
   static final _decimalText = RegExp(r'^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$');
   static final _timeText = RegExp(r'^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$');
@@ -69,7 +69,9 @@ class GLStore {
       throw GLDbException(parts != null
           ? '"$value" is not a date in the calendar'
           : value is String && _timeText.hasMatch(value)
-              ? 'A date holds milliseconds at most, got "$value"'
+              ? (value.contains(RegExp('[tz]'))
+                  ? 'A date is written with T and Z in upper case, got "$value"'
+                  : 'A date holds milliseconds at most, got "$value"')
               : 'Expected a date as RFC 3339 with an offset (Z or +hh:mm), got "$value"');
     }
     return _tag(r'$date', value);
@@ -92,7 +94,20 @@ class GLStore {
     if (value != null && !(value is String && _decimalText.hasMatch(value))) {
       throw GLDbException('Expected a decimal number, got "$value"');
     }
+    if (value != null && !_fitsDecimal128(value as String)) {
+      throw GLDbException('"$value" does not fit a 128-bit decimal (34 digits)');
+    }
     return _tag(r'$numberDecimal', value);
+  }
+
+  static bool _fitsDecimal128(String text) {
+    final match = RegExp(r'^[+-]?(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$').firstMatch(text)!;
+    final fraction = match[2] ?? '';
+    final digits = '${match[1]}$fraction'.replaceFirst(RegExp('^0+'), '');
+    final exponent = int.tryParse(match[3] ?? '0');
+    if (digits.length > 34 || exponent == null) return false;
+    final lastDigit = exponent - fraction.length;
+    return lastDigit >= -6176 && lastDigit <= 6111;
   }
 
   static Map<String, dynamic>? day(Object? value) {
@@ -190,7 +205,13 @@ class GLStore {
         return plain;
       });
 
-  static dynamic readWhole(Object? value) => _decoding(() => _readIntegral(r'$numberInt', value));
+  static dynamic readWhole(Object? value) => _decoding(() {
+        final plain = _readIntegral(r'$numberInt', value);
+        if (plain is num && (plain < -2147483648 || plain > 2147483647)) {
+          throw GLDbException('Expected an integer between -2147483648 and 2147483647, got $plain');
+        }
+        return plain;
+      });
 
   static dynamic readWide(Object? value) => _decoding(() => _readIntegral(r'$numberLong', value));
 
@@ -228,6 +249,9 @@ class GLStore {
     final date = _read(r'$date', value);
     if (date == null) return null;
     if (date.length < 10) throw GLDbException.decode('Expected a date in the stored document, got $date');
+    if (!RegExp(r'^\d{4}-\d{2}-\d{2}T00:00:00(\.0+)?Z$').hasMatch(date)) {
+      throw GLDbException.decode('Expected a date at midnight UTC, got $date');
+    }
     return date.substring(0, 10);
   }
 
@@ -317,7 +341,7 @@ public final class GLStore {
 
     private static final Pattern OID_TEXT = Pattern.compile("^[0-9a-fA-F]{24}$");
     private static final Pattern DATE_TEXT = Pattern.compile(
-            "^(\\d{4})-(\\d{2})-(\\d{2})[Tt](\\d{2}):(\\d{2}):(\\d{2})(\\.\\d{1,3}0*)?([Zz]|[+-](\\d{2}):(\\d{2}))$");
+            "^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2}):(\\d{2})(\\.\\d{1,3})?(Z|[+-](\\d{2}):(\\d{2}))$");
     private static final Pattern DAY_TEXT = Pattern.compile("^(\\d{4})-(\\d{2})-(\\d{2})$");
     private static final Pattern DECIMAL_TEXT = Pattern.compile(
             "^[+-]?(\\d+(\\.\\d*)?|\\.\\d+)([eE][+-]?\\d+)?$");
@@ -338,6 +362,9 @@ public final class GLStore {
                 throw new GLDbException("\"" + value + "\" is not a date in the calendar");
             }
             if (value instanceof String && TIME_TEXT.matcher((String) value).matches()) {
+                if (((String) value).matches(".*[tz].*")) {
+                    throw new GLDbException("A date is written with T and Z in upper case, got \"" + value + "\"");
+                }
                 throw new GLDbException("A date holds milliseconds at most, got \"" + value + "\"");
             }
             throw new GLDbException("Expected a date as RFC 3339 with an offset (Z or +hh:mm), got \"" + value + "\"");
@@ -368,7 +395,29 @@ public final class GLStore {
         if (value != null && !(value instanceof String && DECIMAL_TEXT.matcher((String) value).matches())) {
             throw new GLDbException("Expected a decimal number, got \"" + value + "\"");
         }
+        if (value != null && !fitsDecimal128((String) value)) {
+            throw new GLDbException("\"" + value + "\" does not fit a 128-bit decimal (34 digits)");
+        }
         return tag("$numberDecimal", value);
+    }
+
+    private static final Pattern DECIMAL_PARTS = Pattern.compile("^[+-]?(\\d*)(?:\\.(\\d*))?(?:[eE]([+-]?\\d+))?$");
+
+    private static boolean fitsDecimal128(String text) {
+        Matcher match = DECIMAL_PARTS.matcher(text);
+        if (!match.matches()) {
+            return false;
+        }
+        String fraction = match.group(2) == null ? "" : match.group(2);
+        String digits = (match.group(1) + fraction).replaceFirst("^0+", "");
+        long exponent;
+        try {
+            exponent = match.group(3) == null ? 0 : Long.parseLong(match.group(3));
+        } catch (NumberFormatException error) {
+            return false;
+        }
+        long lastDigit = exponent - fraction.length();
+        return digits.length() <= 34 && lastDigit >= -6176 && lastDigit <= 6111;
     }
 
     public static Map<String, Object> day(Object value) {
@@ -460,18 +509,20 @@ public final class GLStore {
     }
 
     public static Object readWhole(Object value) {
-        return readIntegral("$numberInt", value);
+        return readIntegral("$numberInt", value, 31);
     }
 
     public static Object readWide(Object value) {
-        return readIntegral("$numberLong", value);
+        return readIntegral("$numberLong", value, 63);
     }
 
-    private static Object readIntegral(String name, Object value) {
+    private static Object readIntegral(String name, Object value, int bits) {
         try {
             Object plain = untag(name, value);
-            if (plain != null) {
-                integral(plain);
+            if (plain != null && integral(plain).bitLength() > bits) {
+                throw new GLDbException(bits == 31
+                        ? "Expected an integer between -2147483648 and 2147483647, got " + plain
+                        : plain + " does not fit 64 bits");
             }
             return plain;
         } catch (GLDbException error) {
@@ -504,6 +555,9 @@ public final class GLStore {
         }
         if (date.length() < 10) {
             throw GLDbException.decode("Expected a date in the stored document, got " + date);
+        }
+        if (!date.matches("^\\d{4}-\\d{2}-\\d{2}T00:00:00(\\.0+)?Z$")) {
+            throw GLDbException.decode("Expected a date at midnight UTC, got " + date);
         }
         return date.substring(0, 10);
     }
@@ -566,9 +620,10 @@ object GLStore {
         columns(map, prefix).takeIf { found -> found.values.any { it != null } }
 
     private val oidText = Regex("^[0-9a-fA-F]{24}$")
-    private val dateText = Regex("^(\\d{4})-(\\d{2})-(\\d{2})[Tt](\\d{2}):(\\d{2}):(\\d{2})(\\.\\d{1,3}0*)?([Zz]|[+-](\\d{2}):(\\d{2}))$")
+    private val dateText = Regex("^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2}):(\\d{2})(\\.\\d{1,3})?(Z|[+-](\\d{2}):(\\d{2}))$")
     private val dayText = Regex("^(\\d{4})-(\\d{2})-(\\d{2})$")
     private val decimalText = Regex("^[+-]?(\\d+(\\.\\d*)?|\\.\\d+)([eE][+-]?\\d+)?$")
+    private val midnight = Regex("^\\d{4}-\\d{2}-\\d{2}T00:00:00(\\.0+)?Z$")
     private val timeText = Regex("^\\d{4}-\\d{2}-\\d{2}[Tt]\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?([Zz]|[+-]\\d{2}:\\d{2})$")
 
     fun oid(value: Any?): Map<String, Any?>? {
@@ -580,7 +635,10 @@ object GLStore {
         val parts = (value as? String)?.let { dateText.matchEntire(it) }
         if (value != null && !(parts != null && inCalendar(parts) && inClock(parts))) {
             require(parts == null) { "\"$value\" is not a date in the calendar" }
-            require(!(value is String && timeText.matches(value))) { "A date holds milliseconds at most, got \"$value\"" }
+            if (value is String && timeText.matches(value)) {
+                require(!value.any { it == 't' || it == 'z' }) { "A date is written with T and Z in upper case, got \"$value\"" }
+                throw GLDbException("A date holds milliseconds at most, got \"$value\"")
+            }
             throw GLDbException("Expected a date as RFC 3339 with an offset (Z or +hh:mm), got \"$value\"")
         }
         return tag("\$date", value)
@@ -602,7 +660,19 @@ object GLStore {
 
     fun decimal(value: Any?): Map<String, Any?>? {
         require(value == null || value is String && decimalText.matches(value)) { "Expected a decimal number, got \"$value\"" }
+        require(value == null || fitsDecimal128(value as String)) { "\"$value\" does not fit a 128-bit decimal (34 digits)" }
         return tag("\$numberDecimal", value)
+    }
+
+    private val decimalParts = Regex("^[+-]?(\\d*)(?:\\.(\\d*))?(?:[eE]([+-]?\\d+))?$")
+
+    private fun fitsDecimal128(text: String): Boolean {
+        val match = decimalParts.matchEntire(text) ?: return false
+        val fraction = match.groupValues[2]
+        val digits = (match.groupValues[1] + fraction).trimStart('0')
+        val exponent = if (match.groupValues[3].isEmpty()) 0L else match.groupValues[3].toLongOrNull() ?: return false
+        val lastDigit = exponent - fraction.length
+        return digits.length <= 34 && lastDigit >= -6176 && lastDigit <= 6111
     }
 
     fun day(value: Any?): Map<String, Any?>? {
@@ -683,14 +753,15 @@ object GLStore {
         plain
     }
 
-    fun readWhole(value: Any?): Any? = readIntegral("\$numberInt", value)
+    fun readWhole(value: Any?): Any? = readIntegral("\$numberInt", value, 31)
 
-    fun readWide(value: Any?): Any? = readIntegral("\$numberLong", value)
+    fun readWide(value: Any?): Any? = readIntegral("\$numberLong", value, 63)
 
-    private fun readIntegral(name: String, value: Any?): Any? = decoding {
+    private fun readIntegral(name: String, value: Any?, bits: Int): Any? = decoding {
         val plain = untag(name, value)
-        if (plain != null) {
-            integral(plain)
+        if (plain != null && integral(plain).bitLength() > bits) {
+            throw GLDbException(
+                if (bits == 31) "Expected an integer between -2147483648 and 2147483647, got $plain" else "$plain does not fit 64 bits")
         }
         plain
     }
@@ -708,6 +779,7 @@ object GLStore {
     fun readDay(value: Any?): Any? {
         val date = read("\$date", value) ?: return null
         if (date.length < 10) throw GLDbException.decode("Expected a date in the stored document, got $date")
+        if (!midnight.matches(date)) throw GLDbException.decode("Expected a date at midnight UTC, got $date")
         return date.substring(0, 10)
     }
 
@@ -760,6 +832,16 @@ function tag(name: string, value: unknown): Record<string, unknown> | null {
   return value === null || value === undefined ? null : { [name]: value };
 }
 
+function fitsDecimal128(text: string): boolean {
+  const match = /^[+-]?(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(text);
+  if (!match) return false;
+  const fraction = match[2] ?? '';
+  const digits = (match[1] + fraction).replace(/^0+/, '');
+  const exponent = Number(match[3] ?? '0');
+  const lastDigit = exponent - fraction.length;
+  return digits.length <= 34 && Number.isFinite(lastDigit) && lastDigit >= -6176 && lastDigit <= 6111;
+}
+
 function inCalendar(parts: RegExpExecArray): boolean {
   const [year, month, day] = [Number(parts[1]), Number(parts[2]), Number(parts[3])];
   if (month < 1 || month > 12 || day < 1) return false;
@@ -799,6 +881,14 @@ function unwrapNumber(name: string, value: unknown, path?: string): unknown {
     }
   }
   return value;
+}
+
+function readInteger(name: string, value: unknown, path?: string): unknown {
+  const plain = unwrapNumber(name, value, path);
+  if (typeof plain === 'number' && !Number.isInteger(plain)) {
+    throw GLDbException.decode(`${path ? path + ': ' : ''}Expected an integer, got ${plain}`);
+  }
+  return plain;
 }
 
 function read(name: string, value: unknown, path?: string): string | null {
@@ -841,11 +931,11 @@ export const GLStore = {
     return tag('$oid', value);
   },
   date: (value: unknown) => {
-    const parts = typeof value === 'string' ? /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(\.\d{1,3}0*)?([Zz]|[+-](\d{2}):(\d{2}))$/.exec(value) : null;
+    const parts = typeof value === 'string' ? /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,3})?(Z|[+-](\d{2}):(\d{2}))$/.exec(value) : null;
     if (value != null && !(parts && inCalendar(parts) && inClock(parts))) {
       if (parts) throw new GLDbException(`"${value}" is not a date in the calendar`);
       throw new GLDbException(typeof value === 'string' && /^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$/.test(value)
-        ? `A date holds milliseconds at most, got "${value}"`
+        ? (/[tz]/.test(value) ? `A date is written with T and Z in upper case, got "${value}"` : `A date holds milliseconds at most, got "${value}"`)
         : `Expected a date as RFC 3339 with an offset (Z or +hh:mm), got "${value}"`);
     }
     return tag('$date', value);
@@ -853,6 +943,9 @@ export const GLStore = {
   decimal: (value: unknown) => {
     if (value != null && !(typeof value === 'string' && /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(value))) {
       throw new GLDbException(`Expected a decimal number, got "${value}"`);
+    }
+    if (value != null && !fitsDecimal128(value as string)) {
+      throw new GLDbException(`"${value}" does not fit a 128-bit decimal (34 digits)`);
     }
     return tag('$numberDecimal', value);
   },
@@ -896,7 +989,7 @@ export const GLStore = {
     if (typeof long === 'string') {
       throw GLDbException.decode(`${path ? path + ': ' : ''}${long} is beyond 2^53 and cannot be read exactly in TypeScript`);
     }
-    return GLStore.readWhole(value, path);
+    return readInteger('$numberLong', value, path);
   },
   readReal: (value: unknown, path?: string): unknown => {
     const plain = unwrapNumber('$numberDouble', value, path);
@@ -906,9 +999,9 @@ export const GLStore = {
     return plain;
   },
   readWhole: (value: unknown, path?: string): unknown => {
-    const plain = unwrapNumber('$numberInt', value, path);
-    if (typeof plain === 'number' && !Number.isInteger(plain)) {
-      throw GLDbException.decode(`${path ? path + ': ' : ''}Expected an integer, got ${plain}`);
+    const plain = readInteger('$numberInt', value, path);
+    if (typeof plain === 'number' && (plain < -2147483648 || plain > 2147483647)) {
+      throw GLDbException.decode(`${path ? path + ': ' : ''}Expected an integer between -2147483648 and 2147483647, got ${plain}`);
     }
     return plain;
   },
@@ -922,6 +1015,9 @@ export const GLStore = {
     const date = read('$date', value, path);
     if (date === null) return null;
     if (date.length < 10) throw GLDbException.decode(`${path ? path + ': ' : ''}Expected a date in the stored document, got ${date}`);
+    if (!/^\d{4}-\d{2}-\d{2}T00:00:00(\.0+)?Z$/.test(date)) {
+      throw GLDbException.decode(`${path ? path + ': ' : ''}Expected a date at midnight UTC, got ${date}`);
+    }
     return date.substring(0, 10);
   },
 };
@@ -986,7 +1082,7 @@ class GLStore:
         return found if any(item is not None for item in found.values()) else None
 
     _OID_TEXT = re.compile(r"^[0-9a-fA-F]{24}$")
-    _DATE_TEXT = re.compile(r"^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(\.\d{1,3}0*)?([Zz]|[+-](\d{2}):(\d{2}))$")
+    _DATE_TEXT = re.compile(r"^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,3})?(Z|[+-](\d{2}):(\d{2}))$")
     _DAY_TEXT = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
     _DECIMAL_TEXT = re.compile(r"^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$")
     _TIME_TEXT = re.compile(r"^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$")
@@ -1004,6 +1100,8 @@ class GLStore:
             if parts:
                 raise GLDbException(f'"{value}" is not a date in the calendar')
             if isinstance(value, str) and GLStore._TIME_TEXT.match(value):
+                if "t" in value or "z" in value:
+                    raise GLDbException(f'A date is written with T and Z in upper case, got "{value}"')
                 raise GLDbException(f'A date holds milliseconds at most, got "{value}"')
             raise GLDbException(f'Expected a date as RFC 3339 with an offset (Z or +hh:mm), got "{value}"')
         return GLStore._tag("$date", value)
@@ -1027,7 +1125,21 @@ class GLStore:
     def decimal(value: Any) -> Optional[Dict[str, Any]]:
         if value is not None and not (isinstance(value, str) and GLStore._DECIMAL_TEXT.match(value)):
             raise GLDbException(f'Expected a decimal number, got "{value}"')
+        if value is not None and not GLStore._fits_decimal128(value):
+            raise GLDbException(f'"{value}" does not fit a 128-bit decimal (34 digits)')
         return GLStore._tag("$numberDecimal", value)
+
+    _DECIMAL_PARTS = re.compile(r"^[+-]?(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$")
+
+    @staticmethod
+    def _fits_decimal128(text: str) -> bool:
+        match = GLStore._DECIMAL_PARTS.match(text)
+        if match is None:
+            return False
+        fraction = match.group(2) or ""
+        digits = ((match.group(1) or "") + fraction).lstrip("0")
+        last_digit = int(match.group(3) or "0") - len(fraction)
+        return len(digits) <= 34 and -6176 <= last_digit <= 6111
 
     @staticmethod
     def day(value: Any) -> Optional[Dict[str, Any]]:
@@ -1107,18 +1219,22 @@ class GLStore:
 
     @staticmethod
     def read_whole(value: Any, path: Optional[str] = None) -> Any:
-        return GLStore._read_integral("$numberInt", value, path)
+        return GLStore._read_integral("$numberInt", value, path, 31)
 
     @staticmethod
     def read_wide(value: Any, path: Optional[str] = None) -> Any:
-        return GLStore._read_integral("$numberLong", value, path)
+        return GLStore._read_integral("$numberLong", value, path, 63)
 
     @staticmethod
-    def _read_integral(tag: str, value: Any, path: Optional[str]) -> Any:
+    def _read_integral(tag: str, value: Any, path: Optional[str], bits: int) -> Any:
         try:
             plain = GLStore._untag(tag, value, int)
             if plain is not None:
-                GLStore._integral(plain)
+                number = GLStore._integral(plain)
+                if not -(2**bits) <= number <= 2**bits - 1:
+                    raise GLDbException(
+                        "Expected an integer between -2147483648 and 2147483647, got " + str(plain) if bits == 31
+                        else f"{plain} does not fit 64 bits")
             return plain
         except GLDbException as error:
             raise _decode(f"{path}: {error}" if path else str(error)) from None
@@ -1147,6 +1263,8 @@ class GLStore:
             return None
         if len(date) < 10:
             raise _decode(f"{path + ': ' if path else ''}Expected a date in the stored document, got {date}")
+        if not re.match(r"^\d{4}-\d{2}-\d{2}T00:00:00(\.0+)?Z$", date):
+            raise _decode(f"{path + ': ' if path else ''}Expected a date at midnight UTC, got {date}")
         return date[:10]
 
     @staticmethod
@@ -1160,6 +1278,29 @@ class GLStore:
         if isinstance(value, dict) and len(value) == 1 and isinstance(value.get(tag), str):
             return value[tag]
         raise _decode(f'{path + ": " if path else ""}Expected {{"{tag}": string}} in the stored document, got {value!r}')
+''';
+
+const swiftDbException = '''
+public enum GLDbErrorKind: String, Sendable {
+    case invalidArgument = "INVALID_ARGUMENT"
+    case decode = "DECODE"
+    case duplicateKey = "DUPLICATE_KEY"
+    case database = "DATABASE"
+}
+
+public struct GLDbException: Error, Sendable, CustomStringConvertible {
+    public let message: String
+    public let kind: GLDbErrorKind
+
+    public init(_ message: String, kind: GLDbErrorKind = .decode) {
+        self.message = message
+        self.kind = kind
+    }
+
+    public var description: String { message }
+}
+
+public typealias GraphLinkDecodeError = GLDbException
 ''';
 
 String swiftStoreRuntime = r'''
@@ -1190,25 +1331,148 @@ public enum GLStore {
         return found.values.contains { glPresent($0) != nil } ? found : nil
     }
 
-    public static func oid(_ value: Any??) -> [String: Any?]? { tag("$oid", value) }
+    private static let oidText = try! NSRegularExpression(pattern: "^[0-9a-fA-F]{24}$")
+    private static let dateText = try! NSRegularExpression(
+        pattern: "^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2}):(\\d{2})(\\.\\d{1,3})?(Z|[+-](\\d{2}):(\\d{2}))$")
+    private static let timeText = try! NSRegularExpression(
+        pattern: "^\\d{4}-\\d{2}-\\d{2}[Tt]\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?([Zz]|[+-]\\d{2}:\\d{2})$")
+    private static let dayText = try! NSRegularExpression(pattern: "^(\\d{4})-(\\d{2})-(\\d{2})$")
+    private static let decimalText = try! NSRegularExpression(pattern: "^[+-]?(\\d+(\\.\\d*)?|\\.\\d+)([eE][+-]?\\d+)?$")
+    private static let decimalParts = try! NSRegularExpression(pattern: "^[+-]?(\\d*)(?:\\.(\\d*))?(?:[eE]([+-]?\\d+))?$")
+    private static let midnightText = try! NSRegularExpression(pattern: "^\\d{4}-\\d{2}-\\d{2}T00:00:00(\\.0+)?Z$")
 
-    public static func date(_ value: Any??) -> [String: Any?]? { tag("$date", value) }
-
-    public static func decimal(_ value: Any??) -> [String: Any?]? { tag("$numberDecimal", value) }
-
-    public static func day(_ value: Any??) -> [String: Any?]? {
-        glPresent(value).map { ["$date": "\($0)T00:00:00Z"] }
+    private static func groups(_ regex: NSRegularExpression, _ text: String) -> [String]? {
+        let whole = NSRange(text.startIndex..., in: text)
+        guard let found = regex.firstMatch(in: text, range: whole), found.range == whole else { return nil }
+        return (0..<found.numberOfRanges).map { index in
+            let range = found.range(at: index)
+            return range.location == NSNotFound ? "" : String(text[Range(range, in: text)!])
+        }
     }
 
-    public static func real(_ value: Any??) -> Any? { tag("$numberDouble", glPresent(value).map { "\($0)" }) }
+    private static func inCalendar(_ parts: [String]) -> Bool {
+        let year = Int(parts[1])!, month = Int(parts[2])!, day = Int(parts[3])!
+        if month < 1 || month > 12 || day < 1 { return false }
+        let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+        let lengths = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+        return day <= lengths[month - 1]
+    }
 
-    public static func whole(_ value: Any??) -> Any? { tag("$numberInt", glPresent(value).map { "\($0)" }) }
+    private static func inClock(_ parts: [String]) -> Bool {
+        if Int(parts[4])! > 23 || Int(parts[5])! > 59 || Int(parts[6])! > 59 { return false }
+        return parts[9].isEmpty || (Int(parts[9])! <= 23 && Int(parts[10])! <= 59)
+    }
 
-    public static func wide(_ value: Any??) -> Any? { tag("$numberLong", glPresent(value).map { "\($0)" }) }
+    private static func fitsDecimal128(_ text: String) -> Bool {
+        guard let parts = groups(decimalParts, text) else { return false }
+        let fraction = parts[2]
+        let digits = (parts[1] + fraction).drop { $0 == "0" }
+        let exponent = parts[3].isEmpty ? 0 : Int(parts[3])
+        guard digits.count <= 34, let exponent = exponent else { return false }
+        let lastDigit = exponent - fraction.count
+        return lastDigit >= -6176 && lastDigit <= 6111
+    }
 
-    public static func readReal(_ value: Any??) throws -> Any? { try readNumber("$numberDouble", value) { Double($0) } }
+    private static func refuse(_ message: String) -> GLDbException {
+        GLDbException(message, kind: .invalidArgument)
+    }
 
-    public static func readWhole(_ value: Any??) throws -> Any? { try readNumber("$numberInt", value) { Int($0) } }
+    public static func oid(_ value: Any??) throws -> [String: Any?]? {
+        if let present = glPresent(value), !((present as? String).map { groups(oidText, $0) != nil } ?? false) {
+            throw refuse("Expected an id of 24 hexadecimal digits, got \"\(present)\"")
+        }
+        return tag("$oid", value)
+    }
+
+    public static func date(_ value: Any??) throws -> [String: Any?]? {
+        if let present = glPresent(value) {
+            let text = present as? String
+            let parts = text.flatMap { groups(dateText, $0) }
+            if !(parts.map { inCalendar($0) && inClock($0) } ?? false) {
+                if parts != nil { throw refuse("\"\(present)\" is not a date in the calendar") }
+                if let text = text, groups(timeText, text) != nil {
+                    if text.contains("t") || text.contains("z") {
+                        throw refuse("A date is written with T and Z in upper case, got \"\(text)\"")
+                    }
+                    throw refuse("A date holds milliseconds at most, got \"\(text)\"")
+                }
+                throw refuse("Expected a date as RFC 3339 with an offset (Z or +hh:mm), got \"\(present)\"")
+            }
+        }
+        return tag("$date", value)
+    }
+
+    public static func decimal(_ value: Any??) throws -> [String: Any?]? {
+        if let present = glPresent(value) {
+            guard let text = present as? String, groups(decimalText, text) != nil else {
+                throw refuse("Expected a decimal number, got \"\(present)\"")
+            }
+            if !fitsDecimal128(text) { throw refuse("\"\(text)\" does not fit a 128-bit decimal (34 digits)") }
+        }
+        return tag("$numberDecimal", value)
+    }
+
+    public static func day(_ value: Any??) throws -> [String: Any?]? {
+        guard let present = glPresent(value) else { return nil }
+        guard let text = present as? String, let parts = groups(dayText, text), inCalendar(parts) else {
+            throw refuse("Expected a date as YYYY-MM-DD, got \"\(present)\"")
+        }
+        return ["$date": "\(text)T00:00:00Z"]
+    }
+
+    private static func integral(_ present: Any) throws -> Int {
+        if let number = present as? Int { return number }
+        if let number = present as? Int64 { return Int(number) }
+        if let number = present as? Int32 { return Int(number) }
+        if let number = present as? UInt64 {
+            guard number <= UInt64(Int.max) else { throw refuse("\(number) does not fit 64 bits") }
+            return Int(number)
+        }
+        if let number = present as? Double, number.isFinite, number == number.rounded(), abs(number) < 9.2e18 { return Int(number) }
+        throw refuse("Expected an integer, got \(present)")
+    }
+
+    public static func real(_ value: Any??) throws -> Any? {
+        guard let present = glPresent(value) else { return nil }
+        guard let number = (present as? Double) ?? (present as? Float).map(Double.init) ?? (present as? Int).map(Double.init) else {
+            throw refuse("Expected a number, got \(present)")
+        }
+        guard number.isFinite else { throw refuse("\(nonFinite(number)) is not a Float") }
+        return ["$numberDouble": "\(number)"]
+    }
+
+    private static func nonFinite(_ number: Double) -> String { number.isNaN ? "NaN" : (number < 0 ? "-Infinity" : "Infinity") }
+
+    public static func whole(_ value: Any??) throws -> Any? {
+        guard let present = glPresent(value) else { return nil }
+        let number = try integral(present)
+        guard number >= -2147483648 && number <= 2147483647 else {
+            throw refuse("Expected an integer between -2147483648 and 2147483647, got \(present)")
+        }
+        return ["$numberInt": "\(number)"]
+    }
+
+    public static func wide(_ value: Any??) throws -> Any? {
+        guard let present = glPresent(value) else { return nil }
+        return ["$numberLong": "\(try integral(present))"]
+    }
+
+    public static func readReal(_ value: Any??) throws -> Any? {
+        let plain = try readNumber("$numberDouble", value) { Double($0) }
+        if let number = plain as? Double, !number.isFinite {
+            throw GLDbException("\(nonFinite(number)) is not a Float")
+        }
+        return plain
+    }
+
+    public static func readWhole(_ value: Any??) throws -> Any? {
+        let plain = try readNumber("$numberInt", value) { Int($0) }
+        if let present = plain, let number = (present as? Int) ?? (present as? Double).flatMap({ $0 == $0.rounded() && abs($0) < 9.2e18 ? Int($0) : nil }),
+           number < -2147483648 || number > 2147483647 {
+            throw GLDbException("Expected an integer between -2147483648 and 2147483647, got \(present)")
+        }
+        return plain
+    }
 
     public static func readWide(_ value: Any??) throws -> Any? { try readNumber("$numberLong", value) { Int($0) } }
 
@@ -1216,7 +1480,7 @@ public enum GLStore {
         guard let present = glPresent(value) else { return nil }
         if let map = present as? [String: Any?], map.count == 1, let text = glPresent(map[name]) as? String {
             guard let number = parse(text) else {
-                throw GraphLinkDecodeError("Expected a number in {\"\(name)\": ...}, got \"\(text)\"")
+                throw GLDbException("Expected a number in {\"\(name)\": ...}, got \"\(text)\"")
             }
             return number
         }
@@ -1227,11 +1491,18 @@ public enum GLStore {
 
     public static func readDate(_ value: Any??) throws -> Any? { try read("$date", value) }
 
-    public static func readDecimal(_ value: Any??) throws -> Any? { try read("$numberDecimal", value) }
+    public static func readDecimal(_ value: Any??) throws -> Any? {
+        if let present = glPresent(value), !(present is Bool) {
+            if let number = present as? Int { return "\(number)" }
+            if let number = present as? Double, number.isFinite { return Decimal(string: "\(number)")?.description }
+        }
+        return try read("$numberDecimal", value)
+    }
 
     public static func readDay(_ value: Any??) throws -> Any? {
         guard let date = try read("$date", value) else { return nil }
-        guard date.count >= 10 else { throw GraphLinkDecodeError("Expected a date in the stored document, got \(date)") }
+        guard date.count >= 10 else { throw GLDbException("Expected a date in the stored document, got \(date)") }
+        guard groups(midnightText, date) != nil else { throw GLDbException("Expected a date at midnight UTC, got \(date)") }
         return String(date.prefix(10))
     }
 
@@ -1244,7 +1515,7 @@ public enum GLStore {
         if let map = present as? [String: Any?], map.count == 1, let content = glPresent(map[name]) as? String {
             return content
         }
-        throw GraphLinkDecodeError("Expected {\"\(name)\": string} in the stored document, got \(present)")
+        throw GLDbException("Expected {\"\(name)\": string} in the stored document, got \(present)")
     }
 }
 ''';
@@ -1330,9 +1601,29 @@ func GLStoreColumnsOrNull(m map[string]any, prefix string) any {
 }
 
 var glOidText = regexp.MustCompile(`^[0-9a-fA-F]{24}$`)
-var glDateText = regexp.MustCompile(`^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(\.\d{1,3}0*)?([Zz]|[+-](\d{2}):(\d{2}))$`)
+var glDateText = regexp.MustCompile(`^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,3})?(Z|[+-](\d{2}):(\d{2}))$`)
 var glDayText = regexp.MustCompile(`^(\d{4})-(\d{2})-(\d{2})$`)
+var glMidnightText = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T00:00:00(\.0+)?Z$`)
 var glDecimalText = regexp.MustCompile(`^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$`)
+var glDecimalParts = regexp.MustCompile(`^[+-]?(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$`)
+
+func glFitsDecimal128(text string) bool {
+	match := glDecimalParts.FindStringSubmatch(text)
+	if match == nil {
+		return false
+	}
+	digits := strings.TrimLeft(match[1]+match[2], "0")
+	exponent := int64(0)
+	if match[3] != "" {
+		parsed, err := strconv.ParseInt(match[3], 10, 64)
+		if err != nil {
+			return false
+		}
+		exponent = parsed
+	}
+	lastDigit := exponent - int64(len(match[2]))
+	return len(digits) <= 34 && lastDigit >= -6176 && lastDigit <= 6111
+}
 
 func glInCalendar(parts []string) bool {
 	year, _ := strconv.Atoi(parts[1])
@@ -1386,6 +1677,9 @@ func GLStoreDate(value any) (any, error) {
 				return nil, glInvalid("%q is not a date in the calendar", text)
 			}
 			if ok && glTimeText.MatchString(text) {
+				if strings.ContainsAny(text, "tz") {
+					return nil, glInvalid("a date is written with T and Z in upper case, got %q", text)
+				}
 				return nil, glInvalid("a date holds milliseconds at most, got %q", text)
 			}
 			return nil, glInvalid("expected a date as RFC 3339 with an offset (Z or +hh:mm), got %q", value)
@@ -1398,6 +1692,9 @@ func GLStoreDecimal(value any) (any, error) {
 	if value != nil {
 		if text, ok := value.(string); !ok || !glDecimalText.MatchString(text) {
 			return nil, glInvalid("expected a decimal number, got %q", value)
+		}
+		if !glFitsDecimal128(value.(string)) {
+			return nil, glInvalid("%q does not fit a 128-bit decimal (34 digits)", value)
 		}
 	}
 	return glTagValue("$numberDecimal", value)
@@ -1552,26 +1849,58 @@ func GLStoreReadReal(value any) (any, error) {
 	return plain, nil
 }
 
-func glReadIntegral(tag string, value any) (any, error) {
+func glReadIntegral(tag string, value any, bits int) (any, error) {
 	plain, err := glUntagNumber(tag, value)
 	if err != nil || plain == nil {
 		return plain, err
 	}
-	if _, err := glIntegral(plain); err != nil {
+	number, err := glIntegral(plain)
+	if err != nil {
 		return nil, glDecodeErr(err)
+	}
+	limit := new(big.Int).Lsh(big.NewInt(1), uint(bits))
+	if number.Cmp(limit) >= 0 || number.Cmp(new(big.Int).Neg(limit)) < 0 {
+		if bits == 31 {
+			return nil, glDecode("expected an integer between -2147483648 and 2147483647, got %v", plain)
+		}
+		return nil, glDecode("%v does not fit 64 bits", plain)
 	}
 	return plain, nil
 }
 
-func GLStoreReadWhole(value any) (any, error) { return glReadIntegral("$numberInt", value) }
+func GLStoreReadWhole(value any) (any, error) { return glReadIntegral("$numberInt", value, 31) }
 
-func GLStoreReadWide(value any) (any, error) { return glReadIntegral("$numberLong", value) }
+func GLStoreReadWide(value any) (any, error) { return glReadIntegral("$numberLong", value, 63) }
 
 func GLStoreReadOid(value any) (any, error) { return glUntagValue("$oid", value) }
 
 func GLStoreReadDate(value any) (any, error) { return glUntagValue("$date", value) }
 
-func GLStoreReadDecimal(value any) (any, error) { return glUntagValue("$numberDecimal", value) }
+func GLStoreReadDecimal(value any) (any, error) {
+	switch number := value.(type) {
+	case float64:
+		if !math.IsNaN(number) && !math.IsInf(number, 0) {
+			return strconv.FormatFloat(number, 'f', -1, 64), nil
+		}
+	case float32:
+		if !math.IsNaN(float64(number)) && !math.IsInf(float64(number), 0) {
+			return strconv.FormatFloat(float64(number), 'f', -1, 32), nil
+		}
+	case int:
+		return strconv.FormatInt(int64(number), 10), nil
+	case int32:
+		return strconv.FormatInt(int64(number), 10), nil
+	case int64:
+		return strconv.FormatInt(number, 10), nil
+	case interface{ String() string }:
+		if reflect.ValueOf(value).Kind() == reflect.String {
+			if parsed, err := strconv.ParseFloat(number.String(), 64); err == nil && !math.IsInf(parsed, 0) {
+				return strconv.FormatFloat(parsed, 'f', -1, 64), nil
+			}
+		}
+	}
+	return glUntagValue("$numberDecimal", value)
+}
 
 func GLStoreReadDay(value any) (any, error) {
 	date, err := glUntagValue("$date", value)
@@ -1581,6 +1910,9 @@ func GLStoreReadDay(value any) (any, error) {
 	text := date.(string)
 	if len(text) < 10 {
 		return nil, glDecode("expected a date in the stored document, got %q", text)
+	}
+	if !glMidnightText.MatchString(text) {
+		return nil, glDecode("expected a date at midnight UTC, got %q", text)
 	}
 	return text[:10], nil
 }

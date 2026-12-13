@@ -267,13 +267,8 @@ void main() {
       await insert(db, 'Product', [
         {'_id': 'p', 'title': 't', 'price': 1.5, 'stock': 1}
       ]);
-      try {
-        final product = await complexClient.queries.findProduct(filter: const complex.ProductFilter(sku: 'p'));
-        expect(num.parse(product!.price), 1.5);
-      } catch (e) {
-        if (e is TestFailure) rethrow;
-        expect('$e', contains('price'));
-      }
+      final product = await complexClient.queries.findProduct(filter: const complex.ProductFilter(sku: 'p'));
+      expect(num.parse(product!.price), 1.5);
     });
   });
 

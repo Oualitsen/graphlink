@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"sort"
 	"testing"
 	"time"
 
@@ -104,4 +105,17 @@ func TestNativeQueriesAnEmptyPipelineStageIsDropped(t *testing.T) {
 	client, _ := nativeClient(t)
 	equal(t, 3, len(must[[]db.Order_IdStatus](t)(client.Queries.PaidOrNew(ctx, []db.OrderStatus{db.OrderStatusPaid, db.OrderStatusNew}))))
 	equal(t, 4, len(must[[]db.Order_IdStatus](t)(client.Queries.PaidOrNew(ctx, nil))))
+}
+
+func TestNativeQueriesALiteralNullInANativeFilterIsKept(t *testing.T) {
+	client, _ := nativeClient(t)
+	equalSlices(t, []float64{5.5}, totals(must[[]db.Order](t)(client.Queries.UnpaidOf(ctx, "c1"))))
+	equalSlices(t, []float64{5.5}, totals(must[[]db.Order](t)(client.Queries.Unpaid(ctx))))
+}
+
+func TestNativeQueriesANativeDateLiteralInMillisecondsRuns(t *testing.T) {
+	client, _ := nativeClient(t)
+	found := totals(must[[]db.Order](t)(client.Queries.PaidFromFebruary(ctx)))
+	sort.Float64s(found)
+	equalSlices(t, []float64{7.5, 30.5}, found)
 }

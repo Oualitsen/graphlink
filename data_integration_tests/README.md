@@ -36,7 +36,8 @@ Values are Extended JSON (`$oid`, `$date`, `$numberDecimal`), as an adapter pass
 - `cases`: `fromStore(store)` must write back `store` (or `toStore` when given), have `json` as its `toJson`, and survive
   a second pass through both pairs. A missing key equals a null one.
 - `invalid`: `fromStore` must fail, also on an enum value the schema does not declare.
-- `unwritable`: `fromJson(json)` reads an unknown enum value as the fallback; `toStore` must fail on it.
+- `unwritable`: `fromJson(json)` reads an unknown enum value as the fallback; `toStore` must fail on it. A case with
+  `"fromJsonMayRefuse": true` may also fail in `fromJson`, where the language's own type cannot hold the value (a Java `int`).
 
 `store-mongo` inserts every `cases` document, reads it back and writes `fixtures/.from_mongo.json`. The `invalid`
 documents are not sent to the database. Dates in the fixtures are written as MongoDB returns them (no `.000`, after
@@ -69,6 +70,6 @@ adapter, with the driver error as the cause). Each of the six languages has an `
 `errors.test.ts`, `errors_test.go`, `errors_test.dart`, `ErrorsTest.java`, `ErrorsTest.kt`) with one test per kind. The
 "refused by the generated code, not by the server" helpers of the hardening and edge-case suites also fail on a
 `DATABASE` or `DUPLICATE_KEY` kind. In Python, TypeScript, Go and Dart the `complex` and `users` clients each have their
-own error class, so a test catches the class of the client it called. Swift raises no kind: its store keeps
-`GraphLinkDecodeError`.
+own error class, so a test catches the class of the client it called. Swift's store throws `GLDbException` with a kind too
+(`GraphLinkDecodeError` is its alias for a decode error).
 

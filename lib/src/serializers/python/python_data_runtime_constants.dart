@@ -31,7 +31,7 @@ class GLDbBinder:
         command: Doc = {}
         for key, value in template.items():
             resolved = _resolve(value, variables)
-            if resolved is not None:
+            if resolved is not _ABSENT:
                 command[key] = resolved
         return command
 
@@ -124,16 +124,21 @@ def _equalities(filter: Optional[Doc]) -> Any:
                 yield key
 
 
+_ABSENT: Any = object()
+
+
 def _resolve(value: Any, variables: Doc) -> Any:
     if isinstance(value, dict):
         if _SLOT in value:
             found = _lookup(variables, value[_SLOT])
-            return {"$literal": found} if found is not None and _LITERAL in value else found
+            if found is None:
+                return _ABSENT
+            return {"$literal": found} if _LITERAL in value else found
         bound = GLDbBinder.bind(value, variables)
-        return None if not bound and value else bound
+        return _ABSENT if not bound and value else bound
     if isinstance(value, list):
-        items = [item for item in (_resolve(item, variables) for item in value) if item is not None]
-        return None if not items and value else items
+        items = [item for item in (_resolve(item, variables) for item in value) if item is not _ABSENT]
+        return _ABSENT if not items and value else items
     return value
 
 
@@ -541,8 +546,10 @@ class GLMongoAdapter:
             raise GLDbException(str(error), kind=_kind(error), cause=error) from error
         except PyMongoError as error:
             raise GLDbException(str(error), kind=GLDbErrorKind.DATABASE, cause=error) from error
-        except InvalidId as error:
-            raise GLDbException(str(error), cause=error) from error
+        except (InvalidId, ValueError, TypeError, KeyError, AttributeError, ArithmeticError) as error:
+            raise GLDbException(str(error), kind=GLDbErrorKind.INVALID_ARGUMENT, cause=error) from error
+        except Exception as error:
+            raise GLDbException(str(error), kind=GLDbErrorKind.DATABASE, cause=error) from error
 
     def _execute(self, command: Doc) -> Doc:
         if "native" in command:
