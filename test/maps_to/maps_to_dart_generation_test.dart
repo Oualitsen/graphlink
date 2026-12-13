@@ -196,7 +196,7 @@ void main() {
   });
 
   // -------------------------------------------------------------------------
-  // Case 5 — Nullable nested mapped input in fromXxx()
+  // Case 5 — Nullable nested mapped input
   // -------------------------------------------------------------------------
 
   const case5 = '''
@@ -297,6 +297,12 @@ void main() {
     });
   });
 
-  group('Case 5 — nullable nested mapped input in fromXxx()', () {
+  group('Case 5 — nullable nested mapped input', () {
+    test('toEquipment() maps the nested input with a null-safe call', () {
+      expect(
+        _lines(case5, 'EquipmentInput'),
+        contains('return Equipment(name: name, maintenancePeriod: maintenancePeriod?.toPeriod(), id: id);'),
+      );
+    });
   });
 }
