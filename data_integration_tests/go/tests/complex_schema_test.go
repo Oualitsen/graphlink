@@ -197,7 +197,7 @@ func TestComplexFiltersTaggedValues(t *testing.T) {
 		{OwnerRefFilter: &db.GlRefFilter{In: []string{ref1, ref3}}}, {Refs: p(ref2)}, {RefsFilter: &db.GlRefListFilter{All: []string{ref1, ref2}}},
 		{FriendIds: p("f2")}, {Amounts: p("2.25")}, {Days: p("2026-02-01")}, {BigFilter: &db.GlLongFilter{Gt: p(int64(8000000000))}},
 		{PrioritiesFilter: &db.GlPriorityListFilter{All: []db.Priority{db.PriorityLow, db.PriorityHigh}}},
-		{MaybeStatusFilter: &db.GlStatusFilter{Exists: p(true)}},
+		{MaybeStatusFilter: &db.GlStatusFilter{IsNull: p(false)}},
 	} {
 		f.matchesAnn(filter)
 	}
