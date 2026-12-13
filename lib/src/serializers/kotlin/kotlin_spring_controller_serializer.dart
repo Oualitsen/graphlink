@@ -348,7 +348,7 @@ class KotlinSpringControllerSerializer extends JvmSpringControllerSerializerBase
       final origArg = arg.originalArg;
       if (origArg == null) continue;
       final declaredType = serializer.serializeType(origArg.type);
-      final fromJsonCall = serializer.carryingSource(() => serializer.fromJsonExpr(origArg.type, arg.codeName));
+      final fromJsonCall = serializer.carryingSource(() => serializer.fromJsonExpr(origArg.type, arg.codeName, context: context));
       final importSource =
           grammar.inputs[origArg.type.firstType.token] ?? grammar.types[origArg.type.firstType.token];
       if (importSource != null) {

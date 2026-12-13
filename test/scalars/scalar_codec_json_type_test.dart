@@ -245,16 +245,16 @@ void main() {
     });
 
     test('Java rejects null and converts integers exactly', () {
-      expect(java(codecs('String', '"o:" + {}'), 'tag'), '"o:" + java.util.Objects.requireNonNull((String)j)');
-      expect(java(codecs('Int'), 'tag'), 'new java.math.BigDecimal(((Number)j).toString()).longValueExact()');
+      expect(java(codecs('String', '"o:" + {}'), 'tag'), '"o:" + Objects.requireNonNull((String)j)');
+      expect(java(codecs('Int'), 'tag'), 'new BigDecimal(((Number)j).toString()).longValueExact()');
       expect(java(codecs('Double'), 'tag'), '((Number)j).doubleValue()');
-      expect(java(codecs('String', '{}'), 'maybeTag'), 'j == null ? null : java.util.Objects.requireNonNull((String)j)');
+      expect(java(codecs('String', '{}'), 'maybeTag'), 'j == null ? null : Objects.requireNonNull((String)j)');
     });
 
     test('Kotlin casts to the declared type and converts integers exactly', () {
       expect(kotlin(codecs('String', '"o:" + {}'), 'tag'), '"o:" + (j as String)');
       expect(kotlin(codecs('String', '"o:" + {}'), 'maybeTag'), 'j?.let { "o:" + (it as String) }');
-      expect(kotlin(codecs('Int'), 'tag'), '(j as Number).let { java.math.BigDecimal(it.toString()).longValueExact() }');
+      expect(kotlin(codecs('Int'), 'tag'), '(j as Number).let { BigDecimal(it.toString()).longValueExact() }');
       expect(kotlin(codecs('Double'), 'tag'), '(j as Number).toDouble()');
     });
 

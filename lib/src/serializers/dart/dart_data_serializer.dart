@@ -53,6 +53,9 @@ class DartDataSerializer {
 
   DartCodeGenUtils get _utils => serializer.codeGenUtils;
 
+  String _either(String condition, String yes, String no) =>
+      _utils.ternaryOp(condition: condition, positiveStatement: yes, negativeStatement: no);
+
   String _literal(String value) => serializer.stringLiteral(value);
 
   static String fileName(String name) => '${name.toSnakeCase()}.dart';
@@ -127,16 +130,16 @@ class DartDataSerializer {
     if (grammar.generatedComparisonTypes.contains(input)) {
       return _class(input, [
         _method('$_doc?', 'toStore', ['$_tagFunction tag'], [
-          'final operators = <String, dynamic>{};',
+          _utils.constDecl('operators', '<String, dynamic>{}'),
           for (final f in input.fields) ..._requirement(input, f),
           for (final f in input.fields) _operator(input, f),
-          'return operators.isEmpty ? null : operators;',
+          'return ${_either('operators.isEmpty', 'null', 'operators')};',
         ]),
       ]);
     }
     return _class(input, [
       _method(_doc, 'toStore', ["[String prefix = '']"], [
-        'final query = GLQuery();',
+        _utils.constDecl('query', 'GLQuery()'),
         'writeTo(query, prefix);',
         'return query.toMap();',
       ]),
@@ -231,7 +234,7 @@ class DartDataSerializer {
     }
     return [
       _method(_doc, 'toStore', [], [
-        'final document = <String, dynamic>{};',
+        _utils.constDecl('document', '<String, dynamic>{}'),
         for (final member in shape.members) _documentMember(input, member),
         'return ${shape.hasColumns ? 'GLStore.flat(document)' : 'document'};',
       ]),
@@ -264,7 +267,7 @@ class DartDataSerializer {
     }
     return _class(input, [
       _method(_doc, 'toStore', [], [
-        'final update = GLUpdate();',
+        _utils.constDecl('update', 'GLUpdate()'),
         "writeTo(update, '');",
         'return update.toMap();',
       ]),
@@ -392,7 +395,7 @@ class DartDataSerializer {
           if (options.timezone) setter('timezone', ['String? timezone'], ['_timezone = timezone;']),
           _method(_doc, 'toStore', [], [
             'return ${_utils.block([
-                  "'sort': _sorts.isEmpty ? null : [..._sorts],",
+                  "'sort': ${_either('_sorts.isEmpty', 'null', '[..._sorts]')},",
                   if (options.paging) ...["'limit': _limit,", "'skip': _skip,"],
                   if (options.timezone) "'timezone': _timezone,",
                 ])};',
@@ -568,10 +571,10 @@ class DartDataSerializer {
         arguments: arguments.isEmpty ? [] : arguments,
         returnType: 'Future<${_returnType(projection)}>',
         statements: [
-          'final variables = <String, dynamic>{};',
+          _utils.constDecl('variables', '<String, dynamic>{}'),
           if (native) ...[
             ..._bindNative(projection),
-            if (writes) 'final bound = $command;',
+            if (writes) _utils.constDecl('bound', '$command'),
             ..._guardNative(projection),
           ] else ...[
             ..._bindFilter(projection),
@@ -580,7 +583,7 @@ class DartDataSerializer {
             ..._bindDocument(projection),
             ..._bindOptions(projection),
           ],
-          'final result = await _adapter.execute(${native || aggregate ? "{'native': ${writes ? 'bound' : command}}" : command});',
+          _utils.constDecl('result', 'await _adapter.execute(${native || aggregate ? "{'native': ${writes ? 'bound' : command}}" : command})'),
           ..._decode(projection),
         ]);
   }
@@ -607,7 +610,7 @@ class DartDataSerializer {
     final passed = projection.passes(filter);
     if (!passed && !operation.rejectsEmptyFilter) return const [];
     return [
-      'final $_doc? where = ${passed ? (filter!.type.nullable ? 'filter?.toStore()' : 'filter.toStore()') : 'null'};',
+      _utils.constDecl('where', '${passed ? (filter!.type.nullable ? 'filter?.toStore()' : 'filter.toStore()') : 'null'}', type: '$_doc?'),
       if (operation.rejectsEmptyFilter)
         _throwIf('where == null || GLQuery.matchesAll(where)', '${methodName(projection)}: the filter is empty or matches every document'),
       "variables['filter'] = where;",
@@ -638,13 +641,13 @@ class DartDataSerializer {
     final setOnInsert = grammar.store.dialect.updateTerm(GLPatchOperator.setOnInsert).name;
     return [
       if (operation.editsElements) ...[
-        'final update = GLUpdate();',
+        _utils.constDecl('update', 'GLUpdate()'),
         "patch.writeTo(update, '');",
-        'final changes = update.toMap();',
+        _utils.constDecl('changes', 'update.toMap()'),
         "variables['$glArrayFiltersSlot'] = update.arrayFilters();",
         "variables['filter'] = update.guard(where);",
       ] else
-        'final changes = patch.toStore();',
+        _utils.constDecl('changes', 'patch.toStore()'),
       if (operation.rejectsSetOnInsert)
         _throwIf('changes.containsKey(${_literal(setOnInsert)})', '${methodName(projection)}: setOnInsert only applies to an upsert'),
       if (operation.kind == GLOperationKind.upsert)
@@ -670,7 +673,7 @@ class DartDataSerializer {
     final options = grammar.optionsTypeOf(projection.operation);
     if (options == null) return const [];
     return [
-      'final store = GLDbBinder.options(options?.toStore(), ${_dartLiteral(options.tieBreakers)});',
+      _utils.constDecl('store', 'GLDbBinder.options(options?.toStore(), ${_dartLiteral(options.tieBreakers)})'),
       "variables['options'] = store;",
       if (options.paging) _utils.ifStatement(condition: 'GLDbBinder.noRows(store)', ifBlockStatements: ['return [];']),
       if (projection.operation.aggregate?.grouped ?? false) "variables['$glSortDocumentSlot'] = GLDbBinder.sortDocument(store?['sort']);",
@@ -687,7 +690,7 @@ class DartDataSerializer {
   String _decodeAll(String type, String documents) => 'return [for (final document in $documents) $type.fromStore(document)];';
 
   List<String> _decodeFirst(GLDataProjection projection, String type, String documents, String tooMany) => [
-        'final documents = GLDbBinder.documents(result);',
+        _utils.constDecl('documents', 'GLDbBinder.documents(result)'),
         _throwIf('documents.length > 1', '${methodName(projection)}: $tooMany'),
         'return ${_utils.ternaryOp(condition: 'documents.isEmpty', positiveStatement: 'null', negativeStatement: '$type.fromStore($documents.first)')};',
       ];
@@ -707,7 +710,7 @@ class DartDataSerializer {
       case GLOperationKind.deleteOne:
         final one = resolves ? '${resolved('[document]')}.first' : 'document';
         return [
-          'final document = GLDbBinder.document(result);',
+          _utils.constDecl('document', 'GLDbBinder.document(result)'),
           'return ${_utils.ternaryOp(condition: 'document == null', positiveStatement: 'null', negativeStatement: '$type.fromStore($one)')};',
         ];
       case GLOperationKind.count:
@@ -726,13 +729,13 @@ class DartDataSerializer {
         const upsertedId = "result['upsertedId']";
         final read = tag == null ? upsertedId : serializer.readTagged(tag, upsertedId);
         return [
-          'final upsertedId = $read;',
+          _utils.constDecl('upsertedId', '$read'),
           "return ${_returnType(projection)}.fromJson({...result, 'upsertedId': upsertedId?.toString()});",
         ];
       case GLOperationKind.aggregate:
         if (field.type.isList) return [_decodeAll(type!, 'GLDbBinder.documents(result)')];
         return [
-          'final documents = GLDbBinder.documents(result);',
+          _utils.constDecl('documents', 'GLDbBinder.documents(result)'),
           'return $type.fromStore(${_utils.ternaryOp(condition: 'documents.isEmpty', positiveStatement: _dartLiteral(operation.aggregate!.emptyRow), negativeStatement: 'documents.first')});',
         ];
       case GLOperationKind.native:
@@ -883,9 +886,9 @@ class DartDataSerializer {
       arguments: ['List<$key> keys'],
       returnType: 'Future<Map<$key?, Object?>>',
       statements: [
-        'final stored = [for (final key in keys) $encoded];',
+        _utils.constDecl('stored', '[for (final key in keys) $encoded]'),
         "final result = await _adapter.execute(GLDbBinder.bind(${_stepConstant(projection, step)}, {'$glKeysSlot': stored}));",
-        'final rows = GLResolving.copies(GLDbBinder.documents(result));',
+        _utils.constDecl('rows', 'GLResolving.copies(GLDbBinder.documents(result))'),
         'return $group;',
       ],
     );

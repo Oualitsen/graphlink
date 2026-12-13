@@ -414,9 +414,11 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
     return _javaNumbers.contains(serializedType);
   }
 
-  String _numberCast(GLType type, String json) {
+  String _numberCast(GLType type, String json, GLImportSink? context) {
     final method = _numberValueMethod(type);
-    return method.contains('Exact') ? 'new java.math.BigDecimal(((Number)$json).toString()).$method' : '((Number)$json).$method';
+    if (!method.contains('Exact')) return '((Number)$json).$method';
+    context?.addImport(JavaImports.bigDecimal);
+    return 'new BigDecimal(((Number)$json).toString()).$method';
   }
 
   String _numberValueMethod(GLType type) {
@@ -474,8 +476,8 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
   }
 
   @override
-  String plainFromJson(GLType type, String json) {
-    final cast = _isNumber(type) ? _numberCast(type, json) : '(${serializeType(type)})$json';
+  String plainFromJson(GLType type, String json, {GLImportSink? context}) {
+    final cast = _isNumber(type) ? _numberCast(type, json, context) : '(${serializeType(type)})$json';
     return JavaCodeGenUtils.nullSafeExpr(json, cast, type.nullable);
   }
 
@@ -563,17 +565,18 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
   }
 
   static const _jsonTypeCasts = {
-    'String': 'java.util.Objects.requireNonNull((String)@)',
-    'Int': 'new java.math.BigDecimal(((Number)@).toString()).longValueExact()',
+    'String': 'Objects.requireNonNull((String)@)',
+    'Int': 'new BigDecimal(((Number)@).toString()).longValueExact()',
     'Double': '((Number)@).doubleValue()',
-    'Bool': 'java.util.Objects.requireNonNull((Boolean)@)',
-    'Map': 'java.util.Objects.requireNonNull((Map<String, Object>)@)',
-    'List': 'java.util.Objects.requireNonNull((List<?>)@)',
+    'Bool': 'Objects.requireNonNull((Boolean)@)',
+    'Map': 'Objects.requireNonNull((Map<String, Object>)@)',
+    'List': 'Objects.requireNonNull((List<?>)@)',
   };
 
   @override
-  String scalarFromJson(GLScalarCodec codec, String json, {required bool nullable}) {
+  String scalarFromJson(GLScalarCodec codec, String json, {required bool nullable, GLImportSink? context}) {
     final cast = _jsonTypeCasts[codec.jsonType];
+    if (cast != null && codec.canDecode) context?.addImport(codec.jsonType == 'Int' ? JavaImports.bigDecimal : JavaImports.objects);
     final source = cast != null && codec.canDecode ? cast.replaceAll('@', json) : json;
     return JavaCodeGenUtils.nullSafeExpr(json, codec.decode(source), nullable);
   }

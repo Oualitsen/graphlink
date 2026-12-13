@@ -18,6 +18,7 @@ import 'package:graphlink/src/parser_extensions/gl_grammar_sort_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/serializers/kotlin/kotlin_data_resolver_serializer.dart';
+import 'package:graphlink/src/serializers/kotlin/kotlin_imports.dart';
 import 'package:graphlink/src/serializers/kotlin/kotlin_serializer.dart';
 
 const _map = 'Map<String, Any?>';
@@ -34,6 +35,9 @@ class KotlinDataSerializer {
   String get _package => serializer.importPrefix;
 
   KotlinCodeGenUtils get _utils => serializer.codeGenUtils;
+
+  String _either(String condition, String yes, String no) =>
+      _utils.ternaryOp(condition: condition, positiveStatement: yes, negativeStatement: no);
 
   String _literal(String value) => serializer.stringLiteral(value);
 
@@ -55,7 +59,7 @@ class KotlinDataSerializer {
     final fields = input.fields.toList();
     return _class(input, [
       _utils.createMethod(returnType: _map, methodName: 'toStore', statements: [
-        'val query = GLQuery()',
+        _utils.constDecl('query', 'GLQuery()'),
         'writeTo(query, "")',
         'return query.toMap()',
       ]),
@@ -105,10 +109,10 @@ class KotlinDataSerializer {
 
   String _comparisonToStore(GLInputDefinition input) =>
       _utils.createMethod(returnType: '$_map?', methodName: 'toStore', arguments: ['tag: $_tagFunction'], statements: [
-        'val operators = LinkedHashMap<String, Any?>()',
+        _utils.constDecl('operators', 'LinkedHashMap<String, Any?>()'),
         for (final f in input.fields) ..._requirement(input, f),
         for (final f in input.fields) _operator(input, f),
-        'return if (operators.isEmpty()) null else operators',
+        'return ${_either('operators.isEmpty()', 'null', 'operators')}',
       ]);
 
   List<String> _requirement(GLInputDefinition input, GLField field) {
@@ -164,7 +168,7 @@ class KotlinDataSerializer {
     }
     return [
       _utils.createMethod(returnType: _map, methodName: 'toStore', statements: [
-        'val document = LinkedHashMap<String, Any?>()',
+        _utils.constDecl('document', 'LinkedHashMap<String, Any?>()'),
         for (final member in shape.members) _documentMember(input, member),
         'return ${shape.hasColumns ? 'GLStore.flat(document)' : 'document'}',
       ]),
@@ -198,7 +202,7 @@ class KotlinDataSerializer {
     if (grammar.generatedUpdateTypes.containsKey(input)) return _class(input, [_writeUpdate(input)]);
     return _class(input, [
       _utils.createMethod(returnType: _map, methodName: 'toStore', statements: [
-        'val update = GLUpdate()',
+        _utils.constDecl('update', 'GLUpdate()'),
         'writeTo(update, "")',
         'return update.toMap()',
       ]),
@@ -329,8 +333,8 @@ class KotlinDataSerializer {
           for (final paging in ['limit', 'skip']) setter(paging, ['$paging: Int?'], ['this.$paging = $paging']),
         if (options.timezone) setter('timezone', ['timezone: String?'], ['this.timezone = timezone']),
         _utils.createMethod(returnType: _map, methodName: 'toStore', statements: [
-          'val options = LinkedHashMap<String, Any?>()',
-          'options["sort"] = if (this.sort.isEmpty()) null else ArrayList(this.sort)',
+          _utils.constDecl('options', 'LinkedHashMap<String, Any?>()'),
+          'options["sort"] = ${_either('this.sort.isEmpty()', 'null', 'ArrayList(this.sort)')}',
           if (options.paging) ...['options["limit"] = this.limit', 'options["skip"] = this.skip'],
           if (options.timezone) 'options["timezone"] = this.timezone',
           'return options',
@@ -361,6 +365,7 @@ class KotlinDataSerializer {
     ];
     return [
       for (final subPackage in packages) 'import $_package.$subPackage.*',
+      'import ${KotlinImports.bigDecimal}',
       '',
       _utils.kotlinClass(name: '$className internal constructor', params: [for (final f in fields) 'private val $f'], body: [
         for (final operation in operations) ...[..._methods(operation), ...resolving.members(operation)],
@@ -479,10 +484,10 @@ class KotlinDataSerializer {
     final command = 'GLDbBinder.bind(${_constantName(projection)}, variables)';
     return [
       _utils.suspendFun(name: methodName(projection), arguments: arguments, returnType: _returnType(projection), statements: [
-        'val variables = LinkedHashMap<String, Any?>()',
+        _utils.constDecl('variables', 'LinkedHashMap<String, Any?>()'),
         if (native) ...[
           ..._bindNative(projection),
-          if (writes) 'val bound = $command',
+          if (writes) _utils.constDecl('bound', '$command'),
           ..._guardNative(projection),
         ] else ...[
           ..._bindFilter(projection),
@@ -491,7 +496,7 @@ class KotlinDataSerializer {
           ..._bindDocument(projection),
           ..._bindOptions(projection),
         ],
-        'val result = adapter.execute(${native || aggregate ? 'mapOf("native" to ${writes ? 'bound' : command})' : command})',
+        _utils.constDecl('result', 'adapter.execute(${native || aggregate ? 'mapOf("native" to ${writes ? 'bound' : command})' : command})'),
         ..._decode(projection),
       ]),
     ];
@@ -520,7 +525,7 @@ class KotlinDataSerializer {
     if (!passed && !operation.rejectsEmptyFilter) return const [];
     final where = !passed ? 'null' : (filter!.type.nullable ? 'filter?.toStore()' : 'filter.toStore()');
     return [
-      'val where: $_map? = $where',
+      _utils.constDecl('where', '$where', type: '$_map?'),
       if (operation.rejectsEmptyFilter)
         _throwIf('where == null || GLQuery.matchesAll(where)', 'IllegalArgumentException',
             '${methodName(projection)}: the filter is empty or matches every document'),
@@ -549,13 +554,13 @@ class KotlinDataSerializer {
     final setOnInsert = grammar.store.dialect.updateTerm(GLPatchOperator.setOnInsert).name;
     return [
       if (operation.editsElements) ...[
-        'val update = GLUpdate()',
+        _utils.constDecl('update', 'GLUpdate()'),
         'patch.writeTo(update, "")',
-        'val changes = update.toMap()',
+        _utils.constDecl('changes', 'update.toMap()'),
         'variables["$glArrayFiltersSlot"] = update.arrayFilters()',
         'variables["filter"] = update.guard(where)',
       ] else
-        'val changes = patch.toStore()',
+        _utils.constDecl('changes', 'patch.toStore()'),
       if (operation.rejectsSetOnInsert)
         _throwIf('changes.containsKey(${_literal(setOnInsert)})', 'IllegalArgumentException',
             '${methodName(projection)}: setOnInsert only applies to an upsert'),
@@ -588,13 +593,13 @@ class KotlinDataSerializer {
     final options = grammar.optionsTypeOf(projection.operation);
     if (options == null) return const [];
     return [
-      'val store = GLDbBinder.options(options?.toStore(), ${kotlinLiteral(options.tieBreakers)})',
+      _utils.constDecl('store', 'GLDbBinder.options(options?.toStore(), ${kotlinLiteral(options.tieBreakers)})'),
       'variables["options"] = store',
       if (options.paging) _utils.ifStatement(condition: 'GLDbBinder.noRows(store)', ifBlockStatements: ['return emptyList()']),
       if (projection.operation.aggregate?.grouped ?? false)
         'variables["$glSortDocumentSlot"] = GLDbBinder.sortDocument(store?.get("sort"))',
       if (projection.operation.kind == GLOperationKind.findOne)
-        'variables["$glMatchLimitSlot"] = if (store?.get("sort") != null) 1 else 2',
+        'variables["$glMatchLimitSlot"] = ${_either('store?.get("sort") != null', '1', '2')}',
     ];
   }
 
@@ -613,7 +618,7 @@ class KotlinDataSerializer {
       'return ${KotlinCodeGenUtils.mapCall(receiver: documents, param: 'document', body: '$type.fromStore(document)')}';
 
   List<String> _decodeFirst(GLDataProjection projection, String type, String documents, String tooMany) => [
-        'val documents = GLDbBinder.documents(result)',
+        _utils.constDecl('documents', 'GLDbBinder.documents(result)'),
         _throwIf('documents.size > 1', 'IllegalStateException', '${methodName(projection)}: $tooMany'),
         'return ${_utils.ternaryOp(condition: 'documents.isEmpty()', positiveStatement: 'null', negativeStatement: '$type.fromStore($documents[0])')}',
       ];
@@ -633,7 +638,7 @@ class KotlinDataSerializer {
       case GLOperationKind.deleteOne:
         final one = resolves ? '${resolved('listOf(document)')}[0]' : 'document';
         return [
-          'val document = GLDbBinder.document(result)',
+          _utils.constDecl('document', 'GLDbBinder.document(result)'),
           'return ${_utils.ternaryOp(condition: 'document == null', positiveStatement: 'null', negativeStatement: '$resultType.fromStore($one)')}',
         ];
       case GLOperationKind.count:
@@ -654,14 +659,14 @@ class KotlinDataSerializer {
         const upsertedId = 'result["upsertedId"]';
         final read = tag == null ? upsertedId : serializer.readTagged(tag, upsertedId);
         return [
-          'val decoded = LinkedHashMap<String, Any?>(result)',
+          _utils.constDecl('decoded', 'LinkedHashMap<String, Any?>(result)'),
           'decoded["upsertedId"] = $read?.toString()',
           'return ${_returnType(projection)}.fromJson(decoded)',
         ];
       case GLOperationKind.aggregate:
         if (field.type.isList) return [_decodeAll(resultType!, 'GLDbBinder.documents(result)')];
         return [
-          'val documents = GLDbBinder.documents(result)',
+          _utils.constDecl('documents', 'GLDbBinder.documents(result)'),
           'return $resultType.fromStore(${_utils.ternaryOp(condition: 'documents.isEmpty()', positiveStatement: kotlinLiteral(operation.aggregate!.emptyRow), negativeStatement: 'documents[0]')})',
         ];
       case GLOperationKind.native:

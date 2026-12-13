@@ -178,7 +178,7 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
       arguments: ['value: String'],
       returnType: def.codeName,
       statements: [
-        'val result = fromJson(value)',
+        codeGenUtils.constDecl('result', 'fromJson(value)'),
         if (unknown != null)
           codeGenUtils.ifStatement(
             condition: 'result == ${def.codeName}.${unknown.codeName}',
@@ -412,7 +412,7 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
       'message: String = ""',
     ];
     final assignments = [
-      ...fields.map((f) => '${f.codeName} = ${fromJsonExpr(f.type, 'map["${f.name}"]')}'),
+      ...fields.map((f) => '${f.codeName} = ${fromJsonExpr(f.type, 'map["${f.name}"]', context: type)}'),
       'message = message',
     ];
     final fromJson = '@Suppress("UNCHECKED_CAST")\n'
@@ -593,12 +593,12 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
   }
 
   @override
-  String plainFromJson(GLType type, String json) =>
-      _scalarCast(json, getTypeNameFromGQExternal(type.token) ?? type.token, type.nullable);
+  String plainFromJson(GLType type, String json, {GLImportSink? context}) =>
+      _scalarCast(json, getTypeNameFromGQExternal(type.token) ?? type.token, type.nullable, context);
 
   static const _jsonTypeCasts = {
     'String': '(@ as String)',
-    'Int': '(@ as Number).let { java.math.BigDecimal(it.toString()).longValueExact() }',
+    'Int': '(@ as Number).let { BigDecimal(it.toString()).longValueExact() }',
     'Double': '(@ as Number).toDouble()',
     'Bool': '(@ as Boolean)',
     'Map': '(@ as $_mapType)',
@@ -606,8 +606,9 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
   };
 
   @override
-  String scalarFromJson(GLScalarCodec codec, String json, {required bool nullable}) {
+  String scalarFromJson(GLScalarCodec codec, String json, {required bool nullable, GLImportSink? context}) {
     final cast = _jsonTypeCasts[codec.jsonType];
+    if (codec.jsonType == 'Int' && codec.canDecode) context?.addImport(KotlinImports.bigDecimal);
     final typed = cast != null && codec.canDecode;
     String decode(String value) => codec.decode(typed ? cast.replaceAll('@', value) : value);
     return nullable ? KotlinCodeGenUtils.letCall(receiver: json, body: decode('it')) : decode(json);
@@ -622,7 +623,7 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
   String _generateFromJson(List<GLField> fields, String token, GLToken context) {
     String assignment(GLField f) {
       final source = storedValueOf(f, 'map', (key) => 'map["$key"]');
-      final read = fromJsonExpr(f.type, source);
+      final read = fromJsonExpr(f.type, source, context: context);
       return '${f.codeName} = ${storing ? 'GLStore.field("$token.${f.name.token}", $source) { $read }' : read}';
     }
 
@@ -649,10 +650,11 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
     ];
   }
 
-  String _scalarCast(String access, String token, bool nullable) {
+  String _scalarCast(String access, String token, bool nullable, GLImportSink? context) {
     final exact = _kotlinExactNumberCasts[token];
     if (exact != null) {
-      final convert = 'java.math.BigDecimal(it.toString()).$exact';
+      context?.addImport(KotlinImports.bigDecimal);
+      final convert = 'BigDecimal(it.toString()).$exact';
       if (nullable) return '($access as Number?)?.let { $convert }';
       return '($access as Number).let { $convert }';
     }

@@ -8,6 +8,7 @@ import 'package:graphlink/src/parser_extensions/gl_grammar_data_projection_exten
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/serializers/kotlin/kotlin_data_serializer.dart';
+import 'package:graphlink/src/serializers/kotlin/kotlin_imports.dart';
 import 'package:graphlink/src/serializers/kotlin/kotlin_serializer.dart';
 
 /// The Kotlin of `@glResolved`: the resolver interfaces, their key classes, and the methods of the client that call
@@ -38,6 +39,7 @@ class KotlinDataResolverSerializer {
 
   String _file(List<String> subPackages, String body) => [
         for (final subPackage in subPackages) 'import $_package.$subPackage.*',
+        'import ${KotlinImports.bigDecimal}',
         '',
         body,
       ].join('\n');
@@ -161,9 +163,9 @@ class KotlinDataResolverSerializer {
       arguments: ['keys: List<${_keyType(resolver)}>'],
       returnType: 'Map<${_keyType(resolver)}?, Any?>',
       statements: [
-        'val stored = keys.map { key -> $encoded }',
-        'val result = adapter.execute(GLDbBinder.bind(${_constantName(projection, step)}, mapOf("$glKeysSlot" to stored)))',
-        'val rows = GLResolving.copies(GLDbBinder.documents(result))',
+        _utils.constDecl('stored', 'keys.map { key -> $encoded }'),
+        _utils.constDecl('result', 'adapter.execute(GLDbBinder.bind(${_constantName(projection, step)}, mapOf("$glKeysSlot" to stored)))'),
+        _utils.constDecl('rows', 'GLResolving.copies(GLDbBinder.documents(result))'),
         'return $group',
       ],
     )}';

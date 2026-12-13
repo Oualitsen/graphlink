@@ -510,7 +510,7 @@ class GoSerializer extends GLSerializer {
       methodName: _storing ? 'ToStore' : 'ToJson',
       returnType: '(JsonObject, error)',
       statements: [
-        'm := NewJsonObject()',
+        codeGenUtils.constDecl('m', 'NewJsonObject()'),
         if (needsConversion) ...['var value any', 'var err error'],
         ...statements,
         'return m, nil',
@@ -584,7 +584,7 @@ class GoSerializer extends GLSerializer {
   }
 
   @override
-  String scalarFromJson(GLScalarCodec codec, String json, {required bool nullable}) => codec.decode(json);
+  String scalarFromJson(GLScalarCodec codec, String json, {required bool nullable, GLImportSink? context}) => codec.decode(json);
 
   @override
   String scalarToJson(GLScalarCodec codec, String value, {required bool nullable}) => codec.encode(value);

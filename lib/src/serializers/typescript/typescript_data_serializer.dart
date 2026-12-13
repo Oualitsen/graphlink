@@ -40,6 +40,9 @@ class TypeScriptDataSerializer {
 
   TypeScriptCodeGenUtils get _utils => serializer.codeGenUtils;
 
+  String _either(String condition, String yes, String no) =>
+      _utils.ternaryOp(condition: condition, positiveStatement: yes, negativeStatement: no);
+
   String _literal(String value) => serializer.stringLiteral(value);
 
   static String fileName(String name) => '${name.toKebabCase()}.ts';
@@ -110,16 +113,16 @@ class TypeScriptDataSerializer {
       return _input(input, [
         _function('toStore', ['obj: $type', 'tag: $_tagFunction'], '$_doc | null', [
           _checkMembers(input),
-          'const operators: $_doc = {};',
+          _utils.constDecl('operators', '{}', type: '$_doc'),
           for (final f in input.fields) ..._requirement(input, f),
           for (final f in input.fields) _operator(input, f),
-          'return Object.keys(operators).length === 0 ? null : operators;',
+          'return ${_either('Object.keys(operators).length === 0', 'null', 'operators')};',
         ]),
       ]);
     }
     return _input(input, [
       _function('toStore', ['obj: $type', 'prefix: string = ""'], _doc, [
-        'const query = new GLQuery();',
+        _utils.constDecl('query', 'new GLQuery()'),
         'writeTo(obj, query, prefix);',
         'return query.toMap();',
       ]),
@@ -228,7 +231,7 @@ class TypeScriptDataSerializer {
     }
     return [
       _function('toStore', ['obj: ${input.codeName}'], _doc, [
-        'const document: $_doc = {};',
+        _utils.constDecl('document', '{}', type: '$_doc'),
         for (final member in shape.members) _documentMember(input, member),
         'return ${shape.hasColumns ? 'GLStore.flat(document)' : 'document'};',
       ]),
@@ -262,7 +265,7 @@ class TypeScriptDataSerializer {
     }
     return _input(input, [
       _function('toStore', ['obj: $type'], _doc, [
-        'const update = new GLUpdate();',
+        _utils.constDecl('update', 'new GLUpdate()'),
         'writeTo(obj, update, "");',
         'return update.toMap();',
       ]),
@@ -377,9 +380,10 @@ class TypeScriptDataSerializer {
       return jsonEncode(order != null ? dialect.sortDirection(order) : dialect.popValue(grammar.popPositionOf(value)!));
     }
 
-    return 'export enum ${definition.codeName} ${_utils.block([
-          for (final value in definition.values) '${value.codeName} = ${literal(value)},'
-        ])}';
+    return _utils.createEnum(
+        enumName: definition.codeName,
+        enumValues: [for (final value in definition.values) value.codeName],
+        literals: {for (final value in definition.values) value.codeName: literal(value)});
   }
 
   String serializeOptions(GLOptionsType options) {
@@ -400,7 +404,7 @@ class TypeScriptDataSerializer {
           if (options.timezone) setter('timezone', ['timezone: string | null'], ['this.timezoneValue = timezone;']),
           _utils.createMethod(returnType: _doc, methodName: 'toStore', statements: [
             'return ${_utils.block([
-                  'sort: this.sorts.length === 0 ? null : [...this.sorts],',
+                  'sort: ${_either('this.sorts.length === 0', 'null', '[...this.sorts]')},',
                   if (options.paging) ...['limit: this.limitValue,', 'skip: this.skipValue,'],
                   if (options.timezone) 'timezone: this.timezoneValue,',
                 ])};',
@@ -435,16 +439,16 @@ class TypeScriptDataSerializer {
     final steps = {for (final operation in operations) operation: grammar.resolutionStepsOf(operation)};
     final body = [
       for (final operation in operations)
-        'const ${_constantName(operation)}: $_doc = ${jsonEncode(grammar.commandOf(operation))};',
+        _utils.constDecl('${_constantName(operation)}', '${jsonEncode(grammar.commandOf(operation))}', type: '$_doc'),
       for (final entry in steps.entries)
         for (final step in entry.value)
           if (step.call.query == null)
-            'const ${_stepConstant(entry.key, step)} = new GLSelection(${jsonEncode(step.call.selection)});'
+            _utils.constDecl('${_stepConstant(entry.key, step)}', 'new GLSelection(${jsonEncode(step.call.selection)})')
           else
-            'const ${_stepConstant(entry.key, step)}: $_doc = ${jsonEncode(grammar.relationCommandOf(step.call.query!))};',
+            _utils.constDecl('${_stepConstant(entry.key, step)}', '${jsonEncode(grammar.relationCommandOf(step.call.query!))}', type: '$_doc'),
       '',
       _utils.createClass(className: className, statements: [
-        'constructor(${fields.map((f) => 'private readonly $f').join(', ')}) {}',
+        _utils.createMethod(methodName: 'constructor', arguments: [for (final f in fields) 'private readonly $f'], statements: []),
         for (final operation in operations) ...[_method(operation), ..._resolveMethods(operation)],
       ]),
     ].join('\n');
@@ -587,10 +591,10 @@ class TypeScriptDataSerializer {
         arguments: _arguments(projection),
         returnType: _returnType(projection),
         statements: [
-          'const variables: $_doc = {};',
+          _utils.constDecl('variables', '{}', type: '$_doc'),
           if (native) ...[
             ..._bindNative(projection),
-            if (writes) 'const bound = $command;',
+            if (writes) _utils.constDecl('bound', '$command'),
             ..._guardNative(projection),
           ] else ...[
             ..._bindFilter(projection),
@@ -599,7 +603,7 @@ class TypeScriptDataSerializer {
             ..._bindDocument(projection),
             ..._bindOptions(projection),
           ],
-          'const result = await this.adapter.execute(${native || aggregate ? '{ native: ${writes ? 'bound' : command} }' : command});',
+          _utils.constDecl('result', 'await this.adapter.execute(${native || aggregate ? '{ native: ${writes ? 'bound' : command} }' : command})'),
           ..._decode(projection),
         ]);
   }
@@ -627,7 +631,7 @@ class TypeScriptDataSerializer {
     if (!passed && !operation.rejectsEmptyFilter) return const [];
     final type = passed ? serializer.resolveCodeName(filter!.type.token) : '';
     return [
-      'const where: $_doc | null = ${passed ? 'filter != null ? $type.toStore(filter) : null' : 'null'};',
+      _utils.constDecl('where', '${passed ? _either('filter != null', '$type.toStore(filter)', 'null') : 'null'}', type: '$_doc | null'),
       if (operation.rejectsEmptyFilter)
         _throwIf('where == null || GLQuery.matchesAll(where)', '${methodName(projection)}: the filter is empty or matches every document'),
       'variables["filter"] = where;',
@@ -638,7 +642,7 @@ class TypeScriptDataSerializer {
     final having = projection.operation.having;
     if (!projection.passes(having)) return const [];
     final type = serializer.resolveCodeName(having!.type.token);
-    return ['variables["$glHavingSlot"] = having != null ? $type.toStore(having) : null;'];
+    return ['variables["$glHavingSlot"] = ${_either('having != null', '$type.toStore(having)', 'null')};'];
   }
 
   String _nativeValue(GLDataProjection projection, GLArgumentDefinition argument, String name) {
@@ -661,13 +665,13 @@ class TypeScriptDataSerializer {
     final setOnInsert = grammar.store.dialect.updateTerm(GLPatchOperator.setOnInsert).name;
     return [
       if (operation.editsElements) ...[
-        'const update = new GLUpdate();',
+        _utils.constDecl('update', 'new GLUpdate()'),
         '${serializer.resolveCodeName(operation.patch!.type.token)}.writeTo(patch, update, "");',
-        'const changes = update.toMap();',
+        _utils.constDecl('changes', 'update.toMap()'),
         'variables["$glArrayFiltersSlot"] = update.arrayFilters();',
         'variables["filter"] = update.guard(where);',
       ] else
-        'const changes = ${serializer.resolveCodeName(operation.patch!.type.token)}.toStore(patch);',
+        _utils.constDecl('changes', '${serializer.resolveCodeName(operation.patch!.type.token)}.toStore(patch)'),
       if (operation.rejectsSetOnInsert)
         _throwIf('${_literal(setOnInsert)} in changes', '${methodName(projection)}: setOnInsert only applies to an upsert'),
       if (operation.kind == GLOperationKind.upsert)
@@ -694,13 +698,13 @@ class TypeScriptDataSerializer {
     final options = grammar.optionsTypeOf(projection.operation);
     if (options == null) return const [];
     return [
-      'const store = GLDbBinder.options(options != null ? options.toStore() : null, ${jsonEncode(options.tieBreakers)});',
+      _utils.constDecl('store', 'GLDbBinder.options(${_either('options != null', 'options.toStore()', 'null')}, ${jsonEncode(options.tieBreakers)})'),
       'variables["options"] = store;',
       if (options.paging) _utils.ifStatement(condition: 'GLDbBinder.noRows(store)', ifBlockStatements: ['return [];']),
       if (projection.operation.aggregate?.grouped ?? false)
-        'variables["$glSortDocumentSlot"] = GLDbBinder.sortDocument(store != null ? store["sort"] : null);',
+        'variables["$glSortDocumentSlot"] = GLDbBinder.sortDocument(${_either('store != null', 'store["sort"]', 'null')});',
       if (projection.operation.kind == GLOperationKind.findOne)
-        'variables["$glMatchLimitSlot"] = store != null && store["sort"] != null ? 1 : 2;',
+        'variables["$glMatchLimitSlot"] = ${_either('store != null && store["sort"] != null', '1', '2')};',
     ];
   }
 
@@ -712,7 +716,7 @@ class TypeScriptDataSerializer {
   String _decodeAll(String type, String documents) => 'return $documents.map((document) => $type.fromStore(document));';
 
   List<String> _decodeFirst(GLDataProjection projection, String type, String documents, String tooMany) => [
-        'const documents = GLDbBinder.documents(result);',
+        _utils.constDecl('documents', 'GLDbBinder.documents(result)'),
         _throwIf('documents.length > 1', '${methodName(projection)}: $tooMany'),
         'return ${_utils.ternaryOp(condition: 'documents.length === 0', positiveStatement: 'null', negativeStatement: '$type.fromStore($documents[0])')};',
       ];
@@ -732,7 +736,7 @@ class TypeScriptDataSerializer {
       case GLOperationKind.deleteOne:
         final one = resolves ? '${resolved('[document]')}[0]' : 'document';
         return [
-          'const document = GLDbBinder.document(result);',
+          _utils.constDecl('document', 'GLDbBinder.document(result)'),
           'return ${_utils.ternaryOp(condition: 'document == null', positiveStatement: 'null', negativeStatement: '$type.fromStore($one)')};',
         ];
       case GLOperationKind.count:
@@ -751,13 +755,13 @@ class TypeScriptDataSerializer {
         const upsertedId = 'result["upsertedId"]';
         final read = tag == null ? upsertedId : serializer.readTagged(tag, upsertedId);
         return [
-          'const upsertedId = $read;',
-          'return ${_returnType(projection)}.fromJson({ ...result, upsertedId: upsertedId == null ? null : String(upsertedId) });',
+          _utils.constDecl('upsertedId', '$read'),
+          'return ${_returnType(projection)}.fromJson({ ...result, upsertedId: ${_either('upsertedId == null', 'null', 'String(upsertedId)')} });',
         ];
       case GLOperationKind.aggregate:
         if (field.type.isList) return [_decodeAll(type!, 'GLDbBinder.documents(result)')];
         return [
-          'const documents = GLDbBinder.documents(result);',
+          _utils.constDecl('documents', 'GLDbBinder.documents(result)'),
           'return $type.fromStore(${_utils.ternaryOp(condition: 'documents.length === 0', positiveStatement: jsonEncode(operation.aggregate!.emptyRow), negativeStatement: 'documents[0]')});',
         ];
       case GLOperationKind.native:
@@ -889,9 +893,9 @@ class TypeScriptDataSerializer {
       arguments: ['keys: ${_keyType(resolver)}[]'],
       returnType: 'Map<${_keyType(resolver)} | null, unknown>',
       statements: [
-        'const stored = keys.map((key) => $encoded);',
-        'const result = await this.adapter.execute(GLDbBinder.bind(${_stepConstant(projection, step)}, { $glKeysSlot: stored }));',
-        'const rows = GLResolving.copies(GLDbBinder.documents(result));',
+        _utils.constDecl('stored', 'keys.map((key) => $encoded)'),
+        _utils.constDecl('result', 'await this.adapter.execute(GLDbBinder.bind(${_stepConstant(projection, step)}, { $glKeysSlot: stored }))'),
+        _utils.constDecl('rows', 'GLResolving.copies(GLDbBinder.documents(result))'),
         'return $group;',
       ],
     )}';

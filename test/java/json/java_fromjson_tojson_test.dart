@@ -279,7 +279,7 @@ void main() {
         containsAllInOrder([
           'public static UserInput fromJson(Map<String, Object> json) {',
           'return new UserInput(',
-          'new java.math.BigDecimal(((Number)json.get("age")).toString()).intValueExact()',
+          'new BigDecimal(((Number)json.get("age")).toString()).intValueExact()',
           ');',
           "}"
         ]));
@@ -304,7 +304,7 @@ void main() {
         containsAllInOrder([
           'public static UserInput fromJson(Map<String, Object> json) {',
           'return new UserInput(',
-          '((List<?>)json.get("age")).stream().map(e0 -> new java.math.BigDecimal(((Number)Objects.requireNonNull(e0, "UserInput.age")).toString()).intValueExact()).collect(Collectors.toList())',
+          '((List<?>)json.get("age")).stream().map(e0 -> new BigDecimal(((Number)Objects.requireNonNull(e0, "UserInput.age")).toString()).intValueExact()).collect(Collectors.toList())',
           ');',
           "}"
         ]));

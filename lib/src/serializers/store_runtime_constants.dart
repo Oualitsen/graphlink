@@ -217,13 +217,13 @@ public final class GLStore {
         return value;
     }
 
-    private static final java.util.regex.Pattern OID_TEXT = java.util.regex.Pattern.compile("^[0-9a-fA-F]{24}$");
-    private static final java.util.regex.Pattern DATE_TEXT = java.util.regex.Pattern.compile(
+    private static final Pattern OID_TEXT = Pattern.compile("^[0-9a-fA-F]{24}$");
+    private static final Pattern DATE_TEXT = Pattern.compile(
             "^(\\d{4})-(\\d{2})-(\\d{2})[Tt](\\d{2}):(\\d{2}):(\\d{2})(\\.\\d{1,3}0*)?([Zz]|[+-](\\d{2}):(\\d{2}))$");
-    private static final java.util.regex.Pattern DAY_TEXT = java.util.regex.Pattern.compile("^(\\d{4})-(\\d{2})-(\\d{2})$");
-    private static final java.util.regex.Pattern DECIMAL_TEXT = java.util.regex.Pattern.compile(
+    private static final Pattern DAY_TEXT = Pattern.compile("^(\\d{4})-(\\d{2})-(\\d{2})$");
+    private static final Pattern DECIMAL_TEXT = Pattern.compile(
             "^[+-]?(\\d+(\\.\\d*)?|\\.\\d+)([eE][+-]?\\d+)?$");
-    private static final java.util.regex.Pattern TIME_TEXT = java.util.regex.Pattern.compile(
+    private static final Pattern TIME_TEXT = Pattern.compile(
             "^\\d{4}-\\d{2}-\\d{2}[Tt]\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?([Zz]|[+-]\\d{2}:\\d{2})$");
 
     public static Map<String, Object> oid(Object value) {
@@ -234,7 +234,7 @@ public final class GLStore {
     }
 
     public static Map<String, Object> date(Object value) {
-        java.util.regex.Matcher parts = value instanceof String ? DATE_TEXT.matcher((String) value) : null;
+        Matcher parts = value instanceof String ? DATE_TEXT.matcher((String) value) : null;
         if (value != null && !(parts != null && parts.matches() && inCalendar(parts) && inClock(parts))) {
             if (parts != null && parts.matches()) {
                 throw new IllegalArgumentException("\"" + value + "\" is not a date in the calendar");
@@ -247,7 +247,7 @@ public final class GLStore {
         return tag("$date", value);
     }
 
-    private static boolean inCalendar(java.util.regex.Matcher parts) {
+    private static boolean inCalendar(Matcher parts) {
         int year = Integer.parseInt(parts.group(1));
         int month = Integer.parseInt(parts.group(2));
         int day = Integer.parseInt(parts.group(3));
@@ -259,7 +259,7 @@ public final class GLStore {
         return day <= lengths[month - 1];
     }
 
-    private static boolean inClock(java.util.regex.Matcher parts) {
+    private static boolean inClock(Matcher parts) {
         if (Integer.parseInt(parts.group(4)) > 23 || Integer.parseInt(parts.group(5)) > 59 || Integer.parseInt(parts.group(6)) > 59) {
             return false;
         }
@@ -274,7 +274,7 @@ public final class GLStore {
     }
 
     public static Map<String, Object> day(Object value) {
-        java.util.regex.Matcher parts = value instanceof String ? DAY_TEXT.matcher((String) value) : null;
+        Matcher parts = value instanceof String ? DAY_TEXT.matcher((String) value) : null;
         if (value != null && !(parts.matches() && inCalendar(parts))) {
             throw new IllegalArgumentException("Expected a date as YYYY-MM-DD, got \"" + value + "\"");
         }
@@ -328,7 +328,7 @@ public final class GLStore {
 
     public static Object readDecimal(Object value) {
         if (value instanceof Double && !((Double) value).isNaN() && !((Double) value).isInfinite()) {
-            return new java.math.BigDecimal(Double.toString((Double) value)).stripTrailingZeros().toPlainString();
+            return new BigDecimal(Double.toString((Double) value)).stripTrailingZeros().toPlainString();
         }
         if (value instanceof Integer || value instanceof Long) {
             return value.toString();
@@ -348,7 +348,7 @@ public final class GLStore {
     }
 
     /** Reads one field of a stored document: a value of the wrong type is reported with the field. */
-    public static <T> T field(String path, Object value, java.util.function.Supplier<T> read) {
+    public static <T> T field(String path, Object value, Supplier<T> read) {
         try {
             return read.get();
         } catch (ClassCastException error) {
@@ -481,7 +481,7 @@ object GLStore {
     fun readDate(value: Any?): Any? = read("\$date", value)
 
     fun readDecimal(value: Any?): Any? = when {
-        value is Double && value.isFinite() -> java.math.BigDecimal(value.toString()).stripTrailingZeros().toPlainString()
+        value is Double && value.isFinite() -> BigDecimal(value.toString()).stripTrailingZeros().toPlainString()
         value is Int || value is Long -> value.toString()
         else -> read("\$numberDecimal", value)
     }

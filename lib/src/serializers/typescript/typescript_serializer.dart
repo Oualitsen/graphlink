@@ -473,7 +473,7 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
       arguments: ['value: string'],
       returnType: def.codeName,
       statements: [
-        'const result = fromJson(value);',
+        codeGenUtils.constDecl('result', 'fromJson(value)'),
         if (unknown != null)
           codeGenUtils.ifStatement(
             condition: 'result === ${def.codeName}.${unknown.codeName}',
@@ -740,7 +740,7 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
   GLImportSink? _checkSink;
 
   @override
-  String plainFromJson(GLType type, String json) {
+  String plainFromJson(GLType type, String json, {GLImportSink? context}) {
     final check = _scalarCheck(type);
     if (check == null || !_checksResponse) return '$json as ${serializeType(type)}';
     final call = _checked(check, json);
@@ -782,7 +782,7 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
   };
 
   @override
-  String scalarFromJson(GLScalarCodec codec, String json, {required bool nullable}) {
+  String scalarFromJson(GLScalarCodec codec, String json, {required bool nullable, GLImportSink? context}) {
     final check = _jsonTypeChecks[codec.jsonType];
     var source = json;
     if (check != null && codec.canDecode && _checksResponse) source = _checked(check, json);

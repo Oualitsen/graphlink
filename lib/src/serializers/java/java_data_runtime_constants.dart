@@ -54,10 +54,13 @@ public final class GLDoc {
 ''',
   'GLDbBinder': r'''
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Fills the slots of a command template. A slot bound to null removes its key, and a parent left empty with it. */
 public final class GLDbBinder {
@@ -165,7 +168,7 @@ public final class GLDbBinder {
         if (ordered.isEmpty() && store.get("limit") == null && store.get("skip") == null) {
             return store;
         }
-        java.util.Set<Object> used = new java.util.HashSet<>();
+        Set<Object> used = new HashSet<>();
         for (Object pair : ordered) {
             used.add(((List<?>) pair).get(0));
         }
@@ -188,8 +191,8 @@ public final class GLDbBinder {
      * held when the update writes it or a path under it, or the filter says it equals a value.
      */
     public static void requireInsertable(Map<String, Object> filter, Map<String, Object> update, List<?> required, String operation) {
-        java.util.Set<String> removing = new java.util.HashSet<>(java.util.Arrays.asList("$unset", "$pull", "$pullAll", "$pop"));
-        java.util.Set<String> written = new java.util.HashSet<>();
+        Set<String> removing = new HashSet<>(Arrays.asList("$unset", "$pull", "$pullAll", "$pop"));
+        Set<String> written = new HashSet<>();
         equalities(filter, written);
         for (Map.Entry<String, Object> entry : update.entrySet()) {
             if (!removing.contains(entry.getKey()) && entry.getValue() instanceof Map) {
@@ -214,7 +217,7 @@ public final class GLDbBinder {
         }
     }
 
-    private static void equalities(Map<?, ?> filter, java.util.Set<String> out) {
+    private static void equalities(Map<?, ?> filter, Set<String> out) {
         if (filter == null) {
             return;
         }
@@ -227,7 +230,7 @@ public final class GLDbBinder {
                 }
             } else if (!key.startsWith("$")) {
                 boolean tag = value instanceof Map && ((Map<?, ?>) value).size() == 1
-                        && java.util.Arrays.asList("$oid", "$date", "$numberDecimal").contains(((Map<?, ?>) value).keySet().iterator().next());
+                        && Arrays.asList("$oid", "$date", "$numberDecimal").contains(((Map<?, ?>) value).keySet().iterator().next());
                 boolean operators = value instanceof Map && !tag && !((Map<?, ?>) value).isEmpty()
                         && ((Map<?, ?>) value).keySet().stream().allMatch(name -> ((String) name).startsWith("$"));
                 if (!operators || ((Map<?, ?>) value).get("$eq") != null) {

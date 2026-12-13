@@ -542,7 +542,7 @@ class SwiftSerializer extends GLSerializer with JsonExpressions {
   String _tryIf(bool throws) => throws ? 'try ' : '';
 
   @override
-  String plainFromJson(GLType type, String json) {
+  String plainFromJson(GLType type, String json, {GLImportSink? context}) {
     final mapped = getTypeNameFromGQExternal(type.token) ?? type.token;
     final path = _pathLiteral();
     final helper = _decodeHelpers[mapped];
@@ -565,7 +565,7 @@ class SwiftSerializer extends GLSerializer with JsonExpressions {
   }
 
   @override
-  String scalarFromJson(GLScalarCodec codec, String json, {required bool nullable}) {
+  String scalarFromJson(GLScalarCodec codec, String json, {required bool nullable, GLImportSink? context}) {
     final jsonType = codec.jsonType;
     if (jsonType != null) {
       final helper = _jsonTypeHelpers[jsonType]!;

@@ -7,6 +7,8 @@ class JavaImports {
   static const stream = "java.util.stream.Stream";
   static const collectors = "java.util.stream.Collectors";
   static const objects = "java.util.Objects";
+  static const bigDecimal = "java.math.BigDecimal";
+  static const unaryOperator = "java.util.function.UnaryOperator";
   static const list = "java.util.List";
   static const arrayList = "java.util.ArrayList";
   static const arrays = "java.util.Arrays";

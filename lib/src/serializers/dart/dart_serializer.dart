@@ -118,7 +118,7 @@ class DartSerializer extends GLSerializer with JsonExpressions {
         namedArguments: false,
         returnType: 'static ${def.codeName}',
         statements: [
-          'final result = fromJson(value);',
+          codeGenUtils.constDecl('result', 'fromJson(value)'),
           if (unknown != null)
             codeGenUtils.ifStatement(
               condition: 'result == ${def.codeName}.${unknown.codeName}',
@@ -350,7 +350,7 @@ class DartSerializer extends GLSerializer with JsonExpressions {
       json, '${resolveCodeName(type.token)}.${storing ? 'fromStore' : 'fromJson'}($json as Map<String, dynamic>)', type.nullable);
 
   @override
-  String plainFromJson(GLType type, String json) {
+  String plainFromJson(GLType type, String json, {GLImportSink? context}) {
     final serialized = serializeType(type);
     if (serialized == 'double' || serialized == 'double?') {
       return '($json as num${type.nullable ? '?' : ''})${type.nullable ? '?.' : '.'}toDouble()';
@@ -369,7 +369,7 @@ class DartSerializer extends GLSerializer with JsonExpressions {
   };
 
   @override
-  String scalarFromJson(GLScalarCodec codec, String json, {required bool nullable}) {
+  String scalarFromJson(GLScalarCodec codec, String json, {required bool nullable, GLImportSink? context}) {
     final cast = _jsonTypeCasts[codec.jsonType];
     final source = cast != null && codec.canDecode ? cast.replaceAll('@', json) : json;
     return DartCodeGenUtils.nullSafeExpr(json, codec.decode(source), nullable);

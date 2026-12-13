@@ -596,7 +596,7 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
   }
 
   @override
-  String plainFromJson(GLType type, String json) {
+  String plainFromJson(GLType type, String json, {GLImportSink? context}) {
     // Pydantic would coerce "5" or "yes".
     final check = _checksValues ? _plainTypeChecks[typeMap[type.token]] : null;
     if (check != null) return codeGenUtils.nullSafe(json, _checked(check, json), type.nullable);
@@ -632,7 +632,7 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
   };
 
   @override
-  String scalarFromJson(GLScalarCodec codec, String json, {required bool nullable}) {
+  String scalarFromJson(GLScalarCodec codec, String json, {required bool nullable, GLImportSink? context}) {
     final check = _jsonTypeChecks[codec.jsonType];
     final source = check != null && codec.canDecode && _checkPath != null ? _checked(check, json) : json;
     return codeGenUtils.nullSafe(json, codec.decode(source), nullable);

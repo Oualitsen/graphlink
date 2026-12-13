@@ -122,15 +122,15 @@ mixin JsonExpressions on GLSerializer {
       return listFromJson(type, json, element, body, context);
     }
     final tag = _tag;
-    return _leafFromJson(type, tag == null ? json : readTagged(tag, json));
+    return _leafFromJson(type, tag == null ? json : readTagged(tag, json), context);
   }
 
-  String _leafFromJson(GLType type, String json) {
+  String _leafFromJson(GLType type, String json, GLImportSink? context) {
     final codec = fromJsonCodecOf(type);
-    if (codec != null) return scalarFromJson(codec, json, nullable: type.nullable);
+    if (codec != null) return scalarFromJson(codec, json, nullable: type.nullable, context: context);
     if (grammar.isEnum(type.token)) return enumFromJson(type, json);
     if (grammar.isProjectableType(type.token)) return modelFromJson(type, json);
-    return plainFromJson(type, json);
+    return plainFromJson(type, json, context: context);
   }
 
   String elementVariable(int depth) => 'e$depth';
@@ -151,5 +151,5 @@ mixin JsonExpressions on GLSerializer {
   String modelFromJson(GLType type, String json);
 
   /// A scalar without a codec: the cast or number coercion the language needs.
-  String plainFromJson(GLType type, String json);
+  String plainFromJson(GLType type, String json, {GLImportSink? context});
 }
