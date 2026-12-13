@@ -91,4 +91,15 @@ class NativeQueriesTest {
         assertEquals(3, client.queries.paidOrNew(listOf(OrderStatus.PAID, OrderStatus.NEW)).size)
         assertEquals(4, client.queries.paidOrNew(null).size)
     }
+
+    @Test
+    fun aLiteralNullInANativeFilterIsKept() = io {
+        assertEquals(listOf(5.0), client.queries.unpaidOf("c1").map { it.total })
+        assertEquals(listOf(5.0), client.queries.unpaid().map { it.total })
+    }
+
+    @Test
+    fun aNativeDateLiteralInMillisecondsRuns() = io {
+        assertEquals(listOf(7.0, 30.0), client.queries.paidFromFebruary().map { it.total }.sorted())
+    }
 }

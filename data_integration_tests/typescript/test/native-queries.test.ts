@@ -70,4 +70,13 @@ describe('native operations against MongoDB', () => {
     expect(await client.queries.paidOrNew([OrderStatus.Paid, OrderStatus.New])).toHaveLength(3);
     expect(await client.queries.paidOrNew(null)).toHaveLength(4);
   });
+
+  test('a literal null in a native filter is kept', async () => {
+    expect((await client.queries.unpaidOf('c1')).map((o) => o.total)).toEqual([5.5]);
+    expect((await client.queries.unpaid()).map((o) => o.total)).toEqual([5.5]);
+  });
+
+  test('a native date literal in milliseconds runs', async () => {
+    expect((await client.queries.paidFromFebruary()).map((o) => o.total).sort((a, b) => b - a)).toEqual([30.5, 7.5]);
+  });
 });

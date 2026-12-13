@@ -72,3 +72,10 @@ class NativeQueriesTest(unittest.TestCase):
     def test_an_empty_pipeline_stage_is_dropped(self):
         self.assertEqual(3, len(self.client.queries.paid_or_new([OrderStatus.PAID, OrderStatus.NEW])))
         self.assertEqual(4, len(self.client.queries.paid_or_new(None)))
+
+    def test_a_literal_null_in_a_native_filter_is_kept(self):
+        self.assertEqual([5.5], [o.total for o in self.client.queries.unpaid_of("c1")])
+        self.assertEqual([5.5], [o.total for o in self.client.queries.unpaid()])
+
+    def test_a_native_date_literal_in_milliseconds_runs(self):
+        self.assertEqual([30.5, 7.5], sorted([o.total for o in self.client.queries.paid_from_february()], reverse=True))

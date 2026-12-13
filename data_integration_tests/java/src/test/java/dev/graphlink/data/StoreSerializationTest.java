@@ -76,6 +76,10 @@ class StoreSerializationTest {
     Stream<DynamicTest> unknownEnumValuesFromTheApiCannotBeStored() throws IOException {
         return cases("unwritable").map(c -> DynamicTest.dynamicTest(c.get("name").asText(), () -> {
             Model model = MODELS.get(c.get("type").asText());
+            if (c.has("fromJsonMayRefuse")) {
+                assertThrows(RuntimeException.class, () -> model.toStore.apply(model.fromJson.apply(map(c.get("json")))));
+                return;
+            }
             Object value = model.fromJson.apply(map(c.get("json")));
             assertThrows(RuntimeException.class, () -> model.toStore.apply(value));
         }));

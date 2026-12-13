@@ -351,11 +351,7 @@ func TestEdgeCasesAnIntBeyond32BitsReadsExactlyOrNamesTheField(t *testing.T) {
 func TestEdgeCasesADecimalStoredAsADoubleReadsOrNamesTheField(t *testing.T) {
 	e := edgeCases(t)
 	e.insert(t, "Product", bson.M{"_id": "p", "title": "t", "price": 1.5, "stock": 1})
-	product, err := e.complex.Queries.FindProduct(ctx, complexdb.ProductFilter{Sku: p("p")}, nil)
-	if err != nil {
-		edgeFailsNaming(t, "price", err)
-		return
-	}
+	product := must[*complexdb.Product](t)(e.complex.Queries.FindProduct(ctx, complexdb.ProductFilter{Sku: p("p")}, nil))
 	read, ok := new(big.Rat).SetString(product.Price)
 	if !ok || read.Cmp(big.NewRat(3, 2)) != 0 {
 		t.Fatalf("expected 1.5, read %q", product.Price)

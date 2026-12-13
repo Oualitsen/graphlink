@@ -16,12 +16,13 @@ interface GLDbAdapter {
 object GLDbBinder {
     private const val SLOT = "\$gl"
     private const val LITERAL = "\$glLiteral"
+    private val ABSENT = Any()
 
     fun bind(template: Map<String, Any?>, variables: Map<String, Any?>): Map<String, Any?> {
         val command = LinkedHashMap<String, Any?>()
         for ((key, value) in template) {
             val resolved = resolve(value, variables)
-            if (resolved != null) command[key] = resolved
+            if (resolved !== ABSENT) command[key] = resolved
         }
         return command
     }
@@ -31,14 +32,15 @@ object GLDbBinder {
         if (value is Map<*, *>) {
             if (value.containsKey(SLOT)) {
                 val found = lookup(variables, value[SLOT] as String)
-                return if (found != null && value.containsKey(LITERAL)) mapOf("\$literal" to found) else found
+                if (found == null) return ABSENT
+                return if (value.containsKey(LITERAL)) mapOf("\$literal" to found) else found
             }
             val bound = bind(value as Map<String, Any?>, variables)
-            return if (bound.isEmpty() && value.isNotEmpty()) null else bound
+            return if (bound.isEmpty() && value.isNotEmpty()) ABSENT else bound
         }
         if (value is List<*>) {
-            val bound = value.mapNotNull { resolve(it, variables) }
-            return if (bound.isEmpty() && value.isNotEmpty()) null else bound
+            val bound = value.map { resolve(it, variables) }.filter { it !== ABSENT }
+            return if (bound.isEmpty() && value.isNotEmpty()) ABSENT else bound
         }
         return value
     }
@@ -486,6 +488,7 @@ import com.mongodb.client.model.ReturnDocument
 import com.mongodb.client.model.UpdateOptions
 import com.mongodb.kotlin.client.coroutine.MongoCollection
 import com.mongodb.kotlin.client.coroutine.MongoDatabase
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.toList
@@ -497,6 +500,7 @@ import org.bson.codecs.DocumentCodec
 import org.bson.types.Decimal128
 import org.bson.types.ObjectId
 import java.math.BigDecimal
+import java.time.DateTimeException
 import java.time.OffsetDateTime
 import java.util.Date
 
@@ -510,8 +514,16 @@ open class GLMongoAdapter(private val database: MongoDatabase) : GLDbAdapter {
             throw error
         } catch (error: MongoException) {
             throw GLDbException(error.message.orEmpty(), kind = kindOf(error), cause = error)
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: IllegalArgumentException) {
-            throw GLDbException(error.message.orEmpty(), cause = error)
+            throw GLDbException(error.message.orEmpty(), kind = GLDbErrorKind.INVALID_ARGUMENT, cause = error)
+        } catch (error: DateTimeException) {
+            throw GLDbException(error.message.orEmpty(), kind = GLDbErrorKind.INVALID_ARGUMENT, cause = error)
+        } catch (error: ClassCastException) {
+            throw GLDbException(error.message.orEmpty(), kind = GLDbErrorKind.INVALID_ARGUMENT, cause = error)
+        } catch (error: RuntimeException) {
+            throw GLDbException(error.message.orEmpty(), kind = GLDbErrorKind.DATABASE, cause = error)
         }
 
     private fun kindOf(error: MongoException): GLDbErrorKind {

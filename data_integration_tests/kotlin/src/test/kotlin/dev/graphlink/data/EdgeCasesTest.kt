@@ -272,12 +272,8 @@ class EdgeCasesTest {
     @Test
     fun aDecimalStoredAsADoubleReadsOrNamesTheField() = io {
         collection("Product").insertOne(Document("_id", "p").append("title", "t").append("price", 1.5).append("stock", 1))
-        try {
-            val price = complex.queries.findProduct(ProductFilter(sku = "p"))!!.price
-            assertEquals(0, BigDecimal("1.5").compareTo(BigDecimal(price)))
-        } catch (error: RuntimeException) {
-            assertTrue(error.message.orEmpty().contains("price"), error.toString())
-        }
+        val price = complex.queries.findProduct(ProductFilter(sku = "p"))!!.price
+        assertEquals(0, BigDecimal("1.5").compareTo(BigDecimal(price)))
     }
 
     // Native writes

@@ -104,4 +104,36 @@ describe('errors', () => {
     expect((error as GLDbException).kind).toBe(GLDbErrorKind.DATABASE);
     expect((error as GLDbException).cause).toBeInstanceOf(MongoServerError);
   });
+
+  test('a decimal beyond 34 digits is refused', () => {
+    for (const value of ['1.0000000000000000000000000000000000001', '12345678901234567890123456789012345', '1e7000', '1e-7000']) {
+      try {
+        GLStore.decimal(value);
+        expect.unreachable();
+      } catch (error) {
+        expect(error).toBeInstanceOf(GLDbException);
+        expect((error as GLDbException).kind).toBe(GLDbErrorKind.INVALID_ARGUMENT);
+      }
+    }
+    expect(GLStore.decimal('1.000000000000000000000000000000000')).not.toBeNull();
+  });
+
+  test('a date with a lowercase t or z is refused', () => {
+    for (const value of ['2026-01-01t10:00:00Z', '2026-01-01T10:00:00z']) {
+      try {
+        GLStore.date(value);
+        expect.unreachable();
+      } catch (error) {
+        expect(error).toBeInstanceOf(GLDbException);
+        expect((error as GLDbException).kind).toBe(GLDbErrorKind.INVALID_ARGUMENT);
+        expect((error as GLDbException).message).toContain('T and Z');
+      }
+    }
+  });
+
+  test('a malformed tag sent to the adapter is an invalid argument', async () => {
+    const error = await failure(new GLMongoAdapter(database).execute({ find: 'x', filter: { at: { $date: { x: 1 } } } }));
+    expect(error).toBeInstanceOf(GLDbException);
+    expect((error as GLDbException).kind).toBe(GLDbErrorKind.INVALID_ARGUMENT);
+  });
 });

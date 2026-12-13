@@ -16,12 +16,12 @@ $(CLIENTS:%=generate-%): generate-%:
 	cd $(CURDIR) && $(DART) run $(ROOT)/../lib/src/main.dart -c $*_config.json
 
 install:
-	npm install --silent
+	PATH="$(NODE_BIN):$$PATH" npm install --silent
 
 test:
-	npx tsc --noEmit
-	npx vitest run test/store-serialization.test.ts
+	PATH="$(NODE_BIN):$$PATH" npx tsc --noEmit
+	PATH="$(NODE_BIN):$$PATH" npx vitest run test/store-serialization.test.ts
 
 client:
-	npx tsc --noEmit
-	npx vitest run
+	PATH="$(NODE_BIN):$$PATH" npx tsc --noEmit
+	PATH="$(NODE_BIN):$$PATH" npx vitest run

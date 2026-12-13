@@ -91,4 +91,26 @@ void main() {
     expect(error.kind, complex.GLDbErrorKind.database);
     expect(error.cause, isNotNull);
   });
+
+  test('a decimal beyond 34 digits is refused', () {
+    for (final value in ['1.0000000000000000000000000000000000001', '12345678901234567890123456789012345', '1e7000', '1e-7000']) {
+      expect(() => GLStore.decimal(value), throwsA(isA<GLDbException>().having((e) => e.kind, 'kind', GLDbErrorKind.invalidArgument)));
+    }
+    expect(GLStore.decimal('1.000000000000000000000000000000000'), isNotNull);
+  });
+
+  test('a date with a lowercase t or z is refused', () {
+    for (final value in ['2026-01-01t10:00:00Z', '2026-01-01T10:00:00z']) {
+      expect(
+          () => GLStore.date(value),
+          throwsA(isA<GLDbException>()
+              .having((e) => e.kind, 'kind', GLDbErrorKind.invalidArgument)
+              .having((e) => e.message, 'message', contains('T and Z'))));
+    }
+  });
+
+  test('a malformed tag sent to the adapter is an invalid argument', () async {
+    final error = await failure(() => GLMongoAdapter(db).execute({'find': 'x', 'filter': {'at': {r'$date': {'x': 1}}}}));
+    expect(error.kind, GLDbErrorKind.invalidArgument);
+  });
 }

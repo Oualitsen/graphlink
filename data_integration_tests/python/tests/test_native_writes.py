@@ -154,3 +154,19 @@ class NativeWritesTest(unittest.TestCase):
         self.assertEqual(JobStatus.DONE, self.mutations.take_job(JobStatus.DONE).status)
         self.assertIsNone(self.mutations.take_job(JobStatus.DONE))
         self.assertEqual(2, self.database["jobs"].count_documents({}))
+
+
+    def test_a_literal_null_in_a_native_set_clears_the_field(self):
+        job = self.database["jobs"].find_one({"rank": 1})
+        self.database["jobs"].update_one({"_id": job["_id"]}, {"$set": {"worker": "w1"}})
+        self.mutations.unassign(str(job["_id"]), JobStatus.DONE)
+        stored = self.database["jobs"].find_one({"_id": job["_id"]})
+        self.assertIn("worker", stored)
+        self.assertIsNone(stored["worker"])
+        self.assertEqual("DONE", stored["status"])
+
+    def test_a_native_delete_with_a_literal_null_deletes_only_the_matching_documents(self):
+        self.database["orders"].update_one({"_id": self.first}, {"$set": {"paidAt": date(AT)}})
+        self.assertEqual(1, self.mutations.purge_unpaid(OrderStatus.NEW).deleted)
+        self.assertEqual(self.first, self.database["orders"].find_one({"status": "NEW"})["_id"])
+        self.assertEqual(2, self.database["orders"].count_documents({}))

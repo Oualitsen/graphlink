@@ -183,7 +183,13 @@ Each of these fails in the generated code, before the database is called.
   throws.
 - **Numbers.** `NaN` and the infinities are refused in a `Float`, and a fraction in an `Int` (TypeScript included),
   on writes, filters and patches; a stored one fails the read naming the field. In TypeScript a `Long` is written as a
-  64-bit integer and must be a safe integer (below 2^53); a stored one beyond 2^53 fails the read.
+  64-bit integer and must be a safe integer (below 2^53). A JavaScript `number` is exact only up to 2^53, so TypeScript
+  refuses a stored `Long` beyond that, written by another language (`DECODE`, the field named), rather than round it, and
+  refuses to write one (`INVALID_ARGUMENT`). In every language an `Int` beyond 32 bits, a `Long` beyond 64 bits and a
+  `NaN` fail the read. A decimal holds 34 significant digits and an exponent from -6176 to 6111 (Decimal128); a longer
+  one is refused (`INVALID_ARGUMENT`) before the driver sees it. A decimal stored as a double reads as its shortest text.
+  A date is RFC 3339 in upper case (`T`, `Z`) with milliseconds at most; a `Birthday` stored at another time than
+  00:00:00Z fails the read.
 - **Upserts.** An upsert that could insert a document without a required field throws (`saveUser: an inserted document would
   miss status, tags`). The patch must write the field (`set`, `setOnInsert`, `push`, ...), or the filter must say it equals a value.
 - **Batch inserts.** `createX([...])` inserts in order and cannot be undone without a transaction. When one document fails, the
@@ -195,8 +201,9 @@ Each of these fails in the generated code, before the database is called.
   driver: `e.kind == DUPLICATE_KEY` (`e.getKind()` in Java, `e.kind` in Dart as `GLDbErrorKind.duplicateKey`, `errors.As`
   and `Kind` in Go). The type keeps its old parent (`IllegalArgumentException` in Java and Kotlin, `ValueError` in Python,
   `Error` in TypeScript, `FormatException` in Dart), so existing `catch` blocks still work. A query that returns one document
-  and matches more than one is `DECODE`: the stored data does not fit the declared result. Swift's store is not
-  changed: it throws `GraphLinkDecodeError`, and it does not check the range of an `Int`.
+  and matches more than one is `DECODE`: the stored data does not fit the declared result. Swift's store throws
+  `GLDbException` with the same kinds (`GraphLinkDecodeError` is its alias for a decode error), and `toStore` throws.
+  Any other failure of an adapter is `DATABASE`, and a command it cannot convert (a malformed tag) is `INVALID_ARGUMENT`.
 - **Stored values.** A field stored with the wrong type fails with the entity and field (`User.name is a Integer in the stored
   document ...`). A whole number stored as a double (`2.0`) reads as an integer; one with a fraction does not. Every
   read error names the entity and the field, a date stored as text and an `Int` beyond 32 bits included. A decimal
@@ -283,6 +290,9 @@ resolver fills one level and reads with `context.rows`, which resolves nothing.
 
 When the declared operations can't express something, write the MongoDB command in the schema. GraphLink checks it at
 generation time and fills each `{"$gl": "argument"}` slot with an argument. A slot bound to null removes its key.
+A `null` written in the command itself is kept and keeps its MongoDB meaning: in a filter `{"f": null}` is "null or
+missing", `{"f": {"$ne": null}}` "has a value", `{"f": {"$exists": false}}` "missing only" and `{"f": {"$type": "null"}}`
+"explicitly null only"; in an update `{"$set": {"f": null}}` stores `null`.
 
 An argument is always a value, never a field path: `"$status"` or `"$$ROOT"` passed as an argument is stored as that
 text, in any aggregation stage (`$set`, `$group`, `$facet`, `$lookup`, `$sortByCount`, ...), in a pipeline update or under
@@ -325,8 +335,8 @@ A write through a dotted path must leave a document every read can decode, so `g
   write every required field of `Stats` under it: the object would be created without them. Write `stats.hits` and
   `stats.label` together, or write the whole object. A required embedded field is always there, so it is not refused.
 
-Inside a native command, every tag is checked when `glink` runs: `$date` is RFC 3339 with an offset (or a `$numberLong` of
-milliseconds), `$oid` is 24 hexadecimal digits, `$numberDecimal` a decimal number, `$numberInt` a whole number in 32 bits,
+Inside a native command, every tag is checked when `glink` runs: `$date` is RFC 3339 in upper case with an offset, milliseconds at most and a real calendar date (or a `$numberLong` of
+milliseconds, which `glink` writes as that date text), `$oid` is 24 hexadecimal digits, `$numberDecimal` a decimal number of at most 34 digits, `$numberInt` a whole number in 32 bits,
 `$numberLong` in 64 bits and `$numberDouble` a finite number. An argument is checked when the call runs.
 
 A pipeline update cannot use `$project` (it removes the fields it leaves out), and `$unset` of a list element (`items.0`)

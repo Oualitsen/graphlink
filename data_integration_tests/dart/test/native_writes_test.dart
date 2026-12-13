@@ -163,4 +163,21 @@ void main() {
     expect(await client.mutations.takeJob(status: JobStatus.done), isNull);
     expect(await db.collection('jobs').count(), 2);
   });
+
+  test('a literal null in a native set clears the field', () async {
+    final job = await stored(db, 'jobs', {'rank': 1});
+    await db.collection('jobs').updateOne({'_id': job['_id']}, {r'$set': {'worker': 'w1'}});
+    await client.mutations.unassign(id: (job['_id'] as ObjectId).oid, status: JobStatus.done);
+    final after = await stored(db, 'jobs', {'_id': job['_id']});
+    expect(after.containsKey('worker'), isTrue);
+    expect(after['worker'], isNull);
+    expect(after['status'], 'DONE');
+  });
+
+  test('a native delete with a literal null deletes only the matching documents', () async {
+    await db.collection('orders').updateOne({'_id': first}, {r'$set': {'paidAt': DateTime.parse(at)}});
+    expect((await client.mutations.purgeUnpaid(status: OrderStatus.new_)).deleted, 1);
+    expect((await current())['status'], 'NEW');
+    expect(await db.collection('orders').count(), 2);
+  });
 }

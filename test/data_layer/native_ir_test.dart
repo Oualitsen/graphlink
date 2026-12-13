@@ -397,8 +397,12 @@ void main() {
       };
       const bad = {
         'oid': ['"xyz"', '"65f10000000000000000000"', '5'],
-        'date': ['"yesterday"', '"2026-01-01"', '"2026-01-01T10:00:00"', '5', '{"\$numberLong": "x"}'],
-        'numberDecimal': ['"abc"', '5', '""'],
+        'date': [
+          '"yesterday"', '"2026-01-01"', '"2026-01-01T10:00:00"', '5', '{"\$numberLong": "x"}',
+          '"2026-02-30T00:00:00Z"', '"2026-01-01t10:00:00Z"', '"2026-01-01T10:00:00z"', '"2026-01-01T10:00:00.1234Z"',
+          '{"\$numberLong": "253402300800000"}', '{"\$numberLong": "-62167219200001"}',
+        ],
+        'numberDecimal': ['"abc"', '5', '""', '"1.0000000000000000000000000000000000001"', '"12345678901234567890123456789012345"', '"1e7000"', '"1e-7000"'],
         'numberInt': ['"2147483648"', '"1.5"', '5'],
         'numberDouble': ['"abc"', '"Infinity"', '"NaN"', '5'],
       };
@@ -412,6 +416,15 @@ void main() {
           expect(() => parse(filter(entry.key, value)), throwsA(isA<ParseException>()), reason: '\$${entry.key} $value');
         }
       }
+    });
+
+    test('a date in milliseconds is rewritten as its date text', () {
+      String filter(String milliseconds) =>
+          'a: [Order!]! @glData(native: """{ "find": "orders", "filter": { "x": {"\$gte": {"\$date": {"\$numberLong": "$milliseconds"}}} } }""")';
+      Object? written(String milliseconds) => (operation(parse(filter(milliseconds)), 'a').template['filter'] as Map)['x'];
+      expect(written('86400000'), {r'$gte': {r'$date': '1970-01-02T00:00:00Z'}});
+      expect(written('1767261600123'), {r'$gte': {r'$date': '2026-01-01T10:00:00.123Z'}});
+      expect(written('-62167219200000'), {r'$gte': {r'$date': '0000-01-01T00:00:00Z'}});
     });
 
     test('the allow-empty-filter directive', () {

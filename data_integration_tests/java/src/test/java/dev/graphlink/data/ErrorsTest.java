@@ -138,4 +138,31 @@ class ErrorsTest {
         assertEquals(dev.graphlink.data.complex.client.GLDbErrorKind.DATABASE, error.getKind());
         assertTrue(error.getCause() instanceof MongoException);
     }
+
+    @Test
+    void aDecimalBeyond34DigitsIsRefused() {
+        for (String value : new String[] {"1.0000000000000000000000000000000000001", "12345678901234567890123456789012345", "1e7000", "1e-7000"}) {
+            assertEquals(GLDbErrorKind.INVALID_ARGUMENT, assertThrows(GLDbException.class, () -> GLStore.decimal(value)).getKind());
+        }
+        assertEquals(1, GLStore.decimal("1.000000000000000000000000000000000").size());
+    }
+
+    @Test
+    void aDateWithALowercaseTOrZIsRefused() {
+        for (String value : new String[] {"2026-01-01t10:00:00Z", "2026-01-01T10:00:00z"}) {
+            GLDbException error = assertThrows(GLDbException.class, () -> GLStore.date(value));
+            assertEquals(GLDbErrorKind.INVALID_ARGUMENT, error.getKind());
+            assertTrue(error.getMessage().contains("T and Z"));
+        }
+    }
+
+    @Test
+    void aMalformedTagSentToTheAdapterIsAnInvalidArgument() {
+        java.util.Map<String, Object> command = new java.util.LinkedHashMap<>();
+        command.put("find", "x");
+        command.put("filter", Collections.singletonMap("at", Collections.singletonMap("$date", Collections.singletonMap("x", 1))));
+        GLDbException error = assertThrows(GLDbException.class,
+                () -> new dev.graphlink.data.users.adapters.GLMongoAdapter(database).execute(command));
+        assertEquals(GLDbErrorKind.INVALID_ARGUMENT, error.getKind());
+    }
 }

@@ -222,3 +222,33 @@ func TestNativeWritesRemovesAndReturnsTheDocument(t *testing.T) {
 	}
 	equal(t, int64(2), w.count(t, "jobs", bson.M{}))
 }
+
+func TestNativeWritesALiteralNullInANativeSetClearsTheField(t *testing.T) {
+	w := nativeWrites(t)
+	var job bson.M
+	if err := w.database.Collection("jobs").FindOne(ctx, bson.M{"rank": 1}).Decode(&job); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.database.Collection("jobs").UpdateOne(ctx, bson.M{"_id": job["_id"]}, bson.M{"$set": bson.M{"worker": "w1"}}); err != nil {
+		t.Fatal(err)
+	}
+	must[db.GlUpdateResult](t)(w.client.Mutations.Unassign(ctx, job["_id"].(bson.ObjectID).Hex(), p(db.JobStatusDone)))
+	var after bson.M
+	if err := w.database.Collection("jobs").FindOne(ctx, bson.M{"_id": job["_id"]}).Decode(&after); err != nil {
+		t.Fatal(err)
+	}
+	if value, present := after["worker"]; !present || value != nil {
+		t.Fatalf("expected worker to be null, got %v (present %v)", value, present)
+	}
+	equal(t, "DONE", after["status"].(string))
+}
+
+func TestNativeWritesANativeDeleteWithALiteralNullDeletesOnlyTheMatchingDocuments(t *testing.T) {
+	w := nativeWrites(t)
+	if _, err := w.database.Collection("orders").UpdateOne(ctx, bson.M{"_id": w.first}, bson.M{"$set": bson.M{"paidAt": writeDate(writeAt)}}); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, int64(1), must[db.GlDeleteResult](t)(w.client.Mutations.PurgeUnpaid(ctx, db.OrderStatusNew)).Deleted)
+	equal(t, int64(1), w.count(t, "orders", bson.M{"status": "NEW", "_id": w.first}))
+	equal(t, int64(2), w.count(t, "orders", bson.M{}))
+}

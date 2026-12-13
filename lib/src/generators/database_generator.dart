@@ -15,7 +15,6 @@ import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/serializers/client_serializers/go/go_client_serializer.dart';
 import 'package:graphlink/src/serializers/client_serializers/python/python_client_serializer.dart';
-import 'package:graphlink/src/serializers/client_serializers/swift/swift_client_constants.dart';
 import 'package:graphlink/src/serializers/client_serializers/swift/swift_client_serializer.dart';
 import 'package:graphlink/src/serializers/client_serializers/typescript/typescript_client_serializer.dart';
 import 'package:graphlink/src/serializers/dart/dart_serializer.dart';
@@ -496,7 +495,7 @@ void _swift(GLParser parser, GeneratorConfig config, SwiftClientConfig swift, _D
   void runtime(String fileName, GLClassModel model) => output.add('Client', fileName, serializer.serializeGlClass(model));
   runtime('GraphLinkJson.swift', client.generateJsonFile());
   runtime('GraphLinkDecode.swift', client.generateDecodeFile());
-  runtime('GraphLinkDecodeError.swift', const GLClassModel(body: swiftGraphLinkDecodeError));
+  runtime('GraphLinkDecodeError.swift', const GLClassModel(body: swiftDbException));
   output.add('Client', 'GLStore.swift', 'import Foundation\n$swiftStoreRuntime');
 }
 

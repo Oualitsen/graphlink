@@ -608,17 +608,15 @@ extension GLGrammarNativeExtension on GLParser {
     if (key == r'$numberDecimal' && !(text != null && RegExp(number).hasMatch(text))) {
       fail('\$numberDecimal takes a decimal number, written as a string');
     }
+    if (key == r'$numberDecimal' && !_fitsDecimal128(text!)) {
+      fail('\$numberDecimal "$text" does not fit a 128-bit decimal (34 digits)');
+    }
     if (key == r'$oid' && !(text != null && RegExp(r'^[0-9a-fA-F]{24}$').hasMatch(text))) {
       fail('\$oid takes 24 hexadecimal digits, written as a string');
     }
-    if (key == r'$date' && !(value is Map && value.length == 1 && value.containsKey(r'$numberLong'))) {
-      final shaped = text != null &&
-          RegExp(r'^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$').hasMatch(text) &&
-          DateTime.tryParse(text) != null;
-      if (!shaped) {
-        fail('\$date takes a date as RFC 3339 with an offset (Z or +hh:mm), written as a string, '
-            'or a {"\$numberLong": "<milliseconds>"}');
-      }
+    if (key == r'$date' && !_isStoredDate(value)) {
+      fail('\$date takes a date as RFC 3339 in upper case with an offset (Z or +hh:mm) and milliseconds at most, '
+          'in the calendar, written as a string, or a {"\$numberLong": "<milliseconds>"} within the years 0000 to 9999');
     }
   }
 
@@ -671,9 +669,54 @@ extension GLGrammarNativeExtension on GLParser {
 
   /// A node that is only `{"$gl": name}` stays as it is; the others are copied.
   Object? _withSlots(Object? node) {
+    final instant = node is Map ? _dateOfMilliseconds(node) : null;
+    if (instant != null) return {r'$date': instant};
     if (node is Map) return {for (final entry in node.entries) entry.key as String: _withSlots(entry.value)};
     if (node is List) return [for (final element in node) _withSlots(element)];
     return node;
+  }
+
+  static const _firstMillisecond = -62167219200000;
+  static const _lastMillisecond = 253402300799999;
+
+  /// `{"$date": {"$numberLong": "<ms>"}}` as the date text every adapter reads; null for anything else.
+  String? _dateOfMilliseconds(Map node) {
+    final content = node[r'$date'];
+    if (node.length != 1 || content is! Map || content.length != 1) return null;
+    final text = content[r'$numberLong'];
+    if (text is! String || !RegExp(r'^-?\d+$').hasMatch(text)) return null;
+    final milliseconds = BigInt.parse(text);
+    if (milliseconds < BigInt.from(_firstMillisecond) || milliseconds > BigInt.from(_lastMillisecond)) return null;
+    final date = DateTime.fromMillisecondsSinceEpoch(milliseconds.toInt(), isUtc: true);
+    String pad(int value, int width) => value.toString().padLeft(width, '0');
+    final fraction = date.millisecond == 0 ? '' : '.${pad(date.millisecond, 3)}';
+    return '${pad(date.year, 4)}-${pad(date.month, 2)}-${pad(date.day, 2)}T'
+        '${pad(date.hour, 2)}:${pad(date.minute, 2)}:${pad(date.second, 2)}${fraction}Z';
+  }
+
+  bool _isStoredDate(Object? value) {
+    final parts = value is String
+        ? RegExp(r'^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,3})?(Z|[+-](\d{2}):(\d{2}))$').firstMatch(value)
+        : null;
+    if (parts == null) return false;
+    int at(int group) => int.parse(parts[group]!);
+    final year = at(1), month = at(2), day = at(3);
+    final leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    final lengths = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    if (month < 1 || month > 12 || day < 1 || day > lengths[month - 1]) return false;
+    if (at(4) > 23 || at(5) > 59 || at(6) > 59) return false;
+    return parts[9] == null || (at(9) <= 23 && at(10) <= 59);
+  }
+
+  bool _fitsDecimal128(String text) {
+    final match = RegExp(r'^[+-]?(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$').firstMatch(text);
+    if (match == null) return false;
+    final fraction = match[2] ?? '';
+    final digits = '${match[1]}$fraction'.replaceFirst(RegExp('^0+'), '');
+    final exponent = int.tryParse(match[3] ?? '0');
+    if (digits.length > 34 || exponent == null) return false;
+    final lastDigit = exponent - fraction.length;
+    return lastDigit >= -6176 && lastDigit <= 6111;
   }
 
   GLNativeCommand _commandOf(Map<String, Object?> template, Never Function(String) fail) {

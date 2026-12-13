@@ -165,7 +165,7 @@ class SwiftSerializer extends GLSerializer with JsonExpressions {
         if (unknown != null)
           codeGenUtils.ifStatement(
             condition: 'self == .${unknown.codeName}',
-            ifBlockStatements: ['throw GraphLinkDecodeError("${def.codeName}.${unknown.codeName} cannot be stored")'],
+            ifBlockStatements: ['throw GLDbException("${def.codeName}.${unknown.codeName} cannot be stored", kind: .invalidArgument)'],
           ),
         'return rawValue',
       ],
@@ -583,6 +583,9 @@ class SwiftSerializer extends GLSerializer with JsonExpressions {
 
   @override
   String readTagged(GLStoreTag tag, String json) => 'try ${super.readTagged(tag, json)}';
+
+  @override
+  String writeTagged(GLStoreTag tag, String value) => 'try ${super.writeTagged(tag, value)}';
 
   // ── fromJson ────────────────────────────────────────────────────────────────
 

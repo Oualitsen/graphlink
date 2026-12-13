@@ -123,4 +123,17 @@ class NativeQueriesTest {
         assertEquals(3, client.queries.paidOrNew(Arrays.asList(OrderStatus.PAID, OrderStatus.NEW)).size());
         assertEquals(4, client.queries.paidOrNew(null).size());
     }
+
+    @Test
+    void aLiteralNullInANativeFilterIsKept() {
+        assertEquals(Arrays.asList(5.0), totals(client.queries.unpaidOf("c1")));
+        assertEquals(Arrays.asList(5.0), totals(client.queries.unpaid()));
+    }
+
+    @Test
+    void aNativeDateLiteralInMillisecondsRuns() {
+        List<Double> totals = new java.util.ArrayList<>(totals(client.queries.paidFromFebruary()));
+        Collections.sort(totals);
+        assertEquals(Arrays.asList(7.0, 30.0), totals);
+    }
 }

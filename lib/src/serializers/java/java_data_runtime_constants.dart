@@ -44,6 +44,7 @@ import java.util.Set;
 public final class GLDbBinder {
     private static final String SLOT = "$gl";
     private static final String LITERAL = "$glLiteral";
+    private static final Object ABSENT = new Object();
 
     private GLDbBinder() {
     }
@@ -52,7 +53,7 @@ public final class GLDbBinder {
         Map<String, Object> command = new LinkedHashMap<>();
         for (Map.Entry<String, Object> entry : template.entrySet()) {
             Object value = resolve(entry.getValue(), variables);
-            if (value != null) {
+            if (value != ABSENT) {
                 command.put(entry.getKey(), value);
             }
         }
@@ -65,21 +66,24 @@ public final class GLDbBinder {
             Map<?, ?> node = (Map<?, ?>) value;
             if (node.containsKey(SLOT)) {
                 Object found = lookup(variables, (String) node.get(SLOT));
-                return found != null && node.containsKey(LITERAL) ? Collections.singletonMap("$literal", found) : found;
+                if (found == null) {
+                    return ABSENT;
+                }
+                return node.containsKey(LITERAL) ? Collections.singletonMap("$literal", found) : found;
             }
             Map<String, Object> bound = bind((Map<String, Object>) value, variables);
-            return bound.isEmpty() && !node.isEmpty() ? null : bound;
+            return bound.isEmpty() && !node.isEmpty() ? ABSENT : bound;
         }
         if (value instanceof List) {
             List<?> items = (List<?>) value;
             List<Object> bound = new ArrayList<>();
             for (Object item : items) {
                 Object resolved = resolve(item, variables);
-                if (resolved != null) {
+                if (resolved != ABSENT) {
                     bound.add(resolved);
                 }
             }
-            return bound.isEmpty() && !items.isEmpty() ? null : bound;
+            return bound.isEmpty() && !items.isEmpty() ? ABSENT : bound;
         }
         return value;
     }
@@ -804,6 +808,7 @@ import org.bson.types.Decimal128;
 import org.bson.types.ObjectId;
 
 import java.math.BigDecimal;
+import java.time.DateTimeException;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Date;
@@ -827,8 +832,10 @@ public class GLMongoAdapter implements GLDbAdapter {
             throw error;
         } catch (MongoException error) {
             throw new GLDbException(error.getMessage(), kind(error), error);
-        } catch (IllegalArgumentException error) {
+        } catch (IllegalArgumentException | DateTimeException | ClassCastException error) {
             throw new GLDbException(error.getMessage(), GLDbErrorKind.INVALID_ARGUMENT, error);
+        } catch (RuntimeException error) {
+            throw new GLDbException(String.valueOf(error.getMessage()), GLDbErrorKind.DATABASE, error);
         }
     }
 

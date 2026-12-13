@@ -183,4 +183,23 @@ class NativeWritesTest {
         assertNull(client.mutations.takeJob(JobStatus.DONE))
         assertEquals(2L, jobs.countDocuments())
     }
+
+    @Test
+    fun aLiteralNullInANativeSetClearsTheField() = io {
+        val job = jobs.find(Document("rank", 1)).first()
+        jobs.updateOne(Document("_id", job["_id"]), Document("\$set", Document("worker", "w1")))
+        client.mutations.unassign((job["_id"] as ObjectId).toHexString(), JobStatus.DONE)
+        val after = jobs.find(Document("_id", job["_id"])).first()
+        assertEquals(true, after.containsKey("worker"))
+        assertNull(after["worker"])
+        assertEquals("DONE", after.getString("status"))
+    }
+
+    @Test
+    fun aNativeDeleteWithALiteralNullDeletesOnlyTheMatchingDocuments() = io {
+        orders.updateOne(Document("_id", firstId), Document("\$set", Document("paidAt", date(AT))))
+        assertEquals(1L, client.mutations.purgeUnpaid(OrderStatus.NEW).deleted)
+        assertEquals("NEW", stored().getString("status"))
+        assertEquals(2L, orders.countDocuments())
+    }
 }
