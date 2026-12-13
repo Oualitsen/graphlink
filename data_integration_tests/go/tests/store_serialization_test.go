@@ -87,7 +87,28 @@ func wire(t *testing.T, write func() (generated.JsonObject, error)) doc {
 	}
 	var result doc
 	parse(t, data, &result)
-	return result
+	return untagLong(result).(doc)
+}
+
+func untagLong(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		if text, ok := x["$numberLong"].(string); ok && len(x) == 1 {
+			return json.Number(text)
+		}
+		out := doc{}
+		for key, item := range x {
+			out[key] = untagLong(item)
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, item := range x {
+			out[i] = untagLong(item)
+		}
+		return out
+	}
+	return v
 }
 
 // A missing key equals a null one, and numbers compare by value.

@@ -230,7 +230,7 @@ public final class GLDbBinder {
                 }
             } else if (!key.startsWith("$")) {
                 boolean tag = value instanceof Map && ((Map<?, ?>) value).size() == 1
-                        && Arrays.asList("$oid", "$date", "$numberDecimal").contains(((Map<?, ?>) value).keySet().iterator().next());
+                        && Arrays.asList("$oid", "$date", "$numberDecimal", "$numberLong").contains(((Map<?, ?>) value).keySet().iterator().next());
                 boolean operators = value instanceof Map && !tag && !((Map<?, ?>) value).isEmpty()
                         && ((Map<?, ?>) value).keySet().stream().allMatch(name -> ((String) name).startsWith("$"));
                 if (!operators || ((Map<?, ?>) value).get("$eq") != null) {
@@ -1130,6 +1130,9 @@ public class GLMongoAdapter implements GLDbAdapter {
                 }
                 if ("$numberDecimal".equals(only.getKey())) {
                     return new Decimal128(new BigDecimal((String) only.getValue()));
+                }
+                if ("$numberLong".equals(only.getKey())) {
+                    return Long.parseLong((String) only.getValue());
                 }
             }
             return document(map);

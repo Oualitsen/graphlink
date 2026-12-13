@@ -65,7 +65,17 @@ private func cases(_ section: String) throws -> [Case] {
 
 /// Through JSON text, as an adapter or an API would see the map.
 private func wire(_ value: Doc) throws -> Doc {
-    try GraphLinkJson.decode(GraphLinkJson.encode(value))
+    untagLong(try GraphLinkJson.decode(GraphLinkJson.encode(value))) as! Doc
+}
+
+/// A Long tag reads as its number, as the driver returns it.
+private func untagLong(_ value: Any?) -> Any? {
+    if let map = value as? [String: Any?] {
+        if map.count == 1, let text = map["$numberLong"] as? String, let number = Int64(text) { return number }
+        return map.mapValues { untagLong($0) }
+    }
+    if let list = value as? [Any?] { return list.map { untagLong($0) } }
+    return value
 }
 
 /// A missing key equals a null one; booleans are not numbers.

@@ -315,7 +315,8 @@ public final class GLStore {
     }
 
     public static Object wide(Object value) {
-        return whole(value);
+        Object whole = whole(value);
+        return whole == null ? null : tag("$numberLong", String.valueOf(((Number) whole).longValue()));
     }
 
     public static Object readWide(Object value) {
@@ -476,7 +477,7 @@ object GLStore {
 
     fun readWhole(value: Any?): Any? = whole(value)
 
-    fun wide(value: Any?): Any? = whole(value)
+    fun wide(value: Any?): Any? = whole(value)?.let { tag("\$numberLong", (it as Number).toLong().toString()) }
 
     fun readWide(value: Any?): Any? = whole(value)
 
@@ -863,7 +864,7 @@ public enum GLStore {
 
     public static func readWhole(_ value: Any??) throws -> Any? { glPresent(value) }
 
-    public static func wide(_ value: Any??) -> Any? { glPresent(value) }
+    public static func wide(_ value: Any??) -> Any? { tag("$numberLong", glPresent(value).map { "\($0)" }) }
 
     public static func readWide(_ value: Any??) throws -> Any? { glPresent(value) }
 
@@ -1040,7 +1041,16 @@ func GLStoreReadReal(value any) (any, error) { return GLStoreReal(value) }
 
 func GLStoreReadWhole(value any) (any, error) { return GLStoreWhole(value) }
 
-func GLStoreWide(value any) (any, error) { return GLStoreWhole(value) }
+func GLStoreWide(value any) (any, error) {
+	whole, err := GLStoreWhole(value)
+	if err != nil || whole == nil {
+		return nil, err
+	}
+	if number, ok := whole.(float64); ok {
+		return glTagValue("$numberLong", strconv.FormatFloat(number, 'f', 0, 64))
+	}
+	return glTagValue("$numberLong", fmt.Sprint(whole))
+}
 
 func GLStoreReadWide(value any) (any, error) { return GLStoreWhole(value) }
 
