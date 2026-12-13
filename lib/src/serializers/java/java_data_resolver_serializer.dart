@@ -102,18 +102,17 @@ class JavaDataResolverSerializer {
   }
 
   /// The value of [field] in the stored map [map], decoded; null when it has none.
-  String _read(GLField field, String map) {
+  String _read(GLField field, String map, String path) {
     final value = '$map.get("${serializer.grammar.storedNameOf(field)}")';
     return serializer.codeGenUtils.ternaryOp(
         condition: '$value == null',
         positiveStatement: 'null',
-        negativeStatement:
-            serializer.inStoreForm(() => serializer.forField(field, () => serializer.fromJsonExpr(field.type, value))));
+        negativeStatement: 'GLStore.field("$path", $value, () -> ${serializer.inStoreForm(() => serializer.forField(field, () => serializer.fromJsonExpr(field.type, value)))})');
   }
 
   /// The key of one stored document, null when a part of it is.
   String _key(GLResolver resolver) {
-    final parts = [for (final field in resolver.keyFields) _read(field, 'document')];
+    final parts = [for (final field in resolver.keyFields) _read(field, 'document', resolver.keyPathOf(field))];
     return resolver.keyClassName == null ? parts.single : '${resolver.keyClassName}.of(${parts.join(', ')})';
   }
 
@@ -167,8 +166,8 @@ class JavaDataResolverSerializer {
     final encoded = serializer.inStoreForm(() => serializer.forField(
         matched, () => serializer.toJsonExpr(GLType.makeNonNull(matched.type), 'key', context: null)));
     final group = relation.many
-        ? 'GLResolving.groupMany(rows, row -> ${_read(matched, 'row')})'
-        : 'GLResolving.groupOne(rows, row -> ${_read(matched, 'row')}, "${resolver.entity.token}.${resolver.field.name.token}")';
+        ? 'GLResolving.groupMany(rows, row -> ${_read(matched, 'row', relation.matchedPath)})'
+        : 'GLResolving.groupOne(rows, row -> ${_read(matched, 'row', relation.matchedPath)}, "${resolver.entity.token}.${resolver.field.name.token}")';
     return serializer.codeGenUtils.createMethod(
         returnType: 'private Map<${_keyType(resolver)}, Object>',
         methodName: 'read_$name',

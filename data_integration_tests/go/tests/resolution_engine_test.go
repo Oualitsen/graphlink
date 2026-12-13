@@ -211,3 +211,23 @@ func TestResolutionEngineLetsARecursionThatEndsGoThrough(t *testing.T) {
 	}
 	equal(t, "lead", found[0].Reports[0].Name)
 }
+
+func TestResolutionEngineAStoredKeyOfTheWrongTypeIsDecode(t *testing.T) {
+	f := engineClient(t)
+	oid, _ := bson.ObjectIDFromHex(f.ann)
+	for _, stored := range []any{oid, 5, bson.M{"a": 1}, bson.A{1}} {
+		if _, err := f.database.Collection("orders").DeleteMany(ctx, bson.M{}); err != nil {
+			t.Fatal(err)
+		}
+		f.insert("orders", bson.M{"user_id": stored, "total": 1})
+		_, err := f.client.Queries.OrderUsers(ctx, nil)
+		var failure *db.GLDbError
+		if !errors.As(err, &failure) {
+			t.Fatalf("expected a *GLDbError for %v, got %T: %v", stored, err, err)
+		}
+		equal(t, db.GLDbDecode, failure.Kind)
+		if !strings.Contains(failure.Message, "user_id") {
+			t.Fatalf("the message does not name user_id: %s", failure.Message)
+		}
+	}
+}

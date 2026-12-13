@@ -690,12 +690,12 @@ class KotlinDataSerializer {
           if (field.type.isList) return [_decodeAll(resultType!, resolved('GLDbBinder.documents(result)'))];
           return _decodeFirst(projection, resultType!, resolved('documents'), 'more than one result');
         }
-        final element = field.type is GLListType ? (field.type as GLListType).type : field.type;
         final context = field.type.token == 'ID'
             ? grammar.idFieldOf(operation.entity)
-            : GLField(name: field.name, type: element, arguments: [], directives: []);
-        final read = serializer.inStoreForm(() => serializer.forField(context, () => serializer.fromJsonExpr(element, 'value')));
-        return ['return ${KotlinCodeGenUtils.mapCall(receiver: '(result["values"] as List<*>)', param: 'value', body: read)}'];
+            : GLField(name: field.name, type: field.type, arguments: [], directives: []);
+        const values = 'result["values"]';
+        final read = serializer.inStoreForm(() => serializer.forField(context, () => serializer.fromJsonExpr(field.type, values)));
+        return ['return GLStore.field("${operation.valuesPath}", $values) { $read }'];
     }
   }
 

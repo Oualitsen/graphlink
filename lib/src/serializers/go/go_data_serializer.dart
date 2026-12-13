@@ -811,7 +811,7 @@ class GoDataSerializer {
         final context = field.type.token == 'ID'
             ? grammar.idFieldOf(operation.entity)
             : GLField(name: field.name, type: element, arguments: [], directives: []);
-        return ['return glList(${serializer.storeDecoder(element, field: context)})(result["values"])'];
+        return ['return GLDbValues(${_literal(projection.operation.valuesPath!)}, glList(${serializer.storeDecoder(element, field: context)}))(result["values"])'];
     }
   }
 
@@ -844,18 +844,20 @@ class GoDataSerializer {
     ]);
   }
 
-  String _keyPart(GLField field) =>
-      'GLDbKeyPart(document, ${_literal(grammar.storedNameOf(field))}, ${serializer.storeDecoder(_required(field.type), field: field)})';
+  String _keyPart(GLResolver resolver, GLField field) =>
+      'GLDbKeyPart(document, ${_literal(resolver.entity.token)}, ${_literal(grammar.storedNameOf(field))}, '
+      '${serializer.storeDecoder(_required(field.type), field: field)})';
 
   String _key(GLResolver resolver) {
     if (resolver.keyClassName == null) {
       final field = resolver.keyFields.single;
-      return 'GLDbKey(${_literal(grammar.storedNameOf(field))}, ${serializer.storeDecoder(_required(field.type), field: field)})';
+      return 'GLDbKey(${_literal(resolver.entity.token)}, ${_literal(grammar.storedNameOf(field))}, '
+          '${serializer.storeDecoder(_required(field.type), field: field)})';
     }
     final name = resolver.keyClassName!;
     return _utils.functionLiteral(['document $_doc'], [
       for (final field in resolver.keyFields) ...[
-        '${field.codeName.firstLow}, found, err := ${_keyPart(field)}',
+        '${field.codeName.firstLow}, found, err := ${_keyPart(resolver, field)}',
         _utils.ifStatement(condition: 'err != nil || !found', ifBlockStatements: ['return $name{}, false, err']),
       ],
       'return $name{${resolver.keyFields.map((f) => '${f.codeName}: ${f.codeName.firstLow}').join(', ')}}, true, nil',
@@ -900,7 +902,7 @@ class GoDataSerializer {
     final relation = resolver.relation!;
     final matched = relation.matchedField;
     final key = _keyType(resolver);
-    final decode = 'GLDbKey(${_literal(grammar.storedNameOf(matched))}, '
+    final decode = 'GLDbKey(${_literal(relation.target.token)}, ${_literal(grammar.storedNameOf(matched))}, '
         '${serializer.storeDecoder(_required(matched.type), field: matched)})';
     final group = relation.many
         ? 'GLResolveGroupMany(rows, $decode)'

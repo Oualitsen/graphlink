@@ -6,6 +6,8 @@ query revenueByCustomer($since: DateTime!) { revenueByCustomer(since: $since) { 
 
 query usedStatuses { usedStatuses }
 
+query usedCustomers { usedCustomers }
+
 query paidCount($since: DateTime!) { paidCount(since: $since) }
 
 query orderById($id: ID!) { orderById(id: $id) { id total } }

@@ -67,6 +67,16 @@ void main() {
       expect(parser.dataOperationOf(parser.types['Query']!.getFieldByName('a')!)!.kind, GLOperationKind.native);
     });
 
+    test('a distinct names its values by the operation, a find has no values', () {
+      final parser = parse(r'''
+  a: [Order!]! @glData(native: """{ "find": "orders" }""")
+  c: [Status!]! @glData(native: """{ "distinct": "orders", "key": "status" }""")
+''');
+      String? valuesPath(String name) => parser.dataOperationOf(parser.types['Query']!.getFieldByName(name)!)!.valuesPath;
+      expect(valuesPath('c'), 'c');
+      expect(valuesPath('a'), isNull);
+    });
+
     test('a slot in an expression place is marked, one in a value place is not', () {
       final parser = parse(r'''
   a(customer: String!): [Order!]! @glData(native: """{ "find": "orders", "filter": { "customerId": {"$gl": "customer"} } }""")

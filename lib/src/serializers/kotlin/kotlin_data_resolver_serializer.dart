@@ -84,18 +84,17 @@ class KotlinDataResolverSerializer {
   }
 
   /// The value of [field] in the stored map [map], decoded; null when it has none.
-  String _read(GLField field, String map) {
+  String _read(GLField field, String map, String path) {
     final value = '$map["${serializer.grammar.storedNameOf(field)}"]';
     return _utils.ternaryOp(
         condition: '$value == null',
         positiveStatement: 'null',
-        negativeStatement:
-            serializer.inStoreForm(() => serializer.forField(field, () => serializer.fromJsonExpr(field.type, value))));
+        negativeStatement: 'GLStore.field("$path", $value) { ${serializer.inStoreForm(() => serializer.forField(field, () => serializer.fromJsonExpr(field.type, value)))} }');
   }
 
   /// The key of one stored document, null when a part of it is.
   String _key(GLResolver resolver) {
-    final parts = [for (final field in resolver.keyFields) _read(field, 'document')];
+    final parts = [for (final field in resolver.keyFields) _read(field, 'document', resolver.keyPathOf(field))];
     return resolver.keyClassName == null ? parts.single : '${resolver.keyClassName}.of(${parts.join(', ')})';
   }
 
@@ -155,9 +154,9 @@ class KotlinDataResolverSerializer {
     final encoded = serializer.inStoreForm(() => serializer.forField(
         matched, () => serializer.toJsonExpr(GLType.makeNonNull(matched.type), 'key', context: null)));
     final group = relation.many
-        ? 'GLResolving.groupMany(rows) { row -> ${_read(matched, 'row')} }'
+        ? 'GLResolving.groupMany(rows) { row -> ${_read(matched, 'row', relation.matchedPath)} }'
         : 'GLResolving.groupOne(rows, "${resolver.entity.token}.${resolver.field.name.token}") '
-            '{ row -> ${_read(matched, 'row')} }';
+            '{ row -> ${_read(matched, 'row', relation.matchedPath)} }';
     return 'private ${_utils.suspendFun(
       name: _readName(projection, step),
       arguments: ['keys: List<${_keyType(resolver)}>'],

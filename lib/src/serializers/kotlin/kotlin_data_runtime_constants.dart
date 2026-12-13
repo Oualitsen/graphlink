@@ -602,11 +602,9 @@ open class GLMongoAdapter(private val database: MongoDatabase) : GLDbAdapter {
             return mapOf("documents" to rows(aggregated))
         }
         if (command.containsKey("distinct")) {
-            val values = collection(command, "distinct")
-                .distinct(command["key"] as String, query(command), BsonValue::class.java)
-                .map { fromBson(value(it)) }
-                .toList()
-            return mapOf("values" to values)
+            val reply = database.runCommand<BsonDocument>(
+                Document("distinct", command["distinct"]).append("key", command["key"]).append("query", query(command)))
+            return mapOf("values" to reply.getArray("values").map { fromBson(value(it)) })
         }
         if (command.containsKey("count")) {
             val options = CountOptions()
@@ -689,8 +687,9 @@ open class GLMongoAdapter(private val database: MongoDatabase) : GLDbAdapter {
         return ordered
     }
 
-    private fun value(value: BsonValue): Any? =
-        DocumentCodec().decode(BsonDocument("value", value).asBsonReader(), DecoderContext.builder().build())["value"]
+    private fun value(value: BsonValue?): Any? =
+        if (value == null || value.isNull) null
+        else DocumentCodec().decode(BsonDocument("value", value).asBsonReader(), DecoderContext.builder().build())["value"]
 
     private fun document(map: Map<*, *>): Document {
         val document = Document()

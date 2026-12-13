@@ -2,6 +2,8 @@ package dev.graphlink.data
 
 import dev.graphlink.data.nativeq.adapters.GLMongoAdapter
 import dev.graphlink.data.nativeq.client.GraphLinkDataClient
+import dev.graphlink.data.nativeq.client.GLDbErrorKind
+import dev.graphlink.data.nativeq.client.GLDbException
 import dev.graphlink.data.nativeq.enums.OrderStatus
 import kotlinx.coroutines.runBlocking
 import org.bson.Document
@@ -14,6 +16,7 @@ import java.util.Date
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** Operations whose command is written in the schema (`@glData(native: ...)`), against a real MongoDB. */
 class NativeQueriesTest {
@@ -101,5 +104,20 @@ class NativeQueriesTest {
     @Test
     fun aNativeDateLiteralInMillisecondsRuns() = io {
         assertEquals(listOf(7.0, 30.0), client.queries.paidFromFebruary().map { it.total }.sorted())
+    }
+
+    @Test
+    fun aDistinctValueOfTheWrongTypeIsDecode() = io {
+        val cases = listOf(Triple("usedCustomers", "customerId", 5), Triple("usedCustomers", "customerId", null), Triple("usedStatuses", "status", 5))
+        for ((query, field, bad) in cases) {
+            val id = ObjectId()
+            database.getCollection("orders", Document::class.java).insertOne(order(id, "c9", "PAID", 1.0, null).append(field, bad))
+            val error = assertThrows<GLDbException> {
+                if (query == "usedCustomers") client.queries.usedCustomers() else client.queries.usedStatuses()
+            }
+            assertEquals(GLDbErrorKind.DECODE, error.kind)
+            assertTrue(error.message!!.contains(query), error.message)
+            database.getCollection("orders", Document::class.java).deleteOne(Document("_id", id))
+        }
     }
 }

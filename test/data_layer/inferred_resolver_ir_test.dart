@@ -95,6 +95,23 @@ void main() {
     });
   });
 
+  group('key paths', () {
+    test('the key of the parent is named by its entity and field', () {
+      final r = resolver('Order', 'user');
+      expect([for (final f in r.keyFields) r.keyPathOf(f)], ['Order.userId']);
+    });
+
+    test('a key of several fields has one path per field', () {
+      final r = resolver('User', 'stats');
+      expect([for (final f in r.keyFields) r.keyPathOf(f)], ['User.region', 'User.id']);
+    });
+
+    test('the matched field of the rows is named by the target', () {
+      expect(resolver('User', 'orders').relation!.matchedPath, 'Order.userId');
+      expect(resolver('Order', 'user').relation!.matchedPath, 'User.id');
+    });
+  });
+
   group('shapes', () {
     test('to-one: the key is on the declaring type', () {
       expect(describe('Order', 'user'), 'User.id = Order.userId');

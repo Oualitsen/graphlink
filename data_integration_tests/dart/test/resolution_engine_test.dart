@@ -140,4 +140,16 @@ void main() {
     final found = await client.queries.findEmployees(filter: const EmployeeFilter(name: 'boss'));
     expect(found.first.reports!.first.name, 'lead');
   });
+
+  test('a stored key of the wrong type is DECODE', () async {
+    for (final stored in <Object>[ObjectId.fromHexString(ann), 5, {'a': 1}, [1]]) {
+      await db.collection('orders').deleteMany({});
+      await db.collection('orders').insertOne({'user_id': stored, 'total': 1});
+      await expectLater(
+          client.queries.orderUsers(),
+          throwsA(isA<GLDbException>()
+              .having((e) => e.kind, 'kind', GLDbErrorKind.decode)
+              .having((e) => e.message, 'message', contains('userId'))));
+    }
+  });
 }

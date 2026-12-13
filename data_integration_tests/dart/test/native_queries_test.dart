@@ -7,6 +7,7 @@ import 'mongo.dart';
 void main() {
   late GraphLinkDataClient client;
   late ObjectId first;
+  late DbCollection ordersCollection;
 
   setUp(() async {
     final db = await connect('graphlink_dart_native');
@@ -19,6 +20,7 @@ void main() {
       order(ObjectId(), 'c1', 'NEW', 5.5, null),
       order(ObjectId(), 'c2', 'SHIPPED', 7.5, '2026-02-10T00:00:00Z'),
     ]);
+    ordersCollection = db.collection('orders');
     client = GraphLinkDataClient(GLMongoAdapter(db));
   });
 
@@ -78,5 +80,24 @@ void main() {
   test('a native date literal in milliseconds runs', () async {
     final totals = (await client.queries.paidFromFebruary()).map((o) => o.total).toList()..sort();
     expect(totals, [7.5, 30.5]);
+  });
+
+  test('a distinct value of the wrong type is DECODE', () async {
+    final orders = ordersCollection;
+    for (final bad in <List<Object?>>[
+      ['usedCustomers', 'customerId', 5],
+      ['usedCustomers', 'customerId', null],
+      ['usedStatuses', 'status', 5],
+    ]) {
+      final id = ObjectId();
+      await orders.insertOne({'_id': id, 'customerId': 'c9', 'status': 'PAID', 'amount': 1.0, 'paidAt': null, bad[1] as String: bad[2]});
+      final read = bad[0] == 'usedCustomers' ? client.queries.usedCustomers() : client.queries.usedStatuses();
+      await expectLater(
+          read,
+          throwsA(isA<GLDbException>()
+              .having((e) => e.kind, 'kind', GLDbErrorKind.decode)
+              .having((e) => e.message, 'message', contains(bad[0]))));
+      await orders.deleteOne({'_id': id});
+    }
   });
 }

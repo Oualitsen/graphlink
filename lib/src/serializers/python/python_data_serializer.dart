@@ -786,12 +786,12 @@ class PythonDataSerializer {
           if (field.type.isList) return [_decodeAll(type!, resolved('GLDbBinder.documents(result)'))];
           return _decodeFirst(projection, type!, resolved('documents'), 'more than one result');
         }
-        final element = field.type is GLListType ? (field.type as GLListType).type : field.type;
         final context = field.type.token == 'ID'
             ? grammar.idFieldOf(operation.entity)
-            : GLField(name: field.name, type: element, arguments: [], directives: []);
-        final read = serializer.inStoreForm(() => serializer.forField(context, () => serializer.fromJsonExpr(element, 'value')));
-        return ['return ${_utils.listComprehension(expression: read, variable: 'value', iterable: 'result["values"]')}'];
+            : GLField(name: field.name, type: field.type, arguments: [], directives: []);
+        final read = serializer.inStoreForm(() => serializer.forField(
+            context, () => serializer.checkedFromJsonExpr(field.type, 'result["values"]', operation.valuesPath!)));
+        return ['return $read'];
     }
   }
 
@@ -850,14 +850,16 @@ class PythonDataSerializer {
   }
 
   /// The value of [field] in the stored dict [map], decoded; None when it has none.
-  String _read(GLField field, String map) {
+  String _read(GLField field, String map, String path) {
     final value = '$map.get("${grammar.storedNameOf(field)}")';
     return _utils.nullSafe(
-        value, serializer.inStoreForm(() => serializer.forField(field, () => serializer.fromJsonExpr(field.type, value))), true);
+        value,
+        serializer.inStoreForm(() => serializer.forField(field, () => serializer.checkedFromJsonExpr(field.type, value, path))),
+        true);
   }
 
   String _key(GLResolver resolver) {
-    final parts = [for (final field in resolver.keyFields) _read(field, 'document')];
+    final parts = [for (final field in resolver.keyFields) _read(field, 'document', resolver.keyPathOf(field))];
     return resolver.keyClassName == null ? parts.single : '${resolver.keyClassName}.of(${parts.join(', ')})';
   }
 
@@ -900,7 +902,7 @@ class PythonDataSerializer {
     final matched = relation.matchedField;
     final encoded = serializer.inStoreForm(() => serializer.forField(
         matched, () => serializer.toJsonExpr(GLType.makeNonNull(matched.type), 'key', context: null)));
-    final read = _utils.lambda(['row'], _read(matched, 'row'));
+    final read = _utils.lambda(['row'], _read(matched, 'row', relation.matchedPath));
     final group = relation.many
         ? 'GLResolving.group_many(rows, $read)'
         : 'GLResolving.group_one(rows, ${_literal('${resolver.entity.token}.${resolver.field.name.token}')}, $read)';

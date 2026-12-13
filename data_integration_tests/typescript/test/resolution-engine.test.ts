@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, test } from 'vitest';
-import type { Document } from 'mongodb';
+import { ObjectId, type Document } from 'mongodb';
 import { GLMongoAdapter } from '../lib/clients/engine/adapters/gl-mongo-adapter.js';
-import type { GLDbAdapter } from '../lib/clients/engine/client/graph-link-data.js';
+import { GLDbErrorKind, GLDbException, type GLDbAdapter } from '../lib/clients/engine/client/graph-link-data.js';
 import { GraphLinkDataClient } from '../lib/clients/engine/client/graph-link-data-client.js';
 import { GLResolveException } from '../lib/clients/engine/client/graph-link-resolving.js';
 import type { EmployeeResolvers } from '../lib/clients/engine/resolvers/employee-resolvers.js';
@@ -135,5 +135,16 @@ describe('one engine for generated and hand-written resolvers', () => {
     await insert('employees', { name: 'dev', managerId: lead });
     const found = await client.queries.findEmployees({ name: 'boss' });
     expect(found[0].reports![0].name).toBe('lead');
+  });
+
+  test('a stored key of the wrong type is DECODE', async () => {
+    for (const stored of [new ObjectId(ann), 5, { a: 1 }, [1]]) {
+      await database.collection('orders').deleteMany({});
+      await database.collection('orders').insertOne({ user_id: stored, total: 1 });
+      const failure = await client.queries.orderUsers().then(() => undefined, (error) => error);
+      expect(failure).toBeInstanceOf(GLDbException);
+      expect((failure as GLDbException).kind).toBe(GLDbErrorKind.DECODE);
+      expect((failure as GLDbException).message).toContain('userId');
+    }
   });
 });

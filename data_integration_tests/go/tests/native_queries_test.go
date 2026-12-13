@@ -1,7 +1,9 @@
 package tests
 
 import (
+	"errors"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -118,4 +120,34 @@ func TestNativeQueriesANativeDateLiteralInMillisecondsRuns(t *testing.T) {
 	found := totals(must[[]db.Order](t)(client.Queries.PaidFromFebruary(ctx)))
 	sort.Float64s(found)
 	equalSlices(t, []float64{7.5, 30.5}, found)
+}
+
+func TestNativeQueriesADistinctValueOfTheWrongTypeIsDecode(t *testing.T) {
+	database := connect(t, "graphlink_go_native")
+	client := db.NewGraphLinkDataClient(db.NewGLMongoAdapter(database))
+	orders := database.Collection("orders")
+	for _, bad := range []struct {
+		query, field string
+		value        any
+	}{{"usedCustomers", "customerId", 5}, {"usedCustomers", "customerId", nil}, {"usedStatuses", "status", 5}} {
+		id := bson.NewObjectID()
+		document := bson.M{"_id": id, "customerId": "c9", "status": "PAID", "amount": 1.0, "paidAt": nil}
+		document[bad.field] = bad.value
+		must[any](t)(orders.InsertOne(ctx, document))
+		var err error
+		if bad.query == "usedCustomers" {
+			_, err = client.Queries.UsedCustomers(ctx)
+		} else {
+			_, err = client.Queries.UsedStatuses(ctx)
+		}
+		var failure *db.GLDbError
+		if !errors.As(err, &failure) {
+			t.Fatalf("%s: expected a *GLDbError, got %T: %v", bad.query, err, err)
+		}
+		equal(t, db.GLDbDecode, failure.Kind)
+		if !strings.Contains(failure.Message, bad.query) {
+			t.Fatalf("the message does not name %s: %s", bad.query, failure.Message)
+		}
+		must[any](t)(orders.DeleteOne(ctx, bson.M{"_id": id}))
+	}
 }

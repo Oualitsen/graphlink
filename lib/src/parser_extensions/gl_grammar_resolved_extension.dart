@@ -53,6 +53,9 @@ class GLResolver {
 
   /// The resolver is not asked about a parent with a null key.
   bool get hasNullableKey => keyFields.any((f) => f.type.nullable);
+
+  /// Names the stored key [field] of [entity] in the message when its value has the wrong type.
+  String keyPathOf(GLField field) => '${entity.token}.${field.name.token}';
 }
 
 /// What a generated resolver reads: the rows of [target] whose [matchedField] is one of the keys.
@@ -64,6 +67,9 @@ class GLRelation {
   final bool many;
 
   const GLRelation(this.target, this.matchedField, {required this.many});
+
+  /// Names the matched field in the message when a row holds a value of the wrong type.
+  String get matchedPath => '${target.token}.${matchedField.name.token}';
 }
 
 /// The read a generated resolver makes for one level.

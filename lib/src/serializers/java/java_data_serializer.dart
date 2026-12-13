@@ -726,15 +726,10 @@ class JavaDataSerializer {
     }
     if (!native.returnsDocuments) {
       final entityId = grammar.idFieldOf(projection.operation.entity);
-      final element = field.type is GLListType ? (field.type as GLListType).type : field.type;
-      final context = field.type.token == 'ID' ? entityId : GLField(name: field.name, type: element, arguments: [], directives: []);
-      final read = serializer.inStoreForm(() => serializer.forField(context, () => serializer.fromJsonExpr(element, 'value')));
-      return [
-        '$returnType values = new ArrayList<>();',
-        utils.forEachLoop(
-            type: 'Object', variable: 'value', iterable: '(List<?>) result.get("values")', statements: ['values.add($read);']),
-        'return values;',
-      ];
+      final context = field.type.token == 'ID' ? entityId : GLField(name: field.name, type: field.type, arguments: [], directives: []);
+      const values = 'result.get("values")';
+      final read = serializer.inStoreForm(() => serializer.forField(context, () => serializer.fromJsonExpr(field.type, values)));
+      return ['return GLStore.field("${projection.operation.valuesPath}", $values, () -> $read);'];
     }
     final type = projection.resultType!.codeName;
     if (field.type.isList) {

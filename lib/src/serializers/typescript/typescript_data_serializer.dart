@@ -786,12 +786,12 @@ class TypeScriptDataSerializer {
           if (field.type.isList) return [_decodeAll(type!, resolved('GLDbBinder.documents(result)'))];
           return _decodeFirst(projection, type!, resolved('documents'), 'more than one result');
         }
-        final element = field.type is GLListType ? (field.type as GLListType).type : field.type;
         final context = field.type.token == 'ID'
             ? grammar.idFieldOf(operation.entity)
-            : GLField(name: field.name, type: element, arguments: [], directives: []);
-        final read = serializer.inStoreForm(() => serializer.forField(context, () => serializer.fromJsonExpr(element, 'value')));
-        return ['return (result["values"] as unknown[]).map((value) => $read);'];
+            : GLField(name: field.name, type: field.type, arguments: [], directives: []);
+        final read = serializer.inStoreForm(() => serializer.forField(
+            context, () => serializer.checkedFromJsonExpr(field.type, 'result["values"]', operation.valuesPath!)));
+        return ['return $read;'];
     }
   }
 
@@ -841,17 +841,17 @@ class TypeScriptDataSerializer {
   }
 
   /// The value of [field] in the stored object [map], decoded; null when it has none.
-  String _read(GLField field, String map) {
+  String _read(GLField field, String map, String path) {
     final value = '$map["${grammar.storedNameOf(field)}"]';
     return _utils.ternaryOp(
         condition: '$value == null',
         positiveStatement: 'null',
-        negativeStatement:
-            serializer.inStoreForm(() => serializer.forField(field, () => serializer.fromJsonExpr(field.type, value))));
+        negativeStatement: serializer.inStoreForm(
+            () => serializer.forField(field, () => serializer.checkedFromJsonExpr(field.type, value, path))));
   }
 
   String _key(GLResolver resolver) {
-    final parts = [for (final field in resolver.keyFields) _read(field, 'document')];
+    final parts = [for (final field in resolver.keyFields) _read(field, 'document', resolver.keyPathOf(field))];
     return resolver.keyClassName == null ? parts.single : '${resolver.keyClassName}.of(${parts.join(', ')})';
   }
 
@@ -898,7 +898,7 @@ class TypeScriptDataSerializer {
     final matched = relation.matchedField;
     final encoded = serializer.inStoreForm(() => serializer.forField(
         matched, () => serializer.toJsonExpr(GLType.makeNonNull(matched.type), 'key', context: null)));
-    final read = '(row) => ${_read(matched, 'row')}';
+    final read = '(row) => ${_read(matched, 'row', relation.matchedPath)}';
     final group = relation.many
         ? 'GLResolving.groupMany(rows, $read)'
         : 'GLResolving.groupOne(rows, ${_literal('${resolver.entity.token}.${resolver.field.name.token}')}, $read)';
