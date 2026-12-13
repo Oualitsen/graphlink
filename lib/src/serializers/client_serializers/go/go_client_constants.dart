@@ -141,6 +141,9 @@ func glInt64(v any) (int64, error) {
 	case int:
 		return int64(n), nil
 	case float64:
+		if n != math.Trunc(n) || n < -9223372036854775808 || n >= 9223372036854775808 {
+			return 0, fmt.Errorf("expected an integer, got %v", n)
+		}
 		return int64(n), nil
 	}
 	return 0, fmt.Errorf("expected an integer, got %T", v)

@@ -45,9 +45,11 @@ class GLStore {
   static Map<String, dynamic>? date(Object? value) {
     final parts = value is String ? _dateText.firstMatch(value) : null;
     if (value != null && !(parts != null && _inCalendar(parts, 3) && _inClock(parts))) {
-      throw FormatException(value is String && _timeText.hasMatch(value)
-          ? 'A date holds milliseconds at most, got "$value"'
-          : 'Expected a date as RFC 3339 with an offset (Z or +hh:mm), got "$value"');
+      throw FormatException(parts != null
+          ? '"$value" is not a date in the calendar'
+          : value is String && _timeText.hasMatch(value)
+              ? 'A date holds milliseconds at most, got "$value"'
+              : 'Expected a date as RFC 3339 with an offset (Z or +hh:mm), got "$value"');
     }
     return _tag(r'$date', value);
   }
@@ -79,6 +81,24 @@ class GLStore {
     }
     return _tag(r'$date', value == null ? null : '${value}T00:00:00Z');
   }
+
+  static String _nonFinite(double value) => value.isNaN ? 'NaN' : (value.isNegative ? '-Infinity' : 'Infinity');
+
+  static dynamic real(Object? value) {
+    if (value is double && !value.isFinite) throw FormatException('${_nonFinite(value)} is not a Float');
+    return value;
+  }
+
+  static dynamic whole(Object? value) {
+    if (value is double && !(value.isFinite && value == value.truncateToDouble())) {
+      throw FormatException('Expected an integer, got $value');
+    }
+    return value;
+  }
+
+  static dynamic readReal(Object? value) => real(value);
+
+  static dynamic readWhole(Object? value) => whole(value);
 
   static dynamic readOid(Object? value) => _read(r'$oid', value);
 
@@ -211,7 +231,10 @@ public final class GLStore {
 
     public static Map<String, Object> date(Object value) {
         java.util.regex.Matcher parts = value instanceof String ? DATE_TEXT.matcher((String) value) : null;
-        if (value != null && !(parts.matches() && inCalendar(parts) && inClock(parts))) {
+        if (value != null && !(parts != null && parts.matches() && inCalendar(parts) && inClock(parts))) {
+            if (parts != null && parts.matches()) {
+                throw new IllegalArgumentException("\"" + value + "\" is not a date in the calendar");
+            }
             if (value instanceof String && TIME_TEXT.matcher((String) value).matches()) {
                 throw new IllegalArgumentException("A date holds milliseconds at most, got \"" + value + "\"");
             }
@@ -252,6 +275,35 @@ public final class GLStore {
             throw new IllegalArgumentException("Expected a date as YYYY-MM-DD, got \"" + value + "\"");
         }
         return tag("$date", value == null ? null : value + "T00:00:00Z");
+    }
+
+    private static String nonFinite(double value) {
+        return Double.isNaN(value) ? "NaN" : value < 0 ? "-Infinity" : "Infinity";
+    }
+
+    public static Object real(Object value) {
+        if ((value instanceof Double || value instanceof Float) && !Double.isFinite(((Number) value).doubleValue())) {
+            throw new IllegalArgumentException(nonFinite(((Number) value).doubleValue()) + " is not a Float");
+        }
+        return value;
+    }
+
+    public static Object whole(Object value) {
+        if (value instanceof Double || value instanceof Float) {
+            double number = ((Number) value).doubleValue();
+            if (!Double.isFinite(number) || number != Math.rint(number)) {
+                throw new IllegalArgumentException("Expected an integer, got " + value);
+            }
+        }
+        return value;
+    }
+
+    public static Object readReal(Object value) {
+        return real(value);
+    }
+
+    public static Object readWhole(Object value) {
+        return whole(value);
     }
 
     public static Object readOid(Object value) {
@@ -354,6 +406,7 @@ object GLStore {
     fun date(value: Any?): Map<String, Any?>? {
         val parts = (value as? String)?.let { dateText.matchEntire(it) }
         if (value != null && !(parts != null && inCalendar(parts) && inClock(parts))) {
+            require(parts == null) { "\"$value\" is not a date in the calendar" }
             require(!(value is String && timeText.matches(value))) { "A date holds milliseconds at most, got \"$value\"" }
             throw IllegalArgumentException("Expected a date as RFC 3339 with an offset (Z or +hh:mm), got \"$value\"")
         }
@@ -384,6 +437,28 @@ object GLStore {
         require(value == null || parts != null && inCalendar(parts)) { "Expected a date as YYYY-MM-DD, got \"$value\"" }
         return tag("\$date", value?.let { "${it}T00:00:00Z" })
     }
+
+    private fun nonFinite(value: Double): String = if (value.isNaN()) "NaN" else if (value < 0) "-Infinity" else "Infinity"
+
+    fun real(value: Any?): Any? {
+        if (value is Double || value is Float) {
+            val number = (value as Number).toDouble()
+            require(number.isFinite()) { "${nonFinite(number)} is not a Float" }
+        }
+        return value
+    }
+
+    fun whole(value: Any?): Any? {
+        if (value is Double || value is Float) {
+            val number = (value as Number).toDouble()
+            require(number.isFinite() && number == Math.rint(number)) { "Expected an integer, got $value" }
+        }
+        return value
+    }
+
+    fun readReal(value: Any?): Any? = real(value)
+
+    fun readWhole(value: Any?): Any? = whole(value)
 
     fun readOid(value: Any?): Any? = read("\$oid", value)
 
@@ -444,6 +519,10 @@ function inClock(parts: RegExpExecArray): boolean {
   return parts[9] === undefined || (Number(parts[9]) <= 23 && Number(parts[10]) <= 59);
 }
 
+function nonFinite(value: number): string {
+  return Number.isNaN(value) ? 'NaN' : value < 0 ? '-Infinity' : 'Infinity';
+}
+
 function plainNumber(value: number): string {
   const text = String(value);
   const exponent = /^(-?)(\d)(?:\.(\d+))?e([+-]\d+)$/.exec(text);
@@ -496,6 +575,7 @@ export const GLStore = {
   date: (value: unknown) => {
     const parts = typeof value === 'string' ? /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(\.\d{1,3}0*)?([Zz]|[+-](\d{2}):(\d{2}))$/.exec(value) : null;
     if (value != null && !(parts && inCalendar(parts) && inClock(parts))) {
+      if (parts) throw new Error(`"${value}" is not a date in the calendar`);
       throw new Error(typeof value === 'string' && /^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$/.test(value)
         ? `A date holds milliseconds at most, got "${value}"`
         : `Expected a date as RFC 3339 with an offset (Z or +hh:mm), got "${value}"`);
@@ -512,6 +592,22 @@ export const GLStore = {
     const parts = typeof value === 'string' ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(value) : null;
     if (value != null && !(parts && inCalendar(parts))) throw new Error(`Expected a date as YYYY-MM-DD, got "${value}"`);
     return tag('$date', value === null || value === undefined ? value : `${value}T00:00:00Z`);
+  },
+  real: (value: unknown): unknown => {
+    if (typeof value === 'number' && !Number.isFinite(value)) throw new Error(`${nonFinite(value)} is not a Float`);
+    return value;
+  },
+  whole: (value: unknown): unknown => {
+    if (typeof value === 'number' && !Number.isInteger(value)) throw new Error(`Expected an integer, got ${value}`);
+    return value;
+  },
+  readReal: (value: unknown, path?: string): unknown => {
+    if (typeof value === 'number' && !Number.isFinite(value)) throw new Error(`${path ? path + ': ' : ''}${nonFinite(value)} is not a Float`);
+    return value;
+  },
+  readWhole: (value: unknown, path?: string): unknown => {
+    if (typeof value === 'number' && !Number.isInteger(value)) throw new Error(`${path ? path + ': ' : ''}Expected an integer, got ${value}`);
+    return value;
   },
   readOid: (value: unknown, path?: string): unknown => read('$oid', value, path),
   readDate: (value: unknown, path?: string): unknown => read('$date', value, path),
@@ -573,6 +669,8 @@ class GLStore:
     def date(value: Any) -> Optional[Dict[str, Any]]:
         parts = GLStore._DATE_TEXT.match(value) if isinstance(value, str) else None
         if value is not None and not (parts and GLStore._in_calendar(parts) and GLStore._in_clock(parts)):
+            if parts:
+                raise ValueError(f'"{value}" is not a date in the calendar')
             if isinstance(value, str) and GLStore._TIME_TEXT.match(value):
                 raise ValueError(f'A date holds milliseconds at most, got "{value}"')
             raise ValueError(f'Expected a date as RFC 3339 with an offset (Z or +hh:mm), got "{value}"')
@@ -605,6 +703,36 @@ class GLStore:
         if value is not None and not (parts and GLStore._in_calendar(parts)):
             raise ValueError(f'Expected a date as YYYY-MM-DD, got "{value}"')
         return GLStore._tag("$date", None if value is None else f"{value}T00:00:00Z")
+
+    @staticmethod
+    def _non_finite(value: float) -> str:
+        return "NaN" if math.isnan(value) else ("-Infinity" if value < 0 else "Infinity")
+
+    @staticmethod
+    def real(value: Any) -> Any:
+        if isinstance(value, float) and not math.isfinite(value):
+            raise ValueError(f"{GLStore._non_finite(value)} is not a Float")
+        return value
+
+    @staticmethod
+    def whole(value: Any) -> Any:
+        if isinstance(value, float) and not (math.isfinite(value) and value == math.floor(value)):
+            raise ValueError(f"Expected an integer, got {value}")
+        return value
+
+    @staticmethod
+    def read_real(value: Any, path: Optional[str] = None) -> Any:
+        try:
+            return GLStore.real(value)
+        except ValueError as error:
+            raise ValueError(f"{path}: {error}" if path else str(error)) from None
+
+    @staticmethod
+    def read_whole(value: Any, path: Optional[str] = None) -> Any:
+        try:
+            return GLStore.whole(value)
+        except ValueError as error:
+            raise ValueError(f"{path}: {error}" if path else str(error)) from None
 
     @staticmethod
     def read_oid(value: Any, path: Optional[str] = None) -> Any:
@@ -682,6 +810,14 @@ public enum GLStore {
     public static func day(_ value: Any??) -> [String: Any?]? {
         glPresent(value).map { ["$date": "\($0)T00:00:00Z"] }
     }
+
+    public static func real(_ value: Any??) -> Any? { glPresent(value) }
+
+    public static func whole(_ value: Any??) -> Any? { glPresent(value) }
+
+    public static func readReal(_ value: Any??) throws -> Any? { glPresent(value) }
+
+    public static func readWhole(_ value: Any??) throws -> Any? { glPresent(value) }
 
     public static func readOid(_ value: Any??) throws -> Any? { try read("$oid", value) }
 
@@ -793,6 +929,9 @@ func GLStoreDate(value any) (any, error) {
 			parts = glDateText.FindStringSubmatch(text)
 		}
 		if parts == nil || !glInCalendar(parts) || !glInClock(parts) {
+			if parts != nil {
+				return nil, fmt.Errorf("%q is not a date in the calendar", text)
+			}
 			if ok && glTimeText.MatchString(text) {
 				return nil, fmt.Errorf("a date holds milliseconds at most, got %q", text)
 			}
@@ -824,6 +963,34 @@ func GLStoreDay(value any) (any, error) {
 	}
 	return glTagValue("$date", date+"T00:00:00Z")
 }
+
+func glNonFinite(value float64) string {
+	if math.IsNaN(value) {
+		return "NaN"
+	}
+	if value < 0 {
+		return "-Infinity"
+	}
+	return "Infinity"
+}
+
+func GLStoreReal(value any) (any, error) {
+	if number, ok := value.(float64); ok && (math.IsNaN(number) || math.IsInf(number, 0)) {
+		return nil, fmt.Errorf("%s is not a Float", glNonFinite(number))
+	}
+	return value, nil
+}
+
+func GLStoreWhole(value any) (any, error) {
+	if number, ok := value.(float64); ok && (math.IsNaN(number) || math.IsInf(number, 0) || number != math.Trunc(number)) {
+		return nil, fmt.Errorf("expected an integer, got %v", number)
+	}
+	return value, nil
+}
+
+func GLStoreReadReal(value any) (any, error) { return GLStoreReal(value) }
+
+func GLStoreReadWhole(value any) (any, error) { return GLStoreWhole(value) }
 
 func GLStoreReadOid(value any) (any, error) { return glUntagValue("$oid", value) }
 

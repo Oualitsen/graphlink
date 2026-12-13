@@ -57,3 +57,40 @@ extend type Query @glData(entity: "Order") {
       "pipeline": [ { "$match": { "status": { "$in": {"$gl": "statuses"} } } }, { "$sort": { "_id": 1 } } ] }
   """)
 }
+
+type Echo { id: ID! @glId x: String }
+type EchoFacet { a: [Echo!]! }
+type EchoLookup { id: ID! @glId o: [Echo!]! }
+type CountOf { key: String @glField(name: "_id") count: Int! }
+type BucketOf { low: Float! @glField(name: "_id") count: Int! }
+
+extend type Query @glData(entity: "Order") {
+  echoFacet(s: String!): [EchoFacet!]! @glData(native: """
+    { "aggregate": "orders", "pipeline": [ { "$facet": { "a": [ { "$project": { "x": {"$gl": "s"} } } ] } } ] }
+  """)
+
+  echoLookup(s: String!): [EchoLookup!]! @glData(native: """
+    { "aggregate": "orders", "pipeline": [
+        { "$lookup": { "from": "orders", "let": { "v": {"$gl": "s"} }, "pipeline": [ { "$project": { "x": "$$v" } } ], "as": "o" } },
+        { "$project": { "o": 1 } } ] }
+  """)
+
+  echoWindow(s: String!): [Echo!]! @glData(native: """
+    { "aggregate": "orders", "pipeline": [
+        { "$setWindowFields": { "sortBy": { "_id": 1 }, "output": { "x": { "$first": {"$gl": "s"} } } } },
+        { "$project": { "x": 1 } } ] }
+  """)
+
+  echoUnion(s: String!): [Echo!]! @glData(native: """
+    { "aggregate": "orders", "pipeline": [ { "$match": { "customerId": "none" } },
+        { "$unionWith": { "coll": "orders", "pipeline": [ { "$project": { "x": {"$gl": "s"} } } ] } } ] }
+  """)
+
+  countBy(s: String!): [CountOf!]! @glData(native: """
+    { "aggregate": "orders", "pipeline": [ { "$sortByCount": {"$gl": "s"} } ] }
+  """)
+
+  amountBuckets(bounds: [Float!]!): [BucketOf!]! @glData(native: """
+    { "aggregate": "orders", "pipeline": [ { "$bucket": { "groupBy": "$amount", "boundaries": {"$gl": "bounds"} } } ] }
+  """)
+}

@@ -102,7 +102,11 @@
     "a long beyond the double precision reads exactly or names the field",
     "an int beyond 32 bits reads exactly or names the field",
     "a decimal stored as a double reads or names the field",
-    "a string argument of a pipeline update is a literal"
+    "a string argument of a pipeline update is a literal",
+    "a string argument of any aggregation stage is a literal",
+    "a list argument is the boundaries of a bucket stage",
+    "an Int with a fraction is refused before the database",
+    "NaN and infinities are refused before the database"
   ],
   "generated-client": [
     "finds everything decoded",

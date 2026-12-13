@@ -75,7 +75,22 @@ const _statementAllowedKeys = {
 const _booleanFlags = ['multi', 'upsert', 'remove', 'new'];
 
 const _expressionStages = {
-  r'$set', r'$addFields', r'$project', r'$group', r'$replaceRoot', r'$replaceWith', r'$redact', r'$bucket',
+  r'$set', r'$addFields', r'$project', r'$replaceRoot', r'$replaceWith', r'$redact', r'$group', r'$sortByCount',
+};
+
+const _valueStages = {
+  r'$match', r'$sort', r'$limit', r'$skip', r'$sample', r'$count', r'$unwind', r'$unset', r'$densify',
+};
+
+class _NullableStep {
+  final String label;
+  final GLType type;
+
+  const _NullableStep(this.label, this.type);
+}
+
+const _insertingOperators = {
+  r'$set', r'$setOnInsert', r'$push', r'$addToSet', r'$inc', r'$min', r'$max', r'$mul', r'$currentDate',
 };
 
 const _replacingStages = {r'$replaceRoot', r'$replaceWith'};
@@ -165,14 +180,21 @@ extension GLGrammarNativeExtension on GLParser {
     }
     final slots = <String>{};
     _collectSlots(template, slots, fail);
-    if (command.isWrite) _checkWrite(field, command, template, fail);
+    if (command.isWrite) {
+      _checkWrite(field, command, template, fail);
+      final statement = _statementKeys[command] == null ? template : (template[_statementKeys[command]] as List).single as Map<String, Object?>;
+      if (command != GLNativeCommand.delete && statement['upsert'] == true) {
+        _requireInsertableNative(field, entity, command, statement, fail);
+      }
+    }
     final names = {for (final argument in field.arguments) _nameOf(argument)};
+    final roots = {for (final slot in slots) slot.split('.').first};
     for (final slot in slots) {
-      if (!names.contains(slot)) fail("the slot '$slot' is not an argument of the field");
+      if (!names.contains(slot.split('.').first)) fail("the slot '$slot' is not an argument of the field");
     }
     for (final argument in field.arguments) {
       _checkArgument(argument, command, fail);
-      if (!slots.contains(_nameOf(argument))) fail("the argument '${_nameOf(argument)}' is not used by any slot");
+      if (!roots.contains(_nameOf(argument))) fail("the argument '${_nameOf(argument)}' is not used by any slot");
     }
     final writesAs = _checkResult(field, command, template, fail);
     final projection = template[command == GLNativeCommand.findAndModify ? 'fields' : 'projection'];
@@ -180,62 +202,230 @@ extension GLGrammarNativeExtension on GLParser {
       _checkProjection(field, entity, projection, fail);
     }
     final expressionSlots = <String>{};
-    final marked = _markExpressions(template, command, expressionSlots) as Map<String, Object?>;
+    final marked = _markExpressions(field, template, command, expressionSlots, fail) as Map<String, Object?>;
     return GLNativeOperation(command, marked, writesAs: writesAs, expressionSlots: expressionSlots);
   }
 
   /// Marks the slots in an expression place, where a string starting with `$` would be read as a field path.
-  Object? _markExpressions(Object? node, GLNativeCommand command, Set<String> found) {
-    Object? walk(Object? node, bool expression) {
+  /// A slot in a stage the table does not know is refused; a nullable one inside a list of an expression too.
+  Object? _markExpressions(
+      GLField field, Map<String, Object?> template, GLNativeCommand command, Set<String> found, Never Function(String) fail) {
+    Object? walk(Object? node, {required bool expression, bool inList = false}) {
       if (node is Map) {
         if (node.length == 1 && node.containsKey(glSlotKey)) {
           if (!expression) return node;
-          found.add(node[glSlotKey] as String);
+          final slot = node[glSlotKey] as String;
+          if (inList) _requireNonNull(field, slot, fail);
+          found.add(slot);
           return {...node, glLiteralKey: true};
         }
         return {
           for (final entry in node.entries)
-            entry.key as String: walk(entry.value, expression || entry.key == r'$expr')
+            entry.key as String: walk(entry.value, expression: expression || entry.key == r'$expr', inList: inList)
         };
       }
-      if (node is List) return [for (final element in node) walk(element, expression)];
+      if (node is List) return [for (final element in node) walk(element, expression: expression, inList: expression)];
       return node;
     }
 
-    final template = node as Map<String, Object?>;
+    late final Object? Function(Object?) pipeline;
+
+    Object? keyed(Object? value, {Set<String> expressions = const {}, Set<String> pipelines = const {}}) {
+      if (value is! Map || _isSlot(value)) return walk(value, expression: false);
+      return {
+        for (final entry in value.entries)
+          entry.key as String: pipelines.contains(entry.key)
+              ? pipeline(entry.value)
+              : walk(entry.value, expression: expressions.contains(entry.key))
+      };
+    }
+
+    Object? windowOutput(Object? value) {
+      if (value is! Map || _isSlot(value)) return walk(value, expression: true);
+      return {
+        for (final entry in value.entries)
+          entry.key as String: entry.value is Map && !_isSlot(entry.value)
+              ? {
+                  for (final part in (entry.value as Map).entries)
+                    part.key as String: walk(part.value, expression: part.key != 'window')
+                }
+              : walk(entry.value, expression: true)
+      };
+    }
+
+    Object? stageValue(String stage, Object? value) {
+      if (_expressionStages.contains(stage)) return walk(value, expression: true);
+      switch (stage) {
+        case r'$bucket':
+        case r'$bucketAuto':
+          return keyed(value, expressions: {'groupBy', 'output'});
+        case r'$facet':
+          if (value is! Map || _isSlot(value)) return value;
+          return {for (final entry in value.entries) entry.key as String: pipeline(entry.value)};
+        case r'$lookup':
+          return keyed(value, expressions: {'let'}, pipelines: {'pipeline'});
+        case r'$unionWith':
+          return keyed(value, pipelines: {'pipeline'});
+        case r'$setWindowFields':
+          if (value is! Map || _isSlot(value)) return walk(value, expression: false);
+          return {
+            for (final entry in value.entries)
+              entry.key as String: entry.key == 'output'
+                  ? windowOutput(entry.value)
+                  : walk(entry.value, expression: entry.key == 'partitionBy')
+          };
+        case r'$graphLookup':
+          return keyed(value, expressions: {'startWith'});
+        case r'$fill':
+          if (value is! Map || _isSlot(value) || value['output'] is! Map) return walk(value, expression: false);
+          return {
+            ...value,
+            'output': {
+              for (final entry in (value['output'] as Map).entries)
+                entry.key as String: keyed(entry.value, expressions: {'value'})
+            }
+          };
+      }
+      if (_valueStages.contains(stage)) return walk(value, expression: false);
+      if (_hasSlot(value)) fail('an argument in $stage is not supported, write the value in the command');
+      return value;
+    }
+
+    Object? stage(Object? node) {
+      if (node is! Map || _isSlot(node)) return node;
+      return {for (final entry in node.entries) entry.key as String: stageValue(entry.key as String, entry.value)};
+    }
+
+    pipeline = (node) => node is List ? [for (final one in node) stage(one)] : node;
+
     final marked = {...template};
     final statement = _statementKeys[command];
-    if (command == GLNativeCommand.aggregate && template['pipeline'] is List) {
-      marked['pipeline'] = [
-        for (final stage in template['pipeline'] as List)
-          if (stage is Map)
-            {
-              for (final entry in stage.entries)
-                entry.key as String: walk(entry.value, _expressionStages.contains(entry.key) || entry.key == r'$expr')
-            }
-          else
-            stage
-      ];
-      return marked;
-    }
-    if (command == GLNativeCommand.findAndModify && template['update'] is List) {
-      marked['update'] = walk(template['update'], true);
-    }
     for (final key in template.keys) {
-      if (key == 'update' && command == GLNativeCommand.findAndModify && template['update'] is List) continue;
-      if (key == statement) {
+      final value = template[key];
+      if (key == 'pipeline' && command == GLNativeCommand.aggregate) {
+        marked[key] = pipeline(value);
+      } else if (key == 'update' && command == GLNativeCommand.findAndModify && value is List) {
+        marked[key] = pipeline(value);
+      } else if (key == statement) {
         marked[key] = [
-          for (final one in template[key] as List)
+          for (final one in value as List)
             {
               for (final entry in (one as Map).entries)
-                entry.key as String: walk(entry.value, entry.key == 'u' && entry.value is List)
+                entry.key as String: entry.key == 'u' && entry.value is List
+                    ? pipeline(entry.value)
+                    : walk(entry.value, expression: false)
             }
         ];
-      } else if (key != 'pipeline') {
-        marked[key] = walk(template[key], false);
+      } else {
+        marked[key] = walk(value, expression: false);
       }
     }
     return marked;
+  }
+
+  bool _hasSlot(Object? node) {
+    if (node is Map) return node.containsKey(glSlotKey) || node.values.any(_hasSlot);
+    return node is List && node.any(_hasSlot);
+  }
+
+  /// The first step of [slot] (an argument, then fields of its input) whose type is nullable.
+  _NullableStep? _nullableStep(GLField field, String slot) {
+    final parts = slot.split('.');
+    var type = field.arguments.firstWhere((a) => _nameOf(a) == parts.first).type;
+    for (var i = 0; i < parts.length; i++) {
+      if (i > 0) {
+        final fields = inputs[type.firstType.token]?.fields ?? const <GLField>[];
+        final next = fields.where((f) => f.name.token == parts[i]);
+        if (next.isEmpty) return null;
+        type = next.first.type;
+      }
+      if (type.nullable) return _NullableStep(i == 0 ? parts.first : slot, type);
+    }
+    return null;
+  }
+
+  /// A slot inside a list of an expression: null would remove it and move the values after it.
+  void _requireNonNull(GLField field, String slot, Never Function(String) fail) {
+    final nullable = _nullableStep(field, slot);
+    if (nullable == null) return;
+    fail('${nullable.label} is nullable and sits inside a list of an expression, where null would remove it and move '
+        'the values after it; declare it non-null (${nullable.type.token}!)');
+  }
+
+  /// An upsert that finds nothing inserts what the update writes and the query's equalities: every required field needs one.
+  void _requireInsertableNative(GLField field, GLTypeDefinition entity, GLNativeCommand command,
+      Map<String, Object?> statement, Never Function(String) fail) {
+    final written = <String>{};
+    bool given(Object? value) {
+      if (value == null) return false;
+      if (value is Map && value.length == 1 && value.containsKey(glSlotKey)) {
+        return _nullableStep(field, value[glSlotKey] as String) == null;
+      }
+      return true;
+    }
+
+    bool equality(Object? value) {
+      if (value is Map && !_isSlot(value) && value.keys.any((k) => (k as String).startsWith(r'$'))) {
+        if (value.containsKey(r'$eq')) return equality(value[r'$eq']);
+        return value.keys.every((k) => const {r'$oid', r'$date', r'$numberDecimal'}.contains(k));
+      }
+      return given(value);
+    }
+
+    final query = statement[command == GLNativeCommand.findAndModify ? 'query' : 'q'];
+    if (query is Map) {
+      for (final entry in query.entries) {
+        if (!(entry.key as String).startsWith(r'$') && equality(entry.value)) written.add(entry.key as String);
+      }
+    }
+    final update = statement[command == GLNativeCommand.findAndModify ? 'update' : 'u'];
+    void addKeys(Object? keys) {
+      if (keys is! Map || _isSlot(keys)) return;
+      for (final entry in keys.entries) {
+        if (given(entry.value)) written.add(entry.key as String);
+      }
+    }
+
+    if (update is List) {
+      for (final stage in update) {
+        if (stage is! Map || _isSlot(stage)) continue;
+        for (final entry in stage.entries) {
+          if (entry.key == r'$set' || entry.key == r'$addFields') {
+            addKeys(entry.value);
+          } else {
+            fail("cannot tell what an upsert inserts: '${entry.key}' in a pipeline update; use \$set");
+          }
+        }
+      }
+    } else if (update is Map) {
+      for (final entry in update.entries) {
+        if (_insertingOperators.contains(entry.key)) addKeys(entry.value);
+      }
+    }
+
+    bool covered(String path) => written.any((key) => key == path || path.startsWith('$key.'));
+    bool partial(String path) => written.any((key) => key.startsWith('$path.'));
+
+    void need(GLTypeDefinition type, String sub, String columns) {
+      for (final stored in storedFieldsOf(type)) {
+        final prefix = columnsPrefixOf(stored);
+        final target = types[stored.type.firstType.token];
+        if (prefix != null) {
+          if (!stored.type.nullable) need(target!, sub, '$columns$prefix');
+          continue;
+        }
+        final path = '$sub$columns${storedNameOf(stored)}';
+        if (stored.type.nullable || path == mongoIdName || covered(path)) continue;
+        if (target != null && !stored.type.isList && partial(path)) {
+          need(target, '$path.', '');
+          continue;
+        }
+        fail('an upsert can insert, and ${type.token}.${stored.name.token} (stored as $path) is required: write it in '
+            'the update with a non-null value, or put it in the query');
+      }
+    }
+
+    need(entity, '', '');
   }
 
   void _checkWrite(GLField field, GLNativeCommand command, Map<String, Object?> template, Never Function(String) fail) {
