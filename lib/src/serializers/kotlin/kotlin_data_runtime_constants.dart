@@ -11,6 +11,10 @@ interface GLDbAdapter {
     suspend fun execute(command: Map<String, Any?>): Map<String, Any?>
 }
 ''',
+  'GLDbException': r'''
+/** A command that cannot run. [written] holds the ids a failed insertMany had already written. */
+open class GLDbException(message: String, val written: List<Any?> = emptyList()) : IllegalArgumentException(message)
+''',
   'GLDbBinder': r'''
 /** Fills the slots of a command template. A slot bound to null removes its key, and a parent left empty with it. */
 object GLDbBinder {
@@ -65,6 +69,55 @@ object GLDbBinder {
         val empty = update == null || (update is List<*> && update.isEmpty()) ||
             (update is Map<*, *> && update.values.all { it is Map<*, *> && it.isEmpty() })
         require(!empty) { "$operation: the update changes nothing" }
+    }
+
+    /**
+     * The options of a read, refused when a limit or a skip is negative or the time zone is empty. A sort, or a page
+     * without one, ends with the tie breakers: equal sort keys have no order of their own, so pages would overlap.
+     */
+    fun options(store: Map<String, Any?>?, tieBreakers: List<*>): Map<String, Any?>? {
+        if (store == null) return null
+        for (name in listOf("limit", "skip")) {
+            val value = store[name] as Number?
+            if (value != null && value.toLong() < 0) throw GLDbException("options.$name cannot be negative")
+        }
+        if (store["timezone"] == "") throw GLDbException("options.timezone cannot be empty")
+        val ordered = ((store["sort"] as List<*>?) ?: emptyList<Any?>()).toMutableList()
+        if (ordered.isEmpty() && store["limit"] == null && store["skip"] == null) return store
+        val used = ordered.map { (it as List<*>)[0] }.toSet()
+        ordered.addAll(tieBreakers.filter { (it as List<*>)[0] !in used })
+        return store + ("sort" to ordered)
+    }
+
+    fun noRows(store: Map<String, Any?>?): Boolean = (store?.get("limit") as Number?)?.toLong() == 0L
+
+    /**
+     * An upsert may insert: the document it inserts must hold the required paths, or no read can decode it. A path is
+     * held when the update writes it or a path under it, or the filter says it equals a value.
+     */
+    fun requireInsertable(filter: Map<String, Any?>?, update: Map<String, Any?>, required: List<*>, operation: String) {
+        val removing = setOf("\$unset", "\$pull", "\$pullAll", "\$pop")
+        val written = HashSet<String>()
+        equalities(filter, written)
+        for ((operator, fields) in update) {
+            if (operator !in removing && fields is Map<*, *>) fields.keys.forEach { written += it as String }
+        }
+        val missing = required.map { it as String }.filter { path -> written.none { it == path || it.startsWith("$path.") } }
+        if (missing.isNotEmpty()) throw GLDbException("$operation: an inserted document would miss ${missing.joinToString(", ")}")
+    }
+
+    private fun equalities(filter: Map<*, *>?, out: MutableSet<String>) {
+        if (filter == null) return
+        for ((key, value) in filter) {
+            key as String
+            if (key == "\$and") {
+                (value as List<*>).forEach { equalities(it as Map<*, *>, out) }
+            } else if (!key.startsWith("\$")) {
+                val tag = value is Map<*, *> && value.size == 1 && value.keys.first() in listOf("\$oid", "\$date", "\$numberDecimal")
+                val operators = value is Map<*, *> && !tag && value.isNotEmpty() && value.keys.all { (it as String).startsWith("\$") }
+                if (!operators || (value as Map<*, *>)["\$eq"] != null) out += key
+            }
+        }
     }
 
     fun sortDocument(pairs: Any?): Map<String, Any?>? {
@@ -377,6 +430,7 @@ object GLResolving {
 const kotlinMongoAdapter = r'''
 import com.mongodb.client.model.CountOptions
 import com.mongodb.client.model.FindOneAndDeleteOptions
+import com.mongodb.MongoBulkWriteException
 import com.mongodb.client.model.FindOneAndUpdateOptions
 import com.mongodb.client.result.UpdateResult
 import com.mongodb.client.model.ReturnDocument
@@ -416,7 +470,13 @@ open class GLMongoAdapter(private val database: MongoDatabase) : GLDbAdapter {
         }
         if (command.containsKey("insertMany")) {
             val documents = (command["documents"] as List<*>).map { document(it as Map<*, *>) }
-            collection(command, "insertMany").insertMany(documents)
+            try {
+                collection(command, "insertMany").insertMany(documents)
+            } catch (error: MongoBulkWriteException) {
+                val written = error.writeResult.insertedCount
+                throw GLDbException("insertMany failed after $written of ${documents.size} documents: ${error.message}",
+                    documents.take(written).map { plainId(it["_id"]) })
+            }
             return mapOf("insertedIds" to documents.map { fromBson(it["_id"]) })
         }
         if (command.containsKey("updateMany")) {
@@ -572,6 +632,8 @@ open class GLMongoAdapter(private val database: MongoDatabase) : GLDbAdapter {
         if (value is List<*>) return value.map { toBson(it) }
         return value
     }
+
+    private fun plainId(id: Any?): Any? = if (id is ObjectId) id.toHexString() else id
 
     private fun fromBson(value: Any?): Any? = when (value) {
         is ObjectId -> mapOf("\$oid" to value.toHexString())

@@ -50,6 +50,7 @@ class KotlinDataSerializer {
 
   String serializeFilter(GLInputDefinition input) {
     input.addImport('$_package.client.GLQuery');
+    input.addImport('$_package.client.GLDbException');
     if (grammar.generatedComparisonTypes.contains(input)) return _class(input, [_comparisonToStore(input)]);
     final fields = input.fields.toList();
     return _class(input, [
@@ -105,9 +106,20 @@ class KotlinDataSerializer {
   String _comparisonToStore(GLInputDefinition input) =>
       _utils.createMethod(returnType: '$_map?', methodName: 'toStore', arguments: ['tag: $_tagFunction'], statements: [
         'val operators = LinkedHashMap<String, Any?>()',
+        for (final f in input.fields) ..._requirement(input, f),
         for (final f in input.fields) _operator(input, f),
         'return if (operators.isEmpty()) null else operators',
       ]);
+
+  List<String> _requirement(GLInputDefinition input, GLField field) {
+    final needed = grammar.requiredMemberOf(input, field);
+    if (needed == null) return const [];
+    return [
+      _utils.ifStatement(
+          condition: '${_memberRef(field)} != null && ${_memberRef(needed)} == null',
+          ifBlockStatements: ['throw GLDbException(${_literal('${field.name.token} needs ${needed.name.token}')})'])
+    ];
+  }
 
   String _tagged(GLInputDefinition input, GLType of, String source) =>
       'tag(${serializer.inStoreForm(() => serializer.toJsonExpr(of, source, context: input))})';
@@ -120,8 +132,15 @@ class KotlinDataSerializer {
     final name = _memberRef(field);
     final type = field.type;
     final String value;
+    var key = _literal(operator == GLFilterOperator.isNull ? '' : grammar.store.dialect.filterOperator(operator));
     switch (operator) {
-      case GLFilterOperator.exists:
+      case GLFilterOperator.isNull:
+        key = _utils.ternaryOp(
+            condition: name,
+            positiveStatement: _literal(grammar.store.dialect.isNullOperator),
+            negativeStatement: _literal(grammar.store.dialect.isNotNullOperator));
+        value = 'null';
+        break;
       case GLFilterOperator.size:
       case GLFilterOperator.regex:
       case GLFilterOperator.regexOptions:
@@ -133,7 +152,7 @@ class KotlinDataSerializer {
     }
     return _utils.ifStatement(
         condition: '$name != null',
-        ifBlockStatements: ['operators[${_literal(grammar.store.dialect.filterOperator(operator))}] = $value']);
+        ifBlockStatements: ['operators[$key] = $value']);
   }
 
   /// `toStore` of an input an insert takes; empty for the other inputs. A null member is left out of the document.
@@ -535,6 +554,8 @@ class KotlinDataSerializer {
       if (operation.rejectsSetOnInsert)
         _throwIf('changes.containsKey(${_literal(setOnInsert)})', 'IllegalArgumentException',
             '${methodName(projection)}: setOnInsert only applies to an upsert'),
+      if (operation.kind == GLOperationKind.upsert)
+        'GLDbBinder.requireInsertable(where, changes, ${kotlinLiteral(grammar.requiredStoredPathsOf(operation.entity))}, ${_literal(methodName(projection))})',
       'variables["patch"] = changes',
     ];
   }
@@ -559,10 +580,12 @@ class KotlinDataSerializer {
   }
 
   List<String> _bindOptions(GLDataProjection projection) {
-    if (grammar.optionsTypeOf(projection.operation) == null) return const [];
+    final options = grammar.optionsTypeOf(projection.operation);
+    if (options == null) return const [];
     return [
-      'val store = options?.toStore()',
+      'val store = GLDbBinder.options(options?.toStore(), ${kotlinLiteral(options.tieBreakers)})',
       'variables["options"] = store',
+      if (options.paging) _utils.ifStatement(condition: 'GLDbBinder.noRows(store)', ifBlockStatements: ['return emptyList()']),
       if (projection.operation.aggregate?.grouped ?? false)
         'variables["$glSortDocumentSlot"] = GLDbBinder.sortDocument(store?.get("sort"))',
       if (projection.operation.kind == GLOperationKind.findOne)

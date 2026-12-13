@@ -148,6 +148,12 @@ def expect_int(value: Any, path: str) -> int:
     return value
 
 
+def expect_stored_int(value: Any, path: str) -> int:
+    if isinstance(value, float) and math.isfinite(value) and value == int(value):
+        return int(value)
+    return expect_int(value, path)
+
+
 def expect_float(value: Any, path: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         _fail(path, "number", value)

@@ -12,7 +12,10 @@ abstract class GLDbAdapter {
 class GLDbException implements Exception {
   final String message;
 
-  const GLDbException(this.message);
+  /// The ids a failed insertMany had already written; it cannot be undone without a transaction.
+  final List<Object?> written;
+
+  const GLDbException(this.message, {this.written = const []});
 
   @override
   String toString() => 'GLDbException: $message';
@@ -49,6 +52,58 @@ class GLDbBinder {
         (update is List && update.isEmpty) ||
         (update is Map && update.values.every((value) => value is Map && value.isEmpty));
     if (empty) throw GLDbException('$operation: the update changes nothing');
+  }
+
+  /// The options of a read, refused when a limit or a skip is negative or the time zone is empty. A sort, or a page
+  /// without one, ends with [tieBreakers]: equal sort keys have no order of their own, so pages would overlap.
+  static Map<String, dynamic>? options(Map<String, dynamic>? store, List<dynamic> tieBreakers) {
+    if (store == null) return null;
+    for (final name in ['limit', 'skip']) {
+      final value = store[name];
+      if (value != null && (value as num) < 0) throw GLDbException('options.$name cannot be negative');
+    }
+    final zone = store['timezone'];
+    if (zone != null && (zone as String).isEmpty) throw const GLDbException('options.timezone cannot be empty');
+    final sort = store['sort'] as List<dynamic>?;
+    if ((sort == null || sort.isEmpty) && store['limit'] == null && store['skip'] == null) return store;
+    final ordered = [...?sort];
+    final used = {for (final pair in ordered) (pair as List<dynamic>)[0]};
+    for (final tie in tieBreakers) {
+      if (!used.contains((tie as List<dynamic>)[0])) ordered.add(tie);
+    }
+    return {...store, 'sort': ordered};
+  }
+
+  static bool noRows(Map<String, dynamic>? store) => store?['limit'] == 0;
+
+  /// An upsert may insert: the document it inserts must hold [required], or no read can decode it. A path is held when
+  /// the update writes it or a path under it, or the filter says it equals a value.
+  static void requireInsertable(Map<String, dynamic>? filter, Map<String, dynamic> update, List<dynamic> required, String operation) {
+    const removing = {r'$unset', r'$pull', r'$pullAll', r'$pop'};
+    final written = <String>{
+      for (final entry in update.entries)
+        if (!removing.contains(entry.key) && entry.value is Map) ...(entry.value as Map).keys.cast<String>(),
+      ..._equalities(filter),
+    };
+    bool holds(String path) => written.any((key) => key == path || key.startsWith('$path.'));
+    final missing = [for (final path in required.cast<String>()) if (!holds(path)) path];
+    if (missing.isNotEmpty) throw GLDbException('$operation: an inserted document would miss ${missing.join(', ')}');
+  }
+
+  static Iterable<String> _equalities(Map<String, dynamic>? filter) sync* {
+    if (filter == null) return;
+    for (final entry in filter.entries) {
+      if (entry.key == r'$and') {
+        for (final part in entry.value as List<dynamic>) {
+          yield* _equalities(part as Map<String, dynamic>);
+        }
+      } else if (!entry.key.startsWith(r'$')) {
+        final value = entry.value;
+        final tag = value is Map && value.length == 1 && const {r'$oid', r'$date', r'$numberDecimal'}.contains(value.keys.first);
+        final operators = value is Map && !tag && value.isNotEmpty && value.keys.every((key) => (key as String).startsWith(r'$'));
+        if (!operators || (value as Map).containsKey(r'$eq') && value[r'$eq'] != null) yield entry.key;
+      }
+    }
   }
 
   /// The `[field, direction]` pairs of the options of an operation, as the document a sort stage takes.
@@ -446,7 +501,7 @@ class GLMongoAdapter implements GLDbAdapter {
           sort: _sort(command),
           projection: _projection(command),
           limit: _int(command['limit']),
-          skip: _int(command['skip']));
+          skip: _skip(command));
       return {'documents': _rows(await found.toList())};
     }
     if (command.containsKey('count')) {
@@ -462,7 +517,10 @@ class GLMongoAdapter implements GLDbAdapter {
         for (final document in command['documents'] as List<dynamic>) _withId(_toBson(document) as Map<String, dynamic>)
       ];
       final written = await _collection(command, 'insertMany').insertMany(documents);
-      if (written.hasWriteErrors) throw GLDbException('insertMany failed: ${written.writeErrors}');
+      if (written.hasWriteErrors) {
+        throw GLDbException('insertMany failed after ${written.nInserted} of ${documents.length} documents: ${written.writeErrors}',
+            written: [for (final document in documents.take(written.nInserted)) _plainId(document['_id'])]);
+      }
       return {
         'insertedIds': [for (final document in documents) _fromBson(document['_id'])]
       };
@@ -509,7 +567,7 @@ class GLMongoAdapter implements GLDbAdapter {
           sort: command['sort'] == null ? null : (_toBson(command['sort']) as Map<String, dynamic>).cast<String, Object>(),
           projection: _projection(command),
           limit: _int(command['limit']),
-          skip: _int(command['skip']));
+          skip: _skip(command));
       return {'documents': _rows(await found.toList())};
     }
     if (command.containsKey('aggregate')) {
@@ -587,6 +645,14 @@ Map<String, dynamic> _withId(Map<String, dynamic> document) {
 }
 
 int? _int(Object? value) => value == null ? null : (value as num).toInt();
+
+/// `mongo_dart` refuses a skip of 0.
+int? _skip(Map<String, dynamic> command) {
+  final skip = _int(command['skip']);
+  return skip == 0 ? null : skip;
+}
+
+Object? _plainId(Object? id) => id is ObjectId ? id.oid : id;
 
 Map<String, dynamic> _filter(Map<String, dynamic> command) =>
     command['filter'] == null ? <String, dynamic>{} : _toBson(command['filter']) as Map<String, dynamic>;

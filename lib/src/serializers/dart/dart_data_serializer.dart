@@ -128,6 +128,7 @@ class DartDataSerializer {
       return _class(input, [
         _method('$_doc?', 'toStore', ['$_tagFunction tag'], [
           'final operators = <String, dynamic>{};',
+          for (final f in input.fields) ..._requirement(input, f),
           for (final f in input.fields) _operator(input, f),
           'return operators.isEmpty ? null : operators;',
         ]),
@@ -144,6 +145,16 @@ class DartDataSerializer {
           if (grammar.filterMemberOf(f)!.kind != GLFilterMemberKind.operators) _write(input, f),
       ]),
     ]);
+  }
+
+  List<String> _requirement(GLInputDefinition input, GLField field) {
+    final needed = grammar.requiredMemberOf(input, field);
+    if (needed == null) return const [];
+    return [
+      _utils.ifStatement(
+          condition: '${_member(field)} != null && ${_member(needed)} == null',
+          ifBlockStatements: ["throw const GLDbException('${field.name.token} needs ${needed.name.token}');"])
+    ];
   }
 
   String _write(GLInputDefinition input, GLField field) {
@@ -188,8 +199,15 @@ class DartDataSerializer {
     final name = _present(field);
     final type = field.type;
     final String value;
+    var key = _literal(operator == GLFilterOperator.isNull ? '' : grammar.store.dialect.filterOperator(operator));
     switch (operator) {
-      case GLFilterOperator.exists:
+      case GLFilterOperator.isNull:
+        key = _utils.ternaryOp(
+            condition: name,
+            positiveStatement: _literal(grammar.store.dialect.isNullOperator),
+            negativeStatement: _literal(grammar.store.dialect.isNotNullOperator));
+        value = 'null';
+        break;
       case GLFilterOperator.size:
       case GLFilterOperator.regex:
       case GLFilterOperator.regexOptions:
@@ -201,7 +219,7 @@ class DartDataSerializer {
     }
     return _utils.ifStatement(
         condition: '${_member(field)} != null',
-        ifBlockStatements: ['operators[${_literal(grammar.store.dialect.filterOperator(operator))}] = $value;']);
+        ifBlockStatements: ['operators[$key] = $value;']);
   }
 
   /// `toStore` of an input an insert takes; empty for the other inputs. A null member is left out of the document.
@@ -627,6 +645,8 @@ class DartDataSerializer {
         'final changes = patch.toStore();',
       if (operation.rejectsSetOnInsert)
         _throwIf('changes.containsKey(${_literal(setOnInsert)})', '${methodName(projection)}: setOnInsert only applies to an upsert'),
+      if (operation.kind == GLOperationKind.upsert)
+        'GLDbBinder.requireInsertable(where, changes, ${_dartLiteral(grammar.requiredStoredPathsOf(operation.entity))}, ${_literal(methodName(projection))});',
       "variables['patch'] = changes;",
     ];
   }
@@ -645,10 +665,12 @@ class DartDataSerializer {
   }
 
   List<String> _bindOptions(GLDataProjection projection) {
-    if (grammar.optionsTypeOf(projection.operation) == null) return const [];
+    final options = grammar.optionsTypeOf(projection.operation);
+    if (options == null) return const [];
     return [
-      'final store = options?.toStore();',
+      'final store = GLDbBinder.options(options?.toStore(), ${_dartLiteral(options.tieBreakers)});',
       "variables['options'] = store;",
+      if (options.paging) _utils.ifStatement(condition: 'GLDbBinder.noRows(store)', ifBlockStatements: ['return [];']),
       if (projection.operation.aggregate?.grouped ?? false) "variables['$glSortDocumentSlot'] = GLDbBinder.sortDocument(store?['sort']);",
       if (projection.operation.kind == GLOperationKind.findOne)
         "variables['$glMatchLimitSlot'] = store != null && store['sort'] != null ? 1 : 2;",

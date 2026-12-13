@@ -136,7 +136,11 @@ class GLOptionsType {
   /// The options take the IANA name of the time zone the dates of the groups are cut in.
   final bool timezone;
 
-  const GLOptionsType(this.name, this.sortFields, {required this.paging, this.timezone = false});
+  /// The `[stored path, direction]` pairs a sort ends with, so that equal sort keys still have one order.
+  final List<List<Object>> tieBreakers;
+
+  const GLOptionsType(this.name, this.sortFields,
+      {required this.paging, this.timezone = false, this.tieBreakers = const []});
 }
 
 const _guardedKinds = {
@@ -267,8 +271,25 @@ extension GLGrammarOperationExtension on GLParser {
     if (declared != null) throw ParseException("'$name' is the name of a generated type", info: declared.tokenInfo);
     if (optionsTypes.values.any((o) => o.name == name)) fail("another operation already needs the name '$name'");
     optionsTypes[field] = GLOptionsType(name, enums[sortFieldEnumName(operation.aggregate?.resultType ?? operation.entity)]!,
-        paging: operation.options == GLOperationOptions.paging, timezone: operation.aggregate?.usesTimeZone ?? false);
+        paging: operation.options == GLOperationOptions.paging,
+        timezone: operation.aggregate?.usesTimeZone ?? false,
+        tieBreakers: [
+          for (final path in _tieBreakerPaths(operation)) [path, store.dialect.sortDirection(GLSortOrder.ascending)]
+        ]);
   }
+
+  /// What is unique in a result: the id of a document, the keys of a group.
+  List<String> _tieBreakerPaths(GLDataOperation operation) {
+    final aggregate = operation.aggregate;
+    if (aggregate != null) return [for (final key in aggregate.keys) key.resultField.name.token];
+    return [storedNameOf(idFieldOf(operation.entity))];
+  }
+
+  /// The stored paths a document must get when an operation inserts it: what the entity declares non-null, but the id.
+  List<String> requiredStoredPathsOf(GLTypeDefinition entity) => [
+        for (final field in storedFieldsOf(entity))
+          if (!field.type.nullable && !field.hasDirective(glId) && !isColumns(field)) storedNameOf(field)
+      ];
 
   bool _isEntityName(String name) {
     final type = types[name];

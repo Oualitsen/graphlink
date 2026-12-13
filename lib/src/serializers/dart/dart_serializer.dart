@@ -284,7 +284,7 @@ class DartSerializer extends GLSerializer with JsonExpressions {
           statements: [
             ..._requiredFieldChecks(fields, token),
             'return ${token}(',
-            ...fields.map((e) => forField(e, () => fieldFromJson(e))).map((e) => "${e},".ident()),
+            ...fields.map((e) => forField(e, () => fieldFromJson(e, owner: token))).map((e) => "${e},".ident()),
             ');'
           ]),
     );
@@ -322,8 +322,12 @@ class DartSerializer extends GLSerializer with JsonExpressions {
 
   String fieldToJson(GLField field) => "'${wireKeyOf(field)}': ${toJsonExpr(field.type, field.codeName)}";
 
-  String fieldFromJson(GLField field) =>
-      "${field.codeName}: ${fromJsonExpr(field.type, storedValueOf(field, 'json', (key) => "json['$key']"))}";
+  String fieldFromJson(GLField field, {String? owner}) {
+    final source = storedValueOf(field, 'json', (key) => "json['$key']");
+    final read = fromJsonExpr(field.type, source);
+    if (!storing || owner == null) return '${field.codeName}: $read';
+    return "${field.codeName}: GLStore.field('$owner.${field.name.token}', $source, () => $read)";
+  }
 
   @override
   String listToJson(GLType list, String value, String element, String body, GLImportSink? context) =>
@@ -351,6 +355,7 @@ class DartSerializer extends GLSerializer with JsonExpressions {
     if (serialized == 'double' || serialized == 'double?') {
       return '($json as num${type.nullable ? '?' : ''})${type.nullable ? '?.' : '.'}toDouble()';
     }
+    if (storing && (serialized == 'int' || serialized == 'int?')) return 'GLStore.integer($json)${type.nullable ? '' : '!'}';
     return '$json as $serialized';
   }
 
@@ -420,7 +425,7 @@ class DartSerializer extends GLSerializer with JsonExpressions {
   }
 
   List<String> _storeMethods(GLTypeDefinition def, List<GLField> fields) {
-    if (grammar.storeTagsOf(def).isNotEmpty || grammar.hasColumns(def)) def.addImport('$importPrefix/client/graph_link_store.dart');
+    def.addImport('$importPrefix/client/graph_link_store.dart');
     return inStoreForm(() => [
           generateToJson(fields.where((f) => !grammar.isResolved(f)).toList()),
           generateFromJson(fields, def.codeName),

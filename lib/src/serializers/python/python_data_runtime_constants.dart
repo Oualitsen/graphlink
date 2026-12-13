@@ -9,6 +9,14 @@ Doc = Dict[str, Any]
 _SLOT = "$gl"
 
 
+class GLDbException(ValueError):
+    """A command that cannot run. `written` holds the ids a failed insertMany had already written."""
+
+    def __init__(self, message: str, written: Optional[List[Any]] = None) -> None:
+        super().__init__(message)
+        self.written: List[Any] = written or []
+
+
 class GLDbAdapter(Protocol):
     """Runs a command and returns its result. Values that JSON lacks are Extended JSON tags, such as {"$oid": "..."}.
 
@@ -54,6 +62,43 @@ class GLDbBinder:
             raise ValueError(f"{operation}: the update changes nothing")
 
     @staticmethod
+    def options(store: Optional[Doc], tie_breakers: List[Any]) -> Optional[Doc]:
+        """The options of a read, refused when a limit or a skip is negative or the time zone is empty. A sort, or a page
+        without one, ends with the tie breakers: equal sort keys have no order of their own, so pages would overlap."""
+        if store is None:
+            return None
+        for name in ("limit", "skip"):
+            value = store.get(name)
+            if value is not None and value < 0:
+                raise GLDbException(f"options.{name} cannot be negative")
+        if store.get("timezone") == "":
+            raise GLDbException("options.timezone cannot be empty")
+        sort = store.get("sort") or []
+        if not sort and store.get("limit") is None and store.get("skip") is None:
+            return store
+        ordered = list(sort)
+        used = {pair[0] for pair in ordered}
+        ordered.extend(tie for tie in tie_breakers if tie[0] not in used)
+        return {**store, "sort": ordered}
+
+    @staticmethod
+    def no_rows(store: Optional[Doc]) -> bool:
+        return store is not None and store.get("limit") == 0
+
+    @staticmethod
+    def require_insertable(filter: Optional[Doc], update: Doc, required: List[str], operation: str) -> None:
+        """An upsert may insert: the document it inserts must hold the required paths, or no read can decode it. A path is
+        held when the update writes it or a path under it, or the filter says it equals a value."""
+        removing = {"$unset", "$pull", "$pullAll", "$pop"}
+        written = set(_equalities(filter))
+        for operator, fields in update.items():
+            if operator not in removing and isinstance(fields, dict):
+                written.update(fields.keys())
+        missing = [path for path in required if not any(key == path or key.startswith(path + ".") for key in written)]
+        if missing:
+            raise GLDbException(f"{operation}: an inserted document would miss {', '.join(missing)}")
+
+    @staticmethod
     def sort_document(pairs: Any) -> Optional[Doc]:
         """The [field, direction] pairs of the options of an operation, as the document a sort stage takes."""
         if pairs is None:
@@ -68,6 +113,20 @@ class GLDbBinder:
     @staticmethod
     def documents(result: Doc) -> List[Doc]:
         return result["documents"]
+
+
+def _equalities(filter: Optional[Doc]) -> Any:
+    if filter is None:
+        return
+    for key, value in filter.items():
+        if key == "$and":
+            for part in value:
+                yield from _equalities(part)
+        elif not key.startswith("$"):
+            tag = isinstance(value, dict) and len(value) == 1 and next(iter(value)) in ("$oid", "$date", "$numberDecimal")
+            operators = isinstance(value, dict) and not tag and len(value) > 0 and all(name.startswith("$") for name in value)
+            if not operators or value.get("$eq") is not None:
+                yield key
 
 
 def _resolve(value: Any, variables: Doc) -> Any:
@@ -432,6 +491,9 @@ from bson import Decimal128, ObjectId
 from pymongo import ReturnDocument
 from pymongo.collection import Collection
 from pymongo.database import Database
+from pymongo.errors import BulkWriteError
+
+from ..client.graph_link_data import GLDbException
 
 Doc = Dict[str, Any]
 
@@ -458,7 +520,12 @@ class GLMongoAdapter:
             return {"insertedId": _from_bson(document["_id"])}
         if "insertMany" in command:
             documents = [_to_bson(document) for document in command["documents"]]
-            self._collection(command, "insertMany").insert_many(documents)
+            try:
+                self._collection(command, "insertMany").insert_many(documents)
+            except BulkWriteError as error:
+                written = int(error.details.get("nInserted", 0))
+                raise GLDbException(f"insertMany failed after {written} of {len(documents)} documents: {error}",
+                                    [_plain_id(document["_id"]) for document in documents[:written]]) from error
             return {"insertedIds": [_from_bson(document["_id"]) for document in documents]}
         if "updateMany" in command:
             return _updated(self._collection(command, "updateMany").update_many(
@@ -579,6 +646,10 @@ def _to_bson(value: Any) -> Any:
         if tag == "$numberDecimal":
             return Decimal128(content)
     return {key: _to_bson(item) for key, item in value.items()}
+
+
+def _plain_id(value: Any) -> Any:
+    return str(value) if isinstance(value, ObjectId) else value
 
 
 def _from_bson(value: Any) -> Any:
