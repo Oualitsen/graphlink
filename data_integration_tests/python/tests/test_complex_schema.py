@@ -146,7 +146,7 @@ class ComplexSchemaTest(unittest.TestCase):
             {"cents": {"in": [150, 151]}}, {"day": "2026-03-15"}, {"day": {"lte": "2026-03-15"}}, {"ownerRef": REF_1},
             {"ownerRef": {"in": [REF_1, REF_3]}}, {"refs": REF_2}, {"refs": {"all": [REF_1, REF_2]}},
             {"friendIds": "f2"}, {"amounts": "2.25"}, {"days": "2026-02-01"}, {"big": {"gt": 8000000000}},
-            {"priorities": {"all": ["LOW", "HIGH"]}}, {"maybeStatus": {"exists": True}},
+            {"priorities": {"all": ["LOW", "HIGH"]}}, {"maybeStatus": {"isNull": False}},
         ]:
             self.matches_ann(value)
 
