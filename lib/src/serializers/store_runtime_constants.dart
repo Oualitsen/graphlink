@@ -65,9 +65,9 @@ class GLStore {
 
   static Map<String, dynamic>? date(Object? value) {
     final parts = value is String ? _dateText.firstMatch(value) : null;
-    if (value != null && !(parts != null && _inCalendar(parts, 3) && _inClock(parts))) {
+    if (value != null && !(parts != null && _inCalendar(parts, 3) && _inClock(parts) && _inRange(parts))) {
       throw GLDbException(parts != null
-          ? '"$value" is not a date in the calendar'
+          ? '"$value" is not a date in the calendar from 0001 to 9999 in UTC'
           : value is String && _timeText.hasMatch(value)
               ? (value.contains(RegExp('[tz]'))
                   ? 'A date is written with T and Z in upper case, got "$value"'
@@ -79,10 +79,22 @@ class GLStore {
 
   static bool _inCalendar(Match parts, int count) {
     final year = int.parse(parts[1]!), month = int.parse(parts[2]!), day = int.parse(parts[3]!);
-    if (month < 1 || month > 12 || day < 1) return false;
+    if (year < 1 || month < 1 || month > 12 || day < 1) return false;
     final leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
     const lengths = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
     return day <= (month == 2 && leap ? 29 : lengths[month - 1]);
+  }
+
+  static bool _inRange(Match parts) {
+    final first = parts[1] == '0001' && parts[2] == '01' && parts[3] == '01';
+    final last = parts[1] == '9999' && parts[2] == '12' && parts[3] == '31';
+    if (!first && !last) {
+      return true;
+    }
+    final sign = parts[8]!.startsWith('-') ? -1 : 1;
+    final offset = parts[9] == null ? 0 : sign * (int.parse(parts[9]!) * 60 + int.parse(parts[10]!));
+    final utcMinutes = int.parse(parts[4]!) * 60 + int.parse(parts[5]!) - offset;
+    return first ? utcMinutes >= 0 : utcMinutes < 1440;
   }
 
   static bool _inClock(Match parts) {
@@ -357,9 +369,9 @@ public final class GLStore {
 
     public static Map<String, Object> date(Object value) {
         Matcher parts = value instanceof String ? DATE_TEXT.matcher((String) value) : null;
-        if (value != null && !(parts != null && parts.matches() && inCalendar(parts) && inClock(parts))) {
+        if (value != null && !(parts != null && parts.matches() && inCalendar(parts) && inClock(parts) && inRange(parts))) {
             if (parts != null && parts.matches()) {
-                throw new GLDbException("\"" + value + "\" is not a date in the calendar");
+                throw new GLDbException("\"" + value + "\" is not a date in the calendar from 0001 to 9999 in UTC");
             }
             if (value instanceof String && TIME_TEXT.matcher((String) value).matches()) {
                 if (((String) value).matches(".*[tz].*")) {
@@ -376,12 +388,24 @@ public final class GLStore {
         int year = Integer.parseInt(parts.group(1));
         int month = Integer.parseInt(parts.group(2));
         int day = Integer.parseInt(parts.group(3));
-        if (month < 1 || month > 12 || day < 1) {
+        if (year < 1 || month < 1 || month > 12 || day < 1) {
             return false;
         }
         boolean leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
         int[] lengths = {31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
         return day <= lengths[month - 1];
+    }
+
+    private static boolean inRange(Matcher parts) {
+        boolean first = parts.group(1).equals("0001") && parts.group(2).equals("01") && parts.group(3).equals("01");
+        boolean last = parts.group(1).equals("9999") && parts.group(2).equals("12") && parts.group(3).equals("31");
+        if (!first && !last) {
+            return true;
+        }
+        int sign = parts.group(8).startsWith("-") ? -1 : 1;
+        int offset = parts.group(9) == null ? 0 : sign * (Integer.parseInt(parts.group(9)) * 60 + Integer.parseInt(parts.group(10)));
+        int utcMinutes = Integer.parseInt(parts.group(4)) * 60 + Integer.parseInt(parts.group(5)) - offset;
+        return first ? utcMinutes >= 0 : utcMinutes < 1440;
     }
 
     private static boolean inClock(Matcher parts) {
@@ -633,8 +657,8 @@ object GLStore {
 
     fun date(value: Any?): Map<String, Any?>? {
         val parts = (value as? String)?.let { dateText.matchEntire(it) }
-        if (value != null && !(parts != null && inCalendar(parts) && inClock(parts))) {
-            require(parts == null) { "\"$value\" is not a date in the calendar" }
+        if (value != null && !(parts != null && inCalendar(parts) && inClock(parts) && inRange(parts))) {
+            require(parts == null) { "\"$value\" is not a date in the calendar from 0001 to 9999 in UTC" }
             if (value is String && timeText.matches(value)) {
                 require(!value.any { it == 't' || it == 'z' }) { "A date is written with T and Z in upper case, got \"$value\"" }
                 throw GLDbException("A date holds milliseconds at most, got \"$value\"")
@@ -646,10 +670,23 @@ object GLStore {
 
     private fun inCalendar(parts: MatchResult): Boolean {
         val (year, month, day) = parts.groupValues.drop(1).take(3).map { it.toInt() }
-        if (month < 1 || month > 12 || day < 1) return false
+        if (year < 1 || month < 1 || month > 12 || day < 1) return false
         val leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
         val lengths = intArrayOf(31, if (leap) 29 else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
         return day <= lengths[month - 1]
+    }
+
+    private fun inRange(parts: MatchResult): Boolean {
+        val g = parts.groupValues
+        val first = g[1] == "0001" && g[2] == "01" && g[3] == "01"
+        val last = g[1] == "9999" && g[2] == "12" && g[3] == "31"
+        if (!first && !last) {
+            return true
+        }
+        val sign = if (g[8].startsWith("-")) -1 else 1
+        val offset = if (g[9].isEmpty()) 0 else sign * (g[9].toInt() * 60 + g[10].toInt())
+        val utcMinutes = g[4].toInt() * 60 + g[5].toInt() - offset
+        return if (first) utcMinutes >= 0 else utcMinutes < 1440
     }
 
     private fun inClock(parts: MatchResult): Boolean {
@@ -844,10 +881,22 @@ function fitsDecimal128(text: string): boolean {
 
 function inCalendar(parts: RegExpExecArray): boolean {
   const [year, month, day] = [Number(parts[1]), Number(parts[2]), Number(parts[3])];
-  if (month < 1 || month > 12 || day < 1) return false;
+  if (year < 1 || month < 1 || month > 12 || day < 1) return false;
   const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
   const lengths = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
   return day <= lengths[month - 1];
+}
+
+function inRange(parts: RegExpExecArray): boolean {
+  const first = parts[1] === '0001' && parts[2] === '01' && parts[3] === '01';
+  const last = parts[1] === '9999' && parts[2] === '12' && parts[3] === '31';
+  if (!first && !last) {
+    return true;
+  }
+  const sign = parts[8].startsWith('-') ? -1 : 1;
+  const offset = parts[9] === undefined ? 0 : sign * (Number(parts[9]) * 60 + Number(parts[10]));
+  const utcMinutes = Number(parts[4]) * 60 + Number(parts[5]) - offset;
+  return first ? utcMinutes >= 0 : utcMinutes < 1440;
 }
 
 function inClock(parts: RegExpExecArray): boolean {
@@ -932,8 +981,8 @@ export const GLStore = {
   },
   date: (value: unknown) => {
     const parts = typeof value === 'string' ? /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,3})?(Z|[+-](\d{2}):(\d{2}))$/.exec(value) : null;
-    if (value != null && !(parts && inCalendar(parts) && inClock(parts))) {
-      if (parts) throw new GLDbException(`"${value}" is not a date in the calendar`);
+    if (value != null && !(parts && inCalendar(parts) && inClock(parts) && inRange(parts))) {
+      if (parts) throw new GLDbException(`"${value}" is not a date in the calendar from 0001 to 9999 in UTC`);
       throw new GLDbException(typeof value === 'string' && /^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$/.test(value)
         ? (/[tz]/.test(value) ? `A date is written with T and Z in upper case, got "${value}"` : `A date holds milliseconds at most, got "${value}"`)
         : `Expected a date as RFC 3339 with an offset (Z or +hh:mm), got "${value}"`);
@@ -1096,9 +1145,9 @@ class GLStore:
     @staticmethod
     def date(value: Any) -> Optional[Dict[str, Any]]:
         parts = GLStore._DATE_TEXT.match(value) if isinstance(value, str) else None
-        if value is not None and not (parts and GLStore._in_calendar(parts) and GLStore._in_clock(parts)):
+        if value is not None and not (parts and GLStore._in_calendar(parts) and GLStore._in_clock(parts) and GLStore._in_range(parts)):
             if parts:
-                raise GLDbException(f'"{value}" is not a date in the calendar')
+                raise GLDbException(f'"{value}" is not a date in the calendar from 0001 to 9999 in UTC')
             if isinstance(value, str) and GLStore._TIME_TEXT.match(value):
                 if "t" in value or "z" in value:
                     raise GLDbException(f'A date is written with T and Z in upper case, got "{value}"')
@@ -1109,11 +1158,22 @@ class GLStore:
     @staticmethod
     def _in_calendar(parts: Any) -> bool:
         year, month, day = int(parts.group(1)), int(parts.group(2)), int(parts.group(3))
-        if month < 1 or month > 12 or day < 1:
+        if year < 1 or month < 1 or month > 12 or day < 1:
             return False
         leap = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
         lengths = [31, 29 if leap else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
         return day <= lengths[month - 1]
+
+    @staticmethod
+    def _in_range(parts: Any) -> bool:
+        first = parts.group(1, 2, 3) == ("0001", "01", "01")
+        last = parts.group(1, 2, 3) == ("9999", "12", "31")
+        if not first and not last:
+            return True
+        sign = -1 if parts.group(8).startswith("-") else 1
+        offset = 0 if parts.group(9) is None else sign * (int(parts.group(9)) * 60 + int(parts.group(10)))
+        utc_minutes = int(parts.group(4)) * 60 + int(parts.group(5)) - offset
+        return utc_minutes >= 0 if first else utc_minutes < 1440
 
     @staticmethod
     def _in_clock(parts: Any) -> bool:
@@ -1352,10 +1412,20 @@ public enum GLStore {
 
     private static func inCalendar(_ parts: [String]) -> Bool {
         let year = Int(parts[1])!, month = Int(parts[2])!, day = Int(parts[3])!
-        if month < 1 || month > 12 || day < 1 { return false }
+        if year < 1 || month < 1 || month > 12 || day < 1 { return false }
         let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
         let lengths = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
         return day <= lengths[month - 1]
+    }
+
+    private static func inRange(_ parts: [String]) -> Bool {
+        let first = parts[1] == "0001" && parts[2] == "01" && parts[3] == "01"
+        let last = parts[1] == "9999" && parts[2] == "12" && parts[3] == "31"
+        if !first && !last { return true }
+        let sign = parts[8].hasPrefix("-") ? -1 : 1
+        let offset = parts[9].isEmpty ? 0 : sign * (Int(parts[9])! * 60 + Int(parts[10])!)
+        let utcMinutes = Int(parts[4])! * 60 + Int(parts[5])! - offset
+        return first ? utcMinutes >= 0 : utcMinutes < 1440
     }
 
     private static func inClock(_ parts: [String]) -> Bool {
@@ -1388,8 +1458,8 @@ public enum GLStore {
         if let present = glPresent(value) {
             let text = present as? String
             let parts = text.flatMap { groups(dateText, $0) }
-            if !(parts.map { inCalendar($0) && inClock($0) } ?? false) {
-                if parts != nil { throw refuse("\"\(present)\" is not a date in the calendar") }
+            if !(parts.map { inCalendar($0) && inClock($0) && inRange($0) } ?? false) {
+                if parts != nil { throw refuse("\"\(present)\" is not a date in the calendar from 0001 to 9999 in UTC") }
                 if let text = text, groups(timeText, text) != nil {
                     if text.contains("t") || text.contains("z") {
                         throw refuse("A date is written with T and Z in upper case, got \"\(text)\"")
@@ -1629,7 +1699,7 @@ func glInCalendar(parts []string) bool {
 	year, _ := strconv.Atoi(parts[1])
 	month, _ := strconv.Atoi(parts[2])
 	day, _ := strconv.Atoi(parts[3])
-	if month < 1 || month > 12 || day < 1 {
+	if year < 1 || month < 1 || month > 12 || day < 1 {
 		return false
 	}
 	leap := year%4 == 0 && (year%100 != 0 || year%400 == 0)
@@ -1638,6 +1708,30 @@ func glInCalendar(parts []string) bool {
 		lengths[1] = 29
 	}
 	return day <= lengths[month-1]
+}
+
+func glInRange(parts []string) bool {
+	first := parts[1] == "0001" && parts[2] == "01" && parts[3] == "01"
+	last := parts[1] == "9999" && parts[2] == "12" && parts[3] == "31"
+	if !first && !last {
+		return true
+	}
+	offset := 0
+	if parts[9] != "" {
+		hours, _ := strconv.Atoi(parts[9])
+		minutes, _ := strconv.Atoi(parts[10])
+		offset = hours*60 + minutes
+		if strings.HasPrefix(parts[8], "-") {
+			offset = -offset
+		}
+	}
+	hour, _ := strconv.Atoi(parts[4])
+	minute, _ := strconv.Atoi(parts[5])
+	utcMinutes := hour*60 + minute - offset
+	if first {
+		return utcMinutes >= 0
+	}
+	return utcMinutes < 1440
 }
 
 func glInClock(parts []string) bool {
@@ -1672,9 +1766,9 @@ func GLStoreDate(value any) (any, error) {
 		if ok {
 			parts = glDateText.FindStringSubmatch(text)
 		}
-		if parts == nil || !glInCalendar(parts) || !glInClock(parts) {
+		if parts == nil || !glInCalendar(parts) || !glInClock(parts) || !glInRange(parts) {
 			if parts != nil {
-				return nil, glInvalid("%q is not a date in the calendar", text)
+				return nil, glInvalid("%q is not a date in the calendar from 0001 to 9999 in UTC", text)
 			}
 			if ok && glTimeText.MatchString(text) {
 				if strings.ContainsAny(text, "tz") {

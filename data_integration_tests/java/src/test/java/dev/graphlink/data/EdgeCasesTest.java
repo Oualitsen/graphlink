@@ -242,13 +242,9 @@ class EdgeCasesTest {
     }
 
     @Test
-    void aLongBeyondTheDoublePrecisionReadsExactlyOrNamesTheField() {
+    void aLongBeyondTheDoublePrecisionReadsExactly() {
         database.getCollection("counters").insertOne(new Document("_id", 1).append("hits", 9007199254740993L));
-        try {
-            assertEquals(Long.valueOf(9007199254740993L), complex.queries.findCounter(new CounterFilter().id(1)).getHits());
-        } catch (RuntimeException error) {
-            assertTrue(String.valueOf(error.getMessage()).contains("hits"), String.valueOf(error));
-        }
+        assertEquals(Long.valueOf(9007199254740993L), complex.queries.findCounter(new CounterFilter().id(1)).getHits());
     }
 
     @Test
@@ -329,14 +325,17 @@ class EdgeCasesTest {
     }
 
     @Test
-    void anIntBeyond32BitsReadsExactlyOrNamesTheField() {
+    void anIntBeyond32BitsInTheStoreIsDecode() {
         database.getCollection("Product").insertOne(new Document("_id", "p").append("title", "t")
                 .append("price", Decimal128.parse("1.00")).append("stock", 3000000000L));
-        failsNaming("stock", () -> complex.queries.findProduct(new ProductFilter().sku("p")));
+        dev.graphlink.data.complex.client.GLDbException error = assertThrows(dev.graphlink.data.complex.client.GLDbException.class,
+                () -> complex.queries.findProduct(new ProductFilter().sku("p")));
+        assertEquals(dev.graphlink.data.complex.client.GLDbErrorKind.DECODE, error.getKind());
+        assertTrue(String.valueOf(error.getMessage()).contains("stock"), String.valueOf(error));
     }
 
     @Test
-    void aDecimalStoredAsADoubleReadsOrNamesTheField() {
+    void aDecimalStoredAsADoubleReadsAsItsText() {
         database.getCollection("Product").insertOne(new Document("_id", "p").append("title", "t")
                 .append("price", 1.5).append("stock", 1));
         assertEquals(0, new java.math.BigDecimal("1.5").compareTo(

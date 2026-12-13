@@ -180,14 +180,9 @@ class EdgeCasesTest(unittest.TestCase):
                 self.refused(lambda: self.complex.mutations.create_customer(customer("zed", born)))
         self.assertEqual(0, self.database["customers"].count_documents({}))
 
-    def test_a_long_beyond_the_double_precision_reads_exactly_or_names_the_field(self):
+    def test_a_long_beyond_the_double_precision_reads_exactly(self):
         self.database["counters"].insert_one({"_id": 1, "hits": Int64(9007199254740993)})
-        try:
-            hits = self.complex.queries.find_counter(CounterFilter(id=1)).hits
-        except Exception as error:
-            self.assertIn("hits", str(error), repr(error))
-            return
-        self.assertEqual(9007199254740993, hits)
+        self.assertEqual(9007199254740993, self.complex.queries.find_counter(CounterFilter(id=1)).hits)
 
     def test_a_long_is_stored_as_a_64_bit_integer(self):
         self.complex.mutations.create_counter(CounterInput(id=2, hits=9000000000))
@@ -239,16 +234,14 @@ class EdgeCasesTest(unittest.TestCase):
         self.complex.mutations.upsert_counter_by_hits(8)
         self.assertEqual(1, self.database["counters"].count_documents({"_id": 8, "hits": {"$type": "long", "$eq": 5}}))
 
-    def test_an_int_beyond_32_bits_reads_exactly_or_names_the_field(self):
+    def test_an_int_beyond_32_bits_in_the_store_is_decode(self):
         self.database["Product"].insert_one({"_id": "p", "title": "t", "price": Decimal128("1.00"), "stock": Int64(3000000000)})
-        try:
-            stock = self.complex.queries.find_product(ProductFilter(sku="p")).stock
-        except Exception as error:
-            self.assertIn("stock", str(error), repr(error))
-            return
-        self.assertEqual(3000000000, stock)
+        with self.assertRaises(ComplexException) as raised:
+            self.complex.queries.find_product(ProductFilter(sku="p"))
+        self.assertEqual(ComplexKind.DECODE, raised.exception.kind)
+        self.assertIn("stock", str(raised.exception))
 
-    def test_a_decimal_stored_as_a_double_reads_or_names_the_field(self):
+    def test_a_decimal_stored_as_a_double_reads_as_its_text(self):
         self.database["Product"].insert_one({"_id": "p", "title": "t", "price": 1.5, "stock": 1})
         price = self.complex.queries.find_product(ProductFilter(sku="p")).price
         self.assertEqual(Decimal("1.5"), Decimal(price))

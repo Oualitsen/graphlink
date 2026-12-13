@@ -185,13 +185,9 @@ class EdgeCasesTest {
     }
 
     @Test
-    fun aLongBeyondTheDoublePrecisionReadsExactlyOrNamesTheField() = io {
+    fun aLongBeyondTheDoublePrecisionReadsExactly() = io {
         collection("counters").insertOne(Document("_id", 1).append("hits", 9007199254740993L))
-        try {
-            assertEquals(9007199254740993L, complex.queries.findCounter(CounterFilter(id = 1))?.hits)
-        } catch (error: RuntimeException) {
-            assertTrue(error.message.orEmpty().contains("hits"), error.toString())
-        }
+        assertEquals(9007199254740993L, complex.queries.findCounter(CounterFilter(id = 1))?.hits)
     }
 
     @Test
@@ -263,14 +259,18 @@ class EdgeCasesTest {
     }
 
     @Test
-    fun anIntBeyond32BitsReadsExactlyOrNamesTheField() = io {
+    fun anIntBeyond32BitsInTheStoreIsDecode() = io {
         collection("Product").insertOne(Document("_id", "p").append("title", "t").append("price", Decimal128.parse("1.00"))
             .append("stock", 3000000000L))
-        failsNaming("stock") { complex.queries.findProduct(ProductFilter(sku = "p")) }
+        val error = assertThrows<dev.graphlink.data.complex.client.GLDbException> {
+            runBlocking { complex.queries.findProduct(ProductFilter(sku = "p")) }
+        }
+        assertEquals(dev.graphlink.data.complex.client.GLDbErrorKind.DECODE, error.kind)
+        assertTrue(error.message.orEmpty().contains("stock"), error.toString())
     }
 
     @Test
-    fun aDecimalStoredAsADoubleReadsOrNamesTheField() = io {
+    fun aDecimalStoredAsADoubleReadsAsItsText() = io {
         collection("Product").insertOne(Document("_id", "p").append("title", "t").append("price", 1.5).append("stock", 1))
         val price = complex.queries.findProduct(ProductFilter(sku = "p"))!!.price
         assertEquals(0, BigDecimal("1.5").compareTo(BigDecimal(price)))

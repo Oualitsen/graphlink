@@ -3,6 +3,7 @@ package tests
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"math/big"
 	"os"
 	"reflect"
@@ -45,6 +46,7 @@ type table struct {
 	Cases      []testCase `json:"cases"`
 	Invalid    []testCase `json:"invalid"`
 	Unwritable []testCase `json:"unwritable"`
+	Writable   []testCase `json:"writable"`
 }
 
 func parse(t *testing.T, data []byte, target any) {
@@ -183,19 +185,40 @@ func TestUnknownEnumValuesFromTheApiCannotBeStored(t *testing.T) {
 	for _, c := range load(t).Unwritable {
 		t.Run(c.Name, func(t *testing.T) {
 			v := decode(t, models[c.Type].fromJson, c.Json)
-			if _, err := v.ToStore(); err == nil {
-				t.Error("expected ToStore to fail")
+			_, err := v.ToStore()
+			expectKind(t, err, generated.GLDbInvalidArgument)
+		})
+	}
+}
+
+func TestEdgeValuesCanBeStored(t *testing.T) {
+	for _, c := range load(t).Writable {
+		t.Run(c.Name, func(t *testing.T) {
+			v := decode(t, models[c.Type].fromJson, c.Json)
+			if _, err := v.ToStore(); err != nil {
+				t.Errorf("expected ToStore to succeed: %v", err)
 			}
 		})
+	}
+}
+
+func expectKind(t *testing.T, err error, kind generated.GLDbErrorKind) {
+	t.Helper()
+	var failure *generated.GLDbError
+	if !errors.As(err, &failure) {
+		t.Errorf("expected a *GLDbError, got %T: %v", err, err)
+		return
+	}
+	if failure.Kind != kind {
+		t.Errorf("expected kind %s, got %s: %v", kind, failure.Kind, err)
 	}
 }
 
 func TestInvalidDocumentsAreRejected(t *testing.T) {
 	for _, c := range load(t).Invalid {
 		t.Run(c.Name, func(t *testing.T) {
-			if _, err := models[c.Type].fromStore(c.Store); err == nil {
-				t.Error("expected FromStore to fail")
-			}
+			_, err := models[c.Type].fromStore(c.Store)
+			expectKind(t, err, generated.GLDbDecode)
 		})
 	}
 }

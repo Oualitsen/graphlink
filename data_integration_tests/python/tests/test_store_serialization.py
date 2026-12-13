@@ -3,6 +3,7 @@ import os
 import unittest
 
 from generated import Appointment, Counter, Customer
+from generated.client.graph_link_store import GLDbErrorKind, GLDbException
 
 MODELS = {"Customer": Customer, "Counter": Counter, "Appointment": Appointment}
 
@@ -52,11 +53,18 @@ class StoreSerializationTest(unittest.TestCase):
         for case in TABLE["unwritable"]:
             with self.subTest(case["name"]):
                 value = MODELS[case["type"]].from_json(case["json"])
-                with self.assertRaises(Exception):
+                with self.assertRaises(GLDbException) as raised:
                     value.to_store()
+                self.assertEqual(GLDbErrorKind.INVALID_ARGUMENT, raised.exception.kind)
+
+    def test_edge_values_can_be_stored(self):
+        for case in TABLE["writable"]:
+            with self.subTest(case["name"]):
+                MODELS[case["type"]].from_json(case["json"]).to_store()
 
     def test_invalid_documents_are_rejected(self):
         for case in TABLE["invalid"]:
             with self.subTest(case["name"]):
-                with self.assertRaises(Exception):
+                with self.assertRaises(GLDbException) as raised:
                     MODELS[case["type"]].from_store(case["store"])
+                self.assertEqual(GLDbErrorKind.DECODE, raised.exception.kind)

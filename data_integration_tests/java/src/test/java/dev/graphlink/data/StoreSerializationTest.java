@@ -2,6 +2,8 @@ package dev.graphlink.data;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.graphlink.data.generated.client.GLDbErrorKind;
+import dev.graphlink.data.generated.client.GLDbException;
 import dev.graphlink.data.generated.types.Appointment;
 import dev.graphlink.data.generated.types.Counter;
 import dev.graphlink.data.generated.types.Customer;
@@ -81,7 +83,16 @@ class StoreSerializationTest {
                 return;
             }
             Object value = model.fromJson.apply(map(c.get("json")));
-            assertThrows(RuntimeException.class, () -> model.toStore.apply(value));
+            GLDbException error = assertThrows(GLDbException.class, () -> model.toStore.apply(value));
+            assertEquals(GLDbErrorKind.INVALID_ARGUMENT, error.getKind());
+        }));
+    }
+
+    @TestFactory
+    Stream<DynamicTest> edgeValuesCanBeStored() throws IOException {
+        return cases("writable").map(c -> DynamicTest.dynamicTest(c.get("name").asText(), () -> {
+            Model model = MODELS.get(c.get("type").asText());
+            model.toStore.apply(model.fromJson.apply(map(c.get("json"))));
         }));
     }
 
@@ -90,7 +101,8 @@ class StoreSerializationTest {
         return cases("invalid").map(c -> DynamicTest.dynamicTest(c.get("name").asText(), () -> {
             Model model = MODELS.get(c.get("type").asText());
             Map<String, Object> document = map(c.get("store"));
-            assertThrows(RuntimeException.class, () -> model.fromStore.apply(document));
+            GLDbException error = assertThrows(GLDbException.class, () -> model.fromStore.apply(document));
+            assertEquals(GLDbErrorKind.DECODE, error.getKind());
         }));
     }
 

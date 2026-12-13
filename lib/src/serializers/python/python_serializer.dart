@@ -562,7 +562,17 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
   String listToJson(GLType list, String value, String element, String body, GLImportSink? context) => _listComprehension(list, value, element, body);
 
   @override
-  String listFromJson(GLType list, String json, String element, String body, GLImportSink? context) => _listComprehension(list, json, element, body);
+  String listFromJson(GLType list, String json, String element, String body, GLImportSink? context) {
+    final source = storing && _checksValues ? _checked('expect_list', json) : json;
+    if (body == element) {
+      return source == json ? json : codeGenUtils.nullSafe(json, source, list.nullable);
+    }
+    return codeGenUtils.nullSafe(
+      json,
+      codeGenUtils.listComprehension(expression: body, variable: element, iterable: source),
+      list.nullable,
+    );
+  }
 
   String _listComprehension(GLType list, String iterable, String element, String body) {
     if (body == element) return iterable;
@@ -595,12 +605,15 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
   @override
   String plainFromJson(GLType type, String json, {GLImportSink? context}) {
     // Pydantic would coerce "5" or "yes".
-    final check = _checksValues ? _plainTypeChecks[typeMap[type.token]] : null;
+    final plain = typeMap[type.token];
+    final check = _checksValues ? _plainTypeChecks[plain] ?? (storing ? _storedTypeChecks[plain] : null) : null;
     if (check != null) return codeGenUtils.nullSafe(json, _checked(check, json), type.nullable);
     return type.token == 'Float' ? codeGenUtils.nullSafe(json, 'float($json)', type.nullable) : json;
   }
 
   static const _plainTypeChecks = {'int': 'expect_int', 'float': 'expect_float', 'bool': 'expect_bool'};
+
+  static const _storedTypeChecks = {'str': 'expect_str'};
 
   String? _checkPath;
 

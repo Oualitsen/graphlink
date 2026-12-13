@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:data_store_tests/generated/client/graph_link_store.dart';
 import 'package:data_store_tests/generated/types/appointment.dart';
 import 'package:data_store_tests/generated/types/counter.dart';
 import 'package:data_store_tests/generated/types/customer.dart';
@@ -71,7 +72,16 @@ void main() {
       test(c['name'], () {
         final model = models[c['type']]!;
         final value = model.fromJson(c['json'] as Doc);
-        expect(() => model.write(value), throwsA(anything));
+        expect(() => model.write(value), throwsKind(GLDbErrorKind.invalidArgument));
+      });
+    }
+  });
+
+  group('edge values can be stored', () {
+    for (final c in (table['writable'] as List).cast<Doc>()) {
+      test(c['name'], () {
+        final model = models[c['type']]!;
+        model.write(model.fromJson(c['json'] as Doc));
       });
     }
   });
@@ -79,8 +89,11 @@ void main() {
   group('invalid documents are rejected', () {
     for (final c in (table['invalid'] as List).cast<Doc>()) {
       test(c['name'], () {
-        expect(() => models[c['type']]!.fromStore(c['store'] as Doc), throwsA(anything));
+        expect(() => models[c['type']]!.fromStore(c['store'] as Doc), throwsKind(GLDbErrorKind.decode));
       });
     }
   });
 }
+
+Matcher throwsKind(GLDbErrorKind kind) =>
+    throwsA(isA<GLDbException>().having((e) => e.kind, 'kind', kind));

@@ -188,8 +188,8 @@ Each of these fails in the generated code, before the database is called.
   refuses to write one (`INVALID_ARGUMENT`). In every language an `Int` beyond 32 bits, a `Long` beyond 64 bits and a
   `NaN` fail the read. A decimal holds 34 significant digits and an exponent from -6176 to 6111 (Decimal128); a longer
   one is refused (`INVALID_ARGUMENT`) before the driver sees it. A decimal stored as a double reads as its shortest text.
-  A date is RFC 3339 in upper case (`T`, `Z`) with milliseconds at most; a `Birthday` stored at another time than
-  00:00:00Z fails the read.
+  A date is RFC 3339 in upper case (`T`, `Z`) with milliseconds at most, and in UTC (offset applied) between
+  `0001-01-01T00:00:00Z` and `9999-12-31T23:59:59.999Z`; a `Birthday` stored at another time than 00:00:00Z fails the read.
 - **Upserts.** An upsert that could insert a document without a required field throws (`saveUser: an inserted document would
   miss status, tags`). The patch must write the field (`set`, `setOnInsert`, `push`, ...), or the filter must say it equals a value.
 - **Batch inserts.** `createX([...])` inserts in order and cannot be undone without a transaction. When one document fails, the
@@ -335,8 +335,8 @@ A write through a dotted path must leave a document every read can decode, so `g
   write every required field of `Stats` under it: the object would be created without them. Write `stats.hits` and
   `stats.label` together, or write the whole object. A required embedded field is always there, so it is not refused.
 
-Inside a native command, every tag is checked when `glink` runs: `$date` is RFC 3339 in upper case with an offset, milliseconds at most and a real calendar date (or a `$numberLong` of
-milliseconds, which `glink` writes as that date text), `$oid` is 24 hexadecimal digits, `$numberDecimal` a decimal number of at most 34 digits, `$numberInt` a whole number in 32 bits,
+Inside a native command, every tag is checked when `glink` runs: `$date` is RFC 3339 in upper case with an offset, milliseconds at most and a real calendar date from 0001 to 9999 in UTC (or a `$numberLong` of
+milliseconds in that range, which `glink` writes as that date text), `$oid` is 24 hexadecimal digits, `$numberDecimal` a decimal number of at most 34 digits, `$numberInt` a whole number in 32 bits,
 `$numberLong` in 64 bits and `$numberDouble` a finite number. An argument is checked when the call runs.
 
 A pipeline update cannot use `$project` (it removes the fields it leaves out), and `$unset` of a list element (`items.0`)

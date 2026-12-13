@@ -718,7 +718,8 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
 
   @override
   String listFromJson(GLType list, String json, String element, String body, GLImportSink? context) {
-    final mapped = '($json as unknown[]).map(($element) => $body)';
+    final source = storing && _checksResponse ? _checked('expectArray', json) : '($json as unknown[])';
+    final mapped = '$source.map(($element) => $body)';
     return list.nullable ? '$json != null ? $mapped : null' : mapped;
   }
 

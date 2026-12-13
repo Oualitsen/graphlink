@@ -676,7 +676,7 @@ extension GLGrammarNativeExtension on GLParser {
     return node;
   }
 
-  static const _firstMillisecond = -62167219200000;
+  static const _firstMillisecond = -62135596800000;
   static const _lastMillisecond = 253402300799999;
 
   /// `{"$date": {"$numberLong": "<ms>"}}` as the date text every adapter reads; null for anything else.
@@ -703,9 +703,16 @@ extension GLGrammarNativeExtension on GLParser {
     final year = at(1), month = at(2), day = at(3);
     final leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
     final lengths = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-    if (month < 1 || month > 12 || day < 1 || day > lengths[month - 1]) return false;
+    if (year < 1 || month < 1 || month > 12 || day < 1 || day > lengths[month - 1]) return false;
     if (at(4) > 23 || at(5) > 59 || at(6) > 59) return false;
-    return parts[9] == null || (at(9) <= 23 && at(10) <= 59);
+    if (parts[9] != null && (at(9) > 23 || at(10) > 59)) return false;
+    final first = year == 1 && month == 1 && day == 1;
+    final last = year == 9999 && month == 12 && day == 31;
+    if (!first && !last) return true;
+    final sign = parts[8]!.startsWith('-') ? -1 : 1;
+    final offset = parts[9] == null ? 0 : sign * (at(9) * 60 + at(10));
+    final utcMinutes = at(4) * 60 + at(5) - offset;
+    return first ? utcMinutes >= 0 : utcMinutes < 1440;
   }
 
   bool _fitsDecimal128(String text) {

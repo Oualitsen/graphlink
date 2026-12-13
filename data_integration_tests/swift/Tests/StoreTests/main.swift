@@ -106,11 +106,16 @@ private func assertSame(_ expected: Doc, _ actual: Doc, _ message: String) throw
     }
 }
 
-private func expectFailure(_ message: String, _ body: () throws -> Void) throws {
+private func expectFailure(_ message: String, kind: GLDbErrorKind, _ body: () throws -> Void) throws {
     do {
         try body()
-    } catch {
+    } catch let error as GLDbException {
+        if error.kind != kind {
+            throw Failure(description: "\(message): expected \(kind), got \(error.kind): \(error)")
+        }
         return
+    } catch {
+        throw Failure(description: "\(message): expected a GLDbException, got \(type(of: error)): \(error)")
     }
     throw Failure(description: message)
 }
@@ -144,12 +149,32 @@ run("cases") { c in
 }
 
 run("invalid") { c in
-    try expectFailure("fromStore accepted the document") { _ = try c.model.fromStore(c.store) }
+    try expectFailure("fromStore accepted the document", kind: .decode) { _ = try c.model.fromStore(c.store) }
 }
 
 run("unwritable") { c in
     let value = try c.model.fromJson(c.json)
-    try expectFailure("the unknown value was stored") { _ = try c.model.toStore(value) }
+    try expectFailure("the unknown value was stored", kind: .invalidArgument) { _ = try c.model.toStore(value) }
+}
+
+run("writable") { c in
+    _ = try c.model.toStore(c.model.fromJson(c.json))
+}
+
+let numberChecks: [(String, () throws -> Void)] = [
+    ("real of NaN", { _ = try GLStore.real(Double.nan) }),
+    ("real of an infinity", { _ = try GLStore.real(Double.infinity) }),
+    ("real of a negative infinity", { _ = try GLStore.real(-Double.infinity) }),
+    ("wide of an unsigned value beyond 64 bits", { _ = try GLStore.wide(UInt64.max) }),
+    ("whole of a fraction", { _ = try GLStore.whole(1.5) }),
+]
+for (name, body) in numberChecks {
+    do {
+        try expectFailure("\(name) was written", kind: .invalidArgument, body)
+        passed += 1
+    } catch {
+        failures.append("numbers / \(name): \(error)")
+    }
 }
 
 failures.forEach { print("FAILED \($0)") }

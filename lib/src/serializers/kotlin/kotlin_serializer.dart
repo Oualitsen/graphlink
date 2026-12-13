@@ -159,7 +159,7 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
     );
     final stored = grammar.hasStoreForm(def);
     body.add('fun toJson(): String = $whenToJson');
-    if (stored) body.add('fun toStore(): String = toJson()');
+    if (stored) body.add(_enumToStore(def));
     body.add('');
     body.add(codeGenUtils.companionObject([
       'fun fromJson(value: String): ${def.codeName} = $whenFromJson',
@@ -167,6 +167,25 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
     ]));
 
     return codeGenUtils.enumClass(name: def.codeName, values: values, body: body.isEmpty ? null : body);
+  }
+
+  String _enumToStore(GLEnumDefinition def) {
+    final unknown = def.unknownValue;
+    if (unknown == null) {
+      return 'fun toStore(): String = toJson()';
+    }
+    def.addImport('$importPrefix.client.GLDbException');
+    return codeGenUtils.createMethod(
+      methodName: 'toStore',
+      returnType: 'String',
+      statements: [
+        codeGenUtils.ifStatement(
+          condition: 'this == ${unknown.codeName}',
+          ifBlockStatements: ['throw GLDbException("${def.codeName}.${unknown.codeName} cannot be serialized")'],
+        ),
+        'return toJson()',
+      ],
+    );
   }
 
   String _enumFromStore(GLEnumDefinition def) {

@@ -1,6 +1,6 @@
 # Data layer: round 7 fixes (hardening and cross-language unification)
 
-**Status (2026-12-13): findings ready. Open decision: D17 (R7-1, D15, D16, D19 decided). Not ready for implementation until they are taken.**
+**Status (2026-12-13): merged in #671, D17 taken as (a).**
 
 Findings: `plans/data-layer-release-review.md`, "Round 7". Round 6 (#669) is merged. This round looks for two things:
 places where the same input behaves differently from one language to another, and bugs missed or created by the
@@ -217,7 +217,7 @@ public static func oid(_ value: Any??) -> [String: Any?]? { tag("$oid", value) }
 `date`, `decimal` and `day` check nothing. The six others refuse all of these with `INVALID_ARGUMENT`. The docs were
 changed to list Swift as an exception instead.
 
-**D17 (open): how Swift refuses.** Swift's store throws `GraphLinkDecodeError` on a read and has no error type for a write.
+**D17 decided (a), implemented: how Swift refuses.** Swift's store throws `GraphLinkDecodeError` on a read and has no error type for a write.
 - (a) **Recommended.** Swift gets `GLDbException` with `GLDbErrorKind` (`INVALID_ARGUMENT`, `DECODE`), like the six:
   `toStore` becomes `throws`, a read throws `DECODE`. One error model in all seven.
 - (b) `toStore` throws `GraphLinkDecodeError` too, with no kind.

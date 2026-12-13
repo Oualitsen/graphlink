@@ -253,14 +253,10 @@ func TestEdgeCasesBadBirthdaysAreRefused(t *testing.T) {
 	equal(t, int64(0), e.count(t, "customers", bson.M{}))
 }
 
-func TestEdgeCasesALongBeyondTheDoublePrecisionReadsExactlyOrNamesTheField(t *testing.T) {
+func TestEdgeCasesALongBeyondTheDoublePrecisionReadsExactly(t *testing.T) {
 	e := edgeCases(t)
 	e.insert(t, "counters", bson.M{"_id": 1, "hits": int64(9007199254740993)})
-	counter, err := e.complex.Queries.FindCounter(ctx, complexdb.CounterFilter{Id: p(1)}, nil)
-	if err != nil {
-		edgeFailsNaming(t, "hits", err)
-		return
-	}
+	counter := must[*complexdb.Counter](t)(e.complex.Queries.FindCounter(ctx, complexdb.CounterFilter{Id: p(1)}, nil))
 	equal(t, int64(9007199254740993), counter.Hits)
 }
 
@@ -336,19 +332,19 @@ func TestEdgeCasesAnUpsertedLongFromTheFilterIsStoredAsA64BitInteger(t *testing.
 	equal(t, int64(1), e.count(t, "counters", bson.M{"_id": 8, "hits": bson.M{"$type": "long", "$eq": 5}}))
 }
 
-func TestEdgeCasesAnIntBeyond32BitsReadsExactlyOrNamesTheField(t *testing.T) {
+func TestEdgeCasesAnIntBeyond32BitsInTheStoreIsDecode(t *testing.T) {
 	e := edgeCases(t)
 	price := must[bson.Decimal128](t)(bson.ParseDecimal128("1.00"))
 	e.insert(t, "Product", bson.M{"_id": "p", "title": "t", "price": price, "stock": int64(3000000000)})
-	product, err := e.complex.Queries.FindProduct(ctx, complexdb.ProductFilter{Sku: p("p")}, nil)
-	if err != nil {
-		edgeFailsNaming(t, "stock", err)
-		return
+	_, err := e.complex.Queries.FindProduct(ctx, complexdb.ProductFilter{Sku: p("p")}, nil)
+	edgeFailsNaming(t, "stock", err)
+	var failure *complexdb.GLDbError
+	if !errors.As(err, &failure) || failure.Kind != complexdb.GLDbDecode {
+		t.Fatalf("expected DECODE, got %v", err)
 	}
-	equal(t, 3000000000, product.Stock)
 }
 
-func TestEdgeCasesADecimalStoredAsADoubleReadsOrNamesTheField(t *testing.T) {
+func TestEdgeCasesADecimalStoredAsADoubleReadsAsItsText(t *testing.T) {
 	e := edgeCases(t)
 	e.insert(t, "Product", bson.M{"_id": "p", "title": "t", "price": 1.5, "stock": 1})
 	product := must[*complexdb.Product](t)(e.complex.Queries.FindProduct(ctx, complexdb.ProductFilter{Sku: p("p")}, nil))
