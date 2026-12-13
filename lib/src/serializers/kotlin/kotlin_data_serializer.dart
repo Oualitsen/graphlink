@@ -527,7 +527,7 @@ class KotlinDataSerializer {
     return [
       _utils.constDecl('where', '$where', type: '$_map?'),
       if (operation.rejectsEmptyFilter)
-        _throwIf('where == null || GLQuery.matchesAll(where)', 'IllegalArgumentException',
+        _throwIf('where == null || GLQuery.matchesAll(where)', 'GLDbException',
             '${methodName(projection)}: the filter is empty or matches every document'),
       'variables["filter"] = where',
     ];
@@ -563,7 +563,7 @@ class KotlinDataSerializer {
       ] else
         _utils.constDecl('changes', 'patch.toStore()'),
       if (operation.rejectsSetOnInsert)
-        _throwIf('changes.containsKey(${_literal(setOnInsert)})', 'IllegalArgumentException',
+        _throwIf('changes.containsKey(${_literal(setOnInsert)})', 'GLDbException',
             '${methodName(projection)}: setOnInsert only applies to an upsert'),
       if (operation.kind == GLOperationKind.upsert)
         'GLDbBinder.requireInsertable(where, changes, ${kotlinLiteral(grammar.requiredStoredPathsOf(operation.entity))}, ${_literal(methodName(projection))})',

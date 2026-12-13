@@ -51,7 +51,8 @@ func hRefused(t *testing.T, err error) error {
 		t.Fatal("expected a refusal")
 	}
 	var server mongo.ServerError
-	if errors.As(err, &server) {
+	var failure *db.GLDbError
+	if errors.As(err, &server) || (errors.As(err, &failure) && (failure.Kind == db.GLDbDatabase || failure.Kind == db.GLDbDuplicateKey)) {
 		t.Fatalf("refused by the server, not by the client: %v", err)
 	}
 	return err

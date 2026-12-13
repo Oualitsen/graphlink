@@ -11,10 +11,6 @@ interface GLDbAdapter {
     suspend fun execute(command: Map<String, Any?>): Map<String, Any?>
 }
 ''',
-  'GLDbException': r'''
-/** A command that cannot run. [written] holds the ids a failed insertMany had already written. */
-open class GLDbException(message: String, val written: List<Any?> = emptyList()) : IllegalArgumentException(message)
-''',
   'GLDbBinder': r'''
 /** Fills the slots of a command template. A slot bound to null removes its key, and a parent left empty with it. */
 object GLDbBinder {
@@ -206,7 +202,7 @@ class GLQuery {
 
     companion object {
         fun <T> list(values: List<T>, encode: (T) -> Any?): List<Any?> =
-            values.map { value -> encode(value ?: throw IllegalArgumentException("A filter list cannot hold null")) }
+            values.map { value -> encode(value ?: throw GLDbException("A filter list cannot hold null")) }
 
         /** True when the conditions alone show that every document matches: none at all, or such as {"$nin": []}. */
         fun matchesAll(filter: Map<*, *>): Boolean = filter.entries.all { alwaysTrue(it.key as String, it.value) }
@@ -469,7 +465,9 @@ object GLResolving {
 const kotlinMongoAdapter = r'''
 import com.mongodb.client.model.CountOptions
 import com.mongodb.client.model.FindOneAndDeleteOptions
+import com.mongodb.ErrorCategory
 import com.mongodb.MongoBulkWriteException
+import com.mongodb.MongoException
 import com.mongodb.client.model.FindOneAndUpdateOptions
 import com.mongodb.client.result.UpdateResult
 import com.mongodb.client.model.ReturnDocument
@@ -493,7 +491,25 @@ import java.util.Date
 /** Runs the commands with the official coroutine driver. */
 open class GLMongoAdapter(private val database: MongoDatabase) : GLDbAdapter {
     @Suppress("UNCHECKED_CAST")
-    override suspend fun execute(command: Map<String, Any?>): Map<String, Any?> {
+    override suspend fun execute(command: Map<String, Any?>): Map<String, Any?> =
+        try {
+            run(command)
+        } catch (error: GLDbException) {
+            throw error
+        } catch (error: MongoException) {
+            throw GLDbException(error.message.orEmpty(), kind = kindOf(error), cause = error)
+        } catch (error: IllegalArgumentException) {
+            throw GLDbException(error.message.orEmpty(), cause = error)
+        }
+
+    private fun kindOf(error: MongoException): GLDbErrorKind {
+        if (error is MongoBulkWriteException && error.writeErrors.any { it.category == ErrorCategory.DUPLICATE_KEY }) {
+            return GLDbErrorKind.DUPLICATE_KEY
+        }
+        return if (ErrorCategory.fromErrorCode(error.code) == ErrorCategory.DUPLICATE_KEY) GLDbErrorKind.DUPLICATE_KEY else GLDbErrorKind.DATABASE
+    }
+
+    private suspend fun run(command: Map<String, Any?>): Map<String, Any?> {
         if (command.containsKey("native")) return nativeCommand(command["native"] as Map<String, Any?>)
         if (command.containsKey("find")) {
             val found = collection(command, "find").find(filter(command)).sort(sort(command)).projection(projection(command))
@@ -514,7 +530,7 @@ open class GLMongoAdapter(private val database: MongoDatabase) : GLDbAdapter {
             } catch (error: MongoBulkWriteException) {
                 val written = error.writeResult.insertedCount
                 throw GLDbException("insertMany failed after $written of ${documents.size} documents: ${error.message}",
-                    documents.take(written).map { plainId(it["_id"]) })
+                    documents.take(written).map { plainId(it["_id"]) }, kindOf(error), error)
             }
             return mapOf("insertedIds" to documents.map { fromBson(it["_id"]) })
         }
@@ -535,7 +551,7 @@ open class GLMongoAdapter(private val database: MongoDatabase) : GLDbAdapter {
             val options = FindOneAndDeleteOptions().sort(sort(command)).projection(projection(command))
             return one(collection(command, "findOneAndDelete").findOneAndDelete(filter(command), options))
         }
-        throw IllegalArgumentException("Unknown command: ${command.keys}")
+        throw GLDbException("Unknown command: ${command.keys}")
     }
 
     private suspend fun nativeCommand(command: Map<String, Any?>): Map<String, Any?> {
@@ -574,7 +590,7 @@ open class GLMongoAdapter(private val database: MongoDatabase) : GLDbAdapter {
             (command["skip"] as Number?)?.let { options.skip(it.toInt()) }
             return mapOf("n" to collection(command, "count").countDocuments(query(command), options))
         }
-        throw IllegalArgumentException("Unknown native command: ${command.keys}")
+        throw GLDbException("Unknown native command: ${command.keys}")
     }
 
     private suspend fun nativeUpdate(command: Map<String, Any?>): Map<String, Any?> {

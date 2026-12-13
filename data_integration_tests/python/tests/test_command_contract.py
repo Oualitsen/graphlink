@@ -8,7 +8,7 @@ from bson import Decimal128, Int64, ObjectId, json_util
 from pymongo import MongoClient
 
 from clients.users.adapters.gl_mongo_adapter import GLMongoAdapter
-from clients.users.client.graph_link_data import GLDbBinder
+from clients.users.client.graph_link_data import GLDbBinder, GLDbException
 from tests.mongo import CASES
 
 ANY = "*"
@@ -58,6 +58,11 @@ class CommandContractTest(unittest.TestCase):
         for case in self.cases["commands"]:
             with self.subTest(case["name"]):
                 self.seeded()
+                if "error" in case:
+                    with self.assertRaises(GLDbException) as raised:
+                        GLMongoAdapter(self.database).execute(case["command"])
+                    self.assertEqual(case["error"], raised.exception.kind.value)
+                    continue
                 expected = case["result"]
                 actual = GLMongoAdapter(self.database).execute(case["command"])
                 for key in ("upsertedId", "insertedId"):

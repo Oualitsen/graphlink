@@ -128,7 +128,7 @@ class GoDataSerializer {
     return [
       _utils.ifStatement(
           condition: '${_member(field)} != nil && ${_member(needed)} == nil',
-          ifBlockStatements: ['return nil, errors.New(${_literal('${field.name.token} needs ${needed.name.token}')})'])
+          ifBlockStatements: ['return nil, glInvalid(${_literal('${field.name.token} needs ${needed.name.token}')})'])
     ];
   }
 
@@ -617,7 +617,7 @@ class GoDataSerializer {
       _utils.ifStatement(condition: '$error != nil', ifBlockStatements: ['return $zero, $error']);
 
   String _failWith(String condition, String zero, String message) =>
-      _utils.ifStatement(condition: condition, ifBlockStatements: ['return $zero, errors.New(${_literal(message)})']);
+      _utils.ifStatement(condition: condition, ifBlockStatements: ['return $zero, glInvalid(${_literal(message)})']);
 
   List<String> _bindFilter(GLDataProjection projection, String zero) {
     final operation = projection.operation;

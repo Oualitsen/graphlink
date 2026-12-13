@@ -664,7 +664,7 @@ class JavaDataSerializer {
       if (passed && !filter!.type.nullable) 'Objects.requireNonNull(filter, "filter");',
       '$_map where = ${passed ? _either('filter == null', 'null', 'filter.toStore()') : 'null'};',
       if (operation.rejectsEmptyFilter)
-        _throwIf('where == null || GLQuery.matchesAll(where)', 'IllegalArgumentException',
+        _throwIf('where == null || GLQuery.matchesAll(where)', 'GLDbException',
             '$name: the filter is empty or matches every document'),
       'variables.put("filter", where);',
     ];
@@ -762,7 +762,7 @@ class JavaDataSerializer {
       ] else
         '$_map changes = patch.toStore();',
       if (operation.rejectsSetOnInsert)
-        _throwIf('changes.containsKey("$setOnInsert")', 'IllegalArgumentException',
+        _throwIf('changes.containsKey("$setOnInsert")', 'GLDbException',
             '${methodName(projection)}: setOnInsert only applies to an upsert'),
       if (operation.kind == GLOperationKind.upsert)
         'GLDbBinder.requireInsertable(where, changes, ${javaLiteral(grammar.requiredStoredPathsOf(operation.entity))}, ${serializer.stringLiteral(methodName(projection))});',

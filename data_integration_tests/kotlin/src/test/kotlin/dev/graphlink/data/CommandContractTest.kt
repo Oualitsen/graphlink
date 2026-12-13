@@ -41,6 +41,13 @@ class CommandContractTest {
             database.getCollection(collection, Document::class.java).insertMany(seed.getList(collection, Document::class.java))
         }
         val adapter = GLMongoAdapter(database)
+        if (c.containsKey("error")) {
+            val failure = org.junit.jupiter.api.assertThrows<dev.graphlink.data.users.client.GLDbException> {
+                runBlocking { adapter.execute(c["command"] as Map<String, Any?>) }
+            }
+            assertEquals(c["error"], failure.kind.name, c["name"] as String)
+            return
+        }
         val expected = c["result"] as Map<String, Any?>
         val actual = adapter.execute(c["command"] as Map<String, Any?>).toMutableMap()
         for (key in listOf("upsertedId", "insertedId")) {

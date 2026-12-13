@@ -90,7 +90,13 @@ class EdgeCasesTest {
     }
 
     private static void refused(Executable call) {
-        assertThrows(IllegalArgumentException.class, call);
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class, call);
+        try {
+            String kind = String.valueOf(error.getClass().getMethod("getKind").invoke(error));
+            assertTrue(!kind.equals("DATABASE") && !kind.equals("DUPLICATE_KEY"), "refused by the server, not by the client: " + error);
+        } catch (ReflectiveOperationException notAGLDbException) {
+            // a refusal of another class is the client's
+        }
     }
 
     private static UserInput.Builder user(String name) {

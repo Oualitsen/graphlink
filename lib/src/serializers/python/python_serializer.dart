@@ -111,7 +111,7 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
         if (unknown != null)
           codeGenUtils.ifStatement(
             condition: 'self is ${def.codeName}.${unknown.codeName}',
-            ifBlockStatements: ['raise ValueError("${def.codeName}.${unknown.codeName} cannot be serialized")'],
+            ifBlockStatements: ['raise GLDbException("${def.codeName}.${unknown.codeName} cannot be serialized")'],
           ),
         'return self.value',
       ],
@@ -163,7 +163,7 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
           if (unknown != null)
             codeGenUtils.ifStatement(
               condition: 'result is cls.${unknown.codeName}',
-              ifBlockStatements: ['raise ValueError(f"Unknown ${def.codeName} value in the stored document: {value}")'],
+              ifBlockStatements: ['raise GLDbException(f"Unknown ${def.codeName} value in the stored document: {value}", kind=GLDbErrorKind.DECODE)'],
             ),
           'return result',
         ],
@@ -531,7 +531,9 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
           codeGenUtils.ifStatement(
             condition: 'key not in json',
             ifBlockStatements: [
-              "raise ValueError(f'Cannot decode ${resolveCodeName(def.token)}: missing required field \"{key}\"')",
+              storing
+                  ? "raise GLDbException(f'Cannot decode ${resolveCodeName(def.token)}: missing required field \"{key}\"', kind=GLDbErrorKind.DECODE)"
+                  : "raise ValueError(f'Cannot decode ${resolveCodeName(def.token)}: missing required field \"{key}\"')",
             ],
           ),
         ],
@@ -756,7 +758,12 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
         'from ..$runtimeDir.graph_link_model import $pythonModelBaseName',
       ...{...runtimeImports},
       if (body.contains('graph_link_json.')) 'from ..$runtimeDir import graph_link_json',
-      if (body.contains('GLStore.')) 'from ..$runtimeDir.graph_link_store import GLStore',
+      if (body.contains('GLStore.') || body.contains('GLDbException'))
+        'from ..$runtimeDir.graph_link_store import ${[
+          if (body.contains('GLDbErrorKind')) 'GLDbErrorKind',
+          if (body.contains('GLDbException')) 'GLDbException',
+          if (body.contains('GLStore.')) 'GLStore',
+        ].join(', ')}',
       if (typeCheckingImports.isNotEmpty) ...[
         '',
         'if TYPE_CHECKING:',

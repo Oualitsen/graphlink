@@ -188,6 +188,14 @@ Each of these fails in the generated code, before the database is called.
   miss status, tags`). The patch must write the field (`set`, `setOnInsert`, `push`, ...), or the filter must say it equals a value.
 - **Batch inserts.** `createX([...])` inserts in order and cannot be undone without a transaction. When one document fails, the
   error (`GLDbException` with `written`, `getWritten()` in Java, `GLDbError.Written` in Go) holds the ids already written.
+- **Errors.** Every refusal and failure of the data layer is one type, `GLDbException` (`GLDbError` in Go), with a kind:
+  `INVALID_ARGUMENT` (refused before the database: empty filter, a bad value, in `toStore` too), `DECODE` (a stored
+  document or value cannot be read, in `fromStore` too), `DUPLICATE_KEY` (a unique key refused the write) and `DATABASE`
+  (any other driver error). The driver's own error is the cause, so you can handle a duplicate without importing the
+  driver: `e.kind == DUPLICATE_KEY` (`e.getKind()` in Java, `e.kind` in Dart as `GLDbErrorKind.duplicateKey`, `errors.As`
+  and `Kind` in Go). The type keeps its old parent (`IllegalArgumentException` in Java and Kotlin, `ValueError` in Python,
+  `Error` in TypeScript, `FormatException` in Dart), so existing `catch` blocks still work. Swift's store is not
+  changed: it throws `GraphLinkDecodeError`.
 - **Stored values.** A field stored with the wrong type fails with the entity and field (`User.name is a Integer in the stored
   document ...`). A whole number stored as a double (`2.0`) reads as an integer; one with a fraction does not. Every
   read error names the entity and the field, a date stored as text and an `Int` beyond 32 bits included. A decimal

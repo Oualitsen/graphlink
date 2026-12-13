@@ -133,6 +133,8 @@ void _java(GLParser parser, GeneratorConfig config, JavaClientConfig java, _Data
   output.addModels(parser, serializer, enums: 'enums', types: 'types', interfaces: 'interfaces', packageName: java.packageName);
   output.add('client', 'GLStore.java', 'import java.math.BigDecimal;\nimport java.util.HashMap;\nimport java.util.Map;\nimport java.util.function.Supplier;\nimport java.util.regex.Matcher;\nimport java.util.regex.Pattern;\n$javaStoreRuntime',
       packageName: java.packageName);
+  output.add('client', 'GLDbErrorKind.java', javaDbErrorKind, packageName: java.packageName);
+  output.add('client', 'GLDbException.java', javaDbException, packageName: java.packageName);
   _javaClient(parser, serializer, java.packageName, output, adapters: config.mongodbConfig!.generateAdapters);
 }
 
@@ -189,7 +191,7 @@ void _javaClient(GLParser parser, JavaSerializer serializer, String packageName,
   for (final entry in javaDataRuntime.entries) {
     add('client', entry.key, entry.value);
   }
-  if (adapters) add('adapters', 'GLMongoAdapter', 'import $packageName.client.GLDbAdapter;\nimport $packageName.client.GLDbException;\n$javaMongoAdapter');
+  if (adapters) add('adapters', 'GLMongoAdapter', 'import $packageName.client.GLDbAdapter;\nimport $packageName.client.GLDbErrorKind;\nimport $packageName.client.GLDbException;\n$javaMongoAdapter');
 }
 
 void _kotlin(GLParser parser, GeneratorConfig config, KotlinClientConfig kotlin, _DatabaseOutput output) {
@@ -200,6 +202,7 @@ void _kotlin(GLParser parser, GeneratorConfig config, KotlinClientConfig kotlin,
       importPrefix: kotlin.packageName);
   output.addModels(parser, serializer, enums: 'enums', types: 'types', interfaces: 'interfaces', packageName: kotlin.packageName);
   output.add('client', 'GLStore.kt', 'import java.math.BigDecimal\n$kotlinStoreRuntime', packageName: kotlin.packageName);
+  output.add('client', 'GLDbException.kt', kotlinDbException, packageName: kotlin.packageName);
   _kotlinClient(parser, serializer, kotlin.packageName, output, adapters: config.mongodbConfig!.generateAdapters);
 }
 
@@ -255,7 +258,7 @@ void _kotlinClient(GLParser parser, KotlinSerializer serializer, String packageN
   for (final entry in kotlinDataRuntime.entries) {
     add('client', entry.key, entry.value);
   }
-  if (adapters) add('adapters', 'GLMongoAdapter', 'import $packageName.client.GLDbAdapter\nimport $packageName.client.GLDbException\n$kotlinMongoAdapter');
+  if (adapters) add('adapters', 'GLMongoAdapter', 'import $packageName.client.GLDbAdapter\nimport $packageName.client.GLDbErrorKind\nimport $packageName.client.GLDbException\n$kotlinMongoAdapter');
 }
 
 void _warnSkipped(GLParser parser) {
@@ -343,7 +346,7 @@ void _typeScript(GLParser parser, GeneratorConfig config, _DatabaseOutput output
   final serializer = TypeScriptSerializer(parser, typeMapOverrides: config.typeMappings ?? {}, importPrefix: '');
   final client = TypeScriptClientSerializer(parser, serializer);
   output.addModels(parser, serializer, enums: 'enums', types: 'types', interfaces: 'interfaces');
-  output.add('client', 'graph-link-json${client.fileExtension}', serializer.serializeGlClass(client.runtime.generateJsonChecksFile()));
+  output.add('client', 'graph-link-json${client.fileExtension}', serializer.serializeGlClass(GLClassModel(body: tsStoreJsonChecks)));
   output.add('client', 'graph-link-store.ts', typeScriptStoreRuntime);
   _typeScriptClient(parser, serializer, output, adapters: config.mongodbConfig!.generateAdapters);
 }
@@ -415,7 +418,7 @@ void _python(GLParser parser, GeneratorConfig config, _DatabaseOutput output) {
   output.addModels(parser, serializer, enums: 'enums', types: 'types', interfaces: 'interfaces');
   void runtime(String fileName, GLClassModel model) => output.add('client', fileName, serializer.serializeGlClass(model));
   runtime('graph_link_model.py', client.runtime.generateModelBaseFile());
-  runtime('graph_link_json.py', client.runtime.generateJsonChecksFile());
+  runtime('graph_link_json.py', GLClassModel(body: pythonStoreJsonChecks));
   output.add('client', 'graph_link_store.py', pythonStoreRuntime);
   final subdirs = {'enums', 'types', if (interfaces.isNotEmpty) 'interfaces', 'client'};
   _pythonClient(parser, serializer, output, exports, models, subdirs, adapters: config.mongodbConfig!.generateAdapters);

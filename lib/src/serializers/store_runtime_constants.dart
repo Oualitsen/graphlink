@@ -3,7 +3,28 @@
 /// exactly the tag they expect and fail on anything else.
 library;
 
+import 'package:graphlink/src/serializers/client_serializers/python/python_client_constants.dart' show pythonJsonChecks;
+import 'package:graphlink/src/serializers/client_serializers/typescript/typescript_client_constants.dart' show tsJsonChecks;
+
 String dartStoreRuntime = r'''
+enum GLDbErrorKind { invalidArgument, decode, duplicateKey, database }
+
+/// A refusal or a failure of the data layer; [kind] says which. [written] holds the ids a failed insertMany had already
+/// written, and [cause] the error of the driver. It is a [FormatException], as the refusals of the store always were.
+class GLDbException extends FormatException {
+  final GLDbErrorKind kind;
+  final List<Object?> written;
+  final Object? cause;
+
+  const GLDbException(String message, {this.kind = GLDbErrorKind.invalidArgument, this.written = const [], this.cause})
+      : super(message);
+
+  const GLDbException.decode(String message, {Object? cause}) : this(message, kind: GLDbErrorKind.decode, cause: cause);
+
+  @override
+  String toString() => 'GLDbException: $message';
+}
+
 class GLStore {
   static Map<String, dynamic> flat(Map<String, dynamic> map) {
     final out = <String, dynamic>{};
@@ -37,7 +58,7 @@ class GLStore {
 
   static Map<String, dynamic>? oid(Object? value) {
     if (value != null && !(value is String && _oidText.hasMatch(value))) {
-      throw FormatException('Expected an id of 24 hexadecimal digits, got "$value"');
+      throw GLDbException('Expected an id of 24 hexadecimal digits, got "$value"');
     }
     return _tag(r'$oid', value);
   }
@@ -45,7 +66,7 @@ class GLStore {
   static Map<String, dynamic>? date(Object? value) {
     final parts = value is String ? _dateText.firstMatch(value) : null;
     if (value != null && !(parts != null && _inCalendar(parts, 3) && _inClock(parts))) {
-      throw FormatException(parts != null
+      throw GLDbException(parts != null
           ? '"$value" is not a date in the calendar'
           : value is String && _timeText.hasMatch(value)
               ? 'A date holds milliseconds at most, got "$value"'
@@ -69,7 +90,7 @@ class GLStore {
 
   static Map<String, dynamic>? decimal(Object? value) {
     if (value != null && !(value is String && _decimalText.hasMatch(value))) {
-      throw FormatException('Expected a decimal number, got "$value"');
+      throw GLDbException('Expected a decimal number, got "$value"');
     }
     return _tag(r'$numberDecimal', value);
   }
@@ -77,7 +98,7 @@ class GLStore {
   static Map<String, dynamic>? day(Object? value) {
     final parts = value is String ? _dayText.firstMatch(value) : null;
     if (value != null && !(parts != null && _inCalendar(parts, 3))) {
-      throw FormatException('Expected a date as YYYY-MM-DD, got "$value"');
+      throw GLDbException('Expected a date as YYYY-MM-DD, got "$value"');
     }
     return _tag(r'$date', value == null ? null : '${value}T00:00:00Z');
   }
@@ -85,20 +106,28 @@ class GLStore {
   static String _nonFinite(double value) => value.isNaN ? 'NaN' : (value.isNegative ? '-Infinity' : 'Infinity');
 
   static dynamic real(Object? value) {
-    if (value is double && !value.isFinite) throw FormatException('${_nonFinite(value)} is not a Float');
+    if (value is double && !value.isFinite) throw GLDbException('${_nonFinite(value)} is not a Float');
     return value;
   }
 
   static dynamic whole(Object? value) {
     if (value is double && !(value.isFinite && value == value.truncateToDouble())) {
-      throw FormatException('Expected an integer, got $value');
+      throw GLDbException('Expected an integer, got $value');
     }
     return value;
   }
 
-  static dynamic readReal(Object? value) => real(value);
+  static dynamic readReal(Object? value) => _decoding(() => real(value));
 
-  static dynamic readWhole(Object? value) => whole(value);
+  static dynamic readWhole(Object? value) => _decoding(() => whole(value));
+
+  static T _decoding<T>(T Function() read) {
+    try {
+      return read();
+    } on GLDbException catch (e) {
+      throw GLDbException.decode(e.message, cause: e);
+    }
+  }
 
   static dynamic wide(Object? value) {
     final whole = GLStore.whole(value);
@@ -106,7 +135,7 @@ class GLStore {
     return {r'$numberLong': (whole as num).toInt().toString()};
   }
 
-  static dynamic readWide(Object? value) => whole(value);
+  static dynamic readWide(Object? value) => readWhole(value);
 
   static dynamic readOid(Object? value) => _read(r'$oid', value);
 
@@ -133,7 +162,7 @@ class GLStore {
   static dynamic readDay(Object? value) {
     final date = _read(r'$date', value);
     if (date == null) return null;
-    if (date.length < 10) throw FormatException('Expected a date in the stored document, got $date');
+    if (date.length < 10) throw GLDbException.decode('Expected a date in the stored document, got $date');
     return date.substring(0, 10);
   }
 
@@ -142,9 +171,9 @@ class GLStore {
     try {
       return read();
     } on TypeError {
-      throw FormatException('$path is a ${value.runtimeType} in the stored document, which is not the type it declares');
+      throw GLDbException.decode('$path is a ${value.runtimeType} in the stored document, which is not the type it declares');
     } on FormatException catch (e) {
-      throw FormatException('$path: ${e.message}');
+      throw GLDbException.decode('$path: ${e.message}', cause: e);
     }
   }
 
@@ -164,12 +193,12 @@ class GLStore {
       final content = value[tag];
       if (content is String) return content;
     }
-    throw FormatException('Expected {"$tag": string} in the stored document, got $value');
+    throw GLDbException.decode('Expected {"$tag": string} in the stored document, got $value');
   }
 }
 
-class _Mismatch extends FormatException {
-  _Mismatch(String message) : super(message);
+class _Mismatch extends GLDbException {
+  const _Mismatch(String message) : super(message, kind: GLDbErrorKind.decode);
 }
 ''';
 
@@ -216,7 +245,7 @@ public final class GLStore {
 
     public static <T> T element(T value) {
         if (value == null) {
-            throw new IllegalArgumentException("Unexpected null element in a non-null list of the stored document");
+            throw new GLDbException("Unexpected null element in a non-null list of the stored document");
         }
         return value;
     }
@@ -232,7 +261,7 @@ public final class GLStore {
 
     public static Map<String, Object> oid(Object value) {
         if (value != null && !(value instanceof String && OID_TEXT.matcher((String) value).matches())) {
-            throw new IllegalArgumentException("Expected an id of 24 hexadecimal digits, got \"" + value + "\"");
+            throw new GLDbException("Expected an id of 24 hexadecimal digits, got \"" + value + "\"");
         }
         return tag("$oid", value);
     }
@@ -241,12 +270,12 @@ public final class GLStore {
         Matcher parts = value instanceof String ? DATE_TEXT.matcher((String) value) : null;
         if (value != null && !(parts != null && parts.matches() && inCalendar(parts) && inClock(parts))) {
             if (parts != null && parts.matches()) {
-                throw new IllegalArgumentException("\"" + value + "\" is not a date in the calendar");
+                throw new GLDbException("\"" + value + "\" is not a date in the calendar");
             }
             if (value instanceof String && TIME_TEXT.matcher((String) value).matches()) {
-                throw new IllegalArgumentException("A date holds milliseconds at most, got \"" + value + "\"");
+                throw new GLDbException("A date holds milliseconds at most, got \"" + value + "\"");
             }
-            throw new IllegalArgumentException("Expected a date as RFC 3339 with an offset (Z or +hh:mm), got \"" + value + "\"");
+            throw new GLDbException("Expected a date as RFC 3339 with an offset (Z or +hh:mm), got \"" + value + "\"");
         }
         return tag("$date", value);
     }
@@ -272,7 +301,7 @@ public final class GLStore {
 
     public static Map<String, Object> decimal(Object value) {
         if (value != null && !(value instanceof String && DECIMAL_TEXT.matcher((String) value).matches())) {
-            throw new IllegalArgumentException("Expected a decimal number, got \"" + value + "\"");
+            throw new GLDbException("Expected a decimal number, got \"" + value + "\"");
         }
         return tag("$numberDecimal", value);
     }
@@ -280,7 +309,7 @@ public final class GLStore {
     public static Map<String, Object> day(Object value) {
         Matcher parts = value instanceof String ? DAY_TEXT.matcher((String) value) : null;
         if (value != null && !(parts.matches() && inCalendar(parts))) {
-            throw new IllegalArgumentException("Expected a date as YYYY-MM-DD, got \"" + value + "\"");
+            throw new GLDbException("Expected a date as YYYY-MM-DD, got \"" + value + "\"");
         }
         return tag("$date", value == null ? null : value + "T00:00:00Z");
     }
@@ -291,7 +320,7 @@ public final class GLStore {
 
     public static Object real(Object value) {
         if ((value instanceof Double || value instanceof Float) && !Double.isFinite(((Number) value).doubleValue())) {
-            throw new IllegalArgumentException(nonFinite(((Number) value).doubleValue()) + " is not a Float");
+            throw new GLDbException(nonFinite(((Number) value).doubleValue()) + " is not a Float");
         }
         return value;
     }
@@ -300,18 +329,26 @@ public final class GLStore {
         if (value instanceof Double || value instanceof Float) {
             double number = ((Number) value).doubleValue();
             if (!Double.isFinite(number) || number != Math.rint(number)) {
-                throw new IllegalArgumentException("Expected an integer, got " + value);
+                throw new GLDbException("Expected an integer, got " + value);
             }
         }
         return value;
     }
 
     public static Object readReal(Object value) {
-        return real(value);
+        try {
+            return real(value);
+        } catch (GLDbException error) {
+            throw GLDbException.decode(error.getMessage(), error);
+        }
     }
 
     public static Object readWhole(Object value) {
-        return whole(value);
+        try {
+            return whole(value);
+        } catch (GLDbException error) {
+            throw GLDbException.decode(error.getMessage(), error);
+        }
     }
 
     public static Object wide(Object value) {
@@ -320,7 +357,7 @@ public final class GLStore {
     }
 
     public static Object readWide(Object value) {
-        return whole(value);
+        return readWhole(value);
     }
 
     public static Object readOid(Object value) {
@@ -347,7 +384,7 @@ public final class GLStore {
             return null;
         }
         if (date.length() < 10) {
-            throw new IllegalArgumentException("Expected a date in the stored document, got " + date);
+            throw GLDbException.decode("Expected a date in the stored document, got " + date);
         }
         return date.substring(0, 10);
     }
@@ -357,10 +394,10 @@ public final class GLStore {
         try {
             return read.get();
         } catch (ClassCastException error) {
-            throw new IllegalArgumentException(path + " is a " + (value == null ? "null" : value.getClass().getSimpleName())
+            throw GLDbException.decode(path + " is a " + (value == null ? "null" : value.getClass().getSimpleName())
                     + " in the stored document, which is not the type it declares", error);
         } catch (RuntimeException error) {
-            throw new IllegalArgumentException(path + ": " + error.getMessage(), error);
+            throw GLDbException.decode(path + ": " + error.getMessage(), error);
         }
     }
 
@@ -383,7 +420,7 @@ public final class GLStore {
                 return (String) content;
             }
         }
-        throw new IllegalArgumentException("Expected {\"" + tag + "\": string} in the stored document, got " + value);
+        throw GLDbException.decode("Expected {\"" + tag + "\": string} in the stored document, got " + value);
     }
 }
 ''';
@@ -425,7 +462,7 @@ object GLStore {
         if (value != null && !(parts != null && inCalendar(parts) && inClock(parts))) {
             require(parts == null) { "\"$value\" is not a date in the calendar" }
             require(!(value is String && timeText.matches(value))) { "A date holds milliseconds at most, got \"$value\"" }
-            throw IllegalArgumentException("Expected a date as RFC 3339 with an offset (Z or +hh:mm), got \"$value\"")
+            throw GLDbException("Expected a date as RFC 3339 with an offset (Z or +hh:mm), got \"$value\"")
         }
         return tag("\$date", value)
     }
@@ -473,13 +510,23 @@ object GLStore {
         return value
     }
 
-    fun readReal(value: Any?): Any? = real(value)
+    fun readReal(value: Any?): Any? = decoding { real(value) }
 
-    fun readWhole(value: Any?): Any? = whole(value)
+    fun readWhole(value: Any?): Any? = decoding { whole(value) }
+
+    private inline fun <T> decoding(read: () -> T): T = try {
+        read()
+    } catch (error: GLDbException) {
+        throw GLDbException.decode(error.message.orEmpty(), error)
+    }
+
+    private inline fun require(value: Boolean, lazyMessage: () -> Any) {
+        if (!value) throw GLDbException(lazyMessage().toString())
+    }
 
     fun wide(value: Any?): Any? = whole(value)?.let { tag("\$numberLong", (it as Number).toLong().toString()) }
 
-    fun readWide(value: Any?): Any? = whole(value)
+    fun readWide(value: Any?): Any? = readWhole(value)
 
     fun readOid(value: Any?): Any? = read("\$oid", value)
 
@@ -493,7 +540,7 @@ object GLStore {
 
     fun readDay(value: Any?): Any? {
         val date = read("\$date", value) ?: return null
-        require(date.length >= 10) { "Expected a date in the stored document, got $date" }
+        if (date.length < 10) throw GLDbException.decode("Expected a date in the stored document, got $date")
         return date.substring(0, 10)
     }
 
@@ -502,10 +549,10 @@ object GLStore {
         try {
             return read()
         } catch (error: ClassCastException) {
-            throw IllegalArgumentException(
+            throw GLDbException.decode(
                 "$path is a ${value?.javaClass?.simpleName ?: "null"} in the stored document, which is not the type it declares", error)
         } catch (error: RuntimeException) {
-            throw IllegalArgumentException("$path: ${error.message}", error)
+            throw GLDbException.decode("$path: ${error.message}", error)
         }
     }
 
@@ -517,12 +564,31 @@ object GLStore {
             val content = value[tag]
             if (content is String) return content
         }
-        throw IllegalArgumentException("Expected {\"$tag\": string} in the stored document, got $value")
+        throw GLDbException.decode("Expected {\"$tag\": string} in the stored document, got $value")
     }
 }
 ''';
 
 String typeScriptStoreRuntime = r'''
+export enum GLDbErrorKind {
+  INVALID_ARGUMENT = 'INVALID_ARGUMENT',
+  DECODE = 'DECODE',
+  DUPLICATE_KEY = 'DUPLICATE_KEY',
+  DATABASE = 'DATABASE',
+}
+
+/** A refusal or a failure of the data layer; `kind` says which. `written` holds the ids a failed insertMany had already written, `cause` the error of the driver. */
+export class GLDbException extends Error {
+  constructor(message: string, readonly written: unknown[] = [], readonly kind: GLDbErrorKind = GLDbErrorKind.INVALID_ARGUMENT, readonly cause?: unknown) {
+    super(message);
+    this.name = 'GLDbException';
+  }
+
+  static decode(message: string): GLDbException {
+    return new GLDbException(message, [], GLDbErrorKind.DECODE);
+  }
+}
+
 function tag(name: string, value: unknown): Record<string, unknown> | null {
   return value === null || value === undefined ? null : { [name]: value };
 }
@@ -560,7 +626,7 @@ function read(name: string, value: unknown, path?: string): string | null {
     const content = (value as Record<string, unknown>)[name];
     if (typeof content === 'string') return content;
   }
-  throw new Error(`${path ? path + ': ' : ''}Expected {"${name}": string} in the stored document, got ${JSON.stringify(value)}`);
+  throw GLDbException.decode(`${path ? path + ': ' : ''}Expected {"${name}": string} in the stored document, got ${JSON.stringify(value)}`);
 }
 
 export const GLStore = {
@@ -589,15 +655,15 @@ export const GLStore = {
   },
   oid: (value: unknown) => {
     if (value != null && !(typeof value === 'string' && /^[0-9a-fA-F]{24}$/.test(value))) {
-      throw new Error(`Expected an id of 24 hexadecimal digits, got "${value}"`);
+      throw new GLDbException(`Expected an id of 24 hexadecimal digits, got "${value}"`);
     }
     return tag('$oid', value);
   },
   date: (value: unknown) => {
     const parts = typeof value === 'string' ? /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(\.\d{1,3}0*)?([Zz]|[+-](\d{2}):(\d{2}))$/.exec(value) : null;
     if (value != null && !(parts && inCalendar(parts) && inClock(parts))) {
-      if (parts) throw new Error(`"${value}" is not a date in the calendar`);
-      throw new Error(typeof value === 'string' && /^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$/.test(value)
+      if (parts) throw new GLDbException(`"${value}" is not a date in the calendar`);
+      throw new GLDbException(typeof value === 'string' && /^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$/.test(value)
         ? `A date holds milliseconds at most, got "${value}"`
         : `Expected a date as RFC 3339 with an offset (Z or +hh:mm), got "${value}"`);
     }
@@ -605,42 +671,42 @@ export const GLStore = {
   },
   decimal: (value: unknown) => {
     if (value != null && !(typeof value === 'string' && /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(value))) {
-      throw new Error(`Expected a decimal number, got "${value}"`);
+      throw new GLDbException(`Expected a decimal number, got "${value}"`);
     }
     return tag('$numberDecimal', value);
   },
   day: (value: unknown) => {
     const parts = typeof value === 'string' ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(value) : null;
-    if (value != null && !(parts && inCalendar(parts))) throw new Error(`Expected a date as YYYY-MM-DD, got "${value}"`);
+    if (value != null && !(parts && inCalendar(parts))) throw new GLDbException(`Expected a date as YYYY-MM-DD, got "${value}"`);
     return tag('$date', value === null || value === undefined ? value : `${value}T00:00:00Z`);
   },
   real: (value: unknown): unknown => {
-    if (typeof value === 'number' && !Number.isFinite(value)) throw new Error(`${nonFinite(value)} is not a Float`);
+    if (typeof value === 'number' && !Number.isFinite(value)) throw new GLDbException(`${nonFinite(value)} is not a Float`);
     return value;
   },
   whole: (value: unknown): unknown => {
-    if (typeof value === 'number' && !Number.isInteger(value)) throw new Error(`Expected an integer, got ${value}`);
+    if (typeof value === 'number' && !Number.isInteger(value)) throw new GLDbException(`Expected an integer, got ${value}`);
     return value;
   },
   wide: (value: unknown): unknown => {
     if (value === null || value === undefined) return value;
-    if (typeof value !== 'number' || !Number.isInteger(value)) throw new Error(`Expected an integer, got ${value}`);
-    if (!Number.isSafeInteger(value)) throw new Error(`${value} is beyond 2^53 and would lose digits`);
+    if (typeof value !== 'number' || !Number.isInteger(value)) throw new GLDbException(`Expected an integer, got ${value}`);
+    if (!Number.isSafeInteger(value)) throw new GLDbException(`${value} is beyond 2^53 and would lose digits`);
     return tag('$numberLong', String(value));
   },
   readWide: (value: unknown, path?: string): unknown => {
     const long = value !== null && typeof value === 'object' ? (value as Record<string, unknown>)['$numberLong'] : undefined;
     if (typeof long === 'string') {
-      throw new Error(`${path ? path + ': ' : ''}${long} is beyond 2^53 and cannot be read exactly in TypeScript`);
+      throw GLDbException.decode(`${path ? path + ': ' : ''}${long} is beyond 2^53 and cannot be read exactly in TypeScript`);
     }
     return GLStore.readWhole(value, path);
   },
   readReal: (value: unknown, path?: string): unknown => {
-    if (typeof value === 'number' && !Number.isFinite(value)) throw new Error(`${path ? path + ': ' : ''}${nonFinite(value)} is not a Float`);
+    if (typeof value === 'number' && !Number.isFinite(value)) throw GLDbException.decode(`${path ? path + ': ' : ''}${nonFinite(value)} is not a Float`);
     return value;
   },
   readWhole: (value: unknown, path?: string): unknown => {
-    if (typeof value === 'number' && !Number.isInteger(value)) throw new Error(`${path ? path + ': ' : ''}Expected an integer, got ${value}`);
+    if (typeof value === 'number' && !Number.isInteger(value)) throw GLDbException.decode(`${path ? path + ': ' : ''}Expected an integer, got ${value}`);
     return value;
   },
   readOid: (value: unknown, path?: string): unknown => read('$oid', value, path),
@@ -652,7 +718,7 @@ export const GLStore = {
   readDay: (value: unknown, path?: string): unknown => {
     const date = read('$date', value, path);
     if (date === null) return null;
-    if (date.length < 10) throw new Error(`${path ? path + ': ' : ''}Expected a date in the stored document, got ${date}`);
+    if (date.length < 10) throw GLDbException.decode(`${path ? path + ': ' : ''}Expected a date in the stored document, got ${date}`);
     return date.substring(0, 10);
   },
 };
@@ -662,7 +728,36 @@ String pythonStoreRuntime = r'''
 import decimal
 import math
 import re
-from typing import Any, Dict, Optional
+from enum import Enum
+from typing import Any, Dict, List, Optional
+
+
+class GLDbErrorKind(str, Enum):
+    INVALID_ARGUMENT = "INVALID_ARGUMENT"
+    DECODE = "DECODE"
+    DUPLICATE_KEY = "DUPLICATE_KEY"
+    DATABASE = "DATABASE"
+
+
+class GLDbException(ValueError):
+    """A refusal or a failure of the data layer; `kind` says which. `written` holds the ids a failed insertMany had already
+    written, and `cause` the error of the driver, when there is one."""
+
+    def __init__(
+        self,
+        message: str,
+        written: Optional[List[Any]] = None,
+        kind: GLDbErrorKind = GLDbErrorKind.INVALID_ARGUMENT,
+        cause: Optional[BaseException] = None,
+    ) -> None:
+        super().__init__(message)
+        self.kind = kind
+        self.written: List[Any] = written or []
+        self.__cause__ = cause
+
+
+def _decode(message: str) -> GLDbException:
+    return GLDbException(message, kind=GLDbErrorKind.DECODE)
 
 
 class GLStore:
@@ -696,7 +791,7 @@ class GLStore:
     @staticmethod
     def oid(value: Any) -> Optional[Dict[str, Any]]:
         if value is not None and not (isinstance(value, str) and GLStore._OID_TEXT.match(value)):
-            raise ValueError(f'Expected an id of 24 hexadecimal digits, got "{value}"')
+            raise GLDbException(f'Expected an id of 24 hexadecimal digits, got "{value}"')
         return GLStore._tag("$oid", value)
 
     @staticmethod
@@ -704,10 +799,10 @@ class GLStore:
         parts = GLStore._DATE_TEXT.match(value) if isinstance(value, str) else None
         if value is not None and not (parts and GLStore._in_calendar(parts) and GLStore._in_clock(parts)):
             if parts:
-                raise ValueError(f'"{value}" is not a date in the calendar')
+                raise GLDbException(f'"{value}" is not a date in the calendar')
             if isinstance(value, str) and GLStore._TIME_TEXT.match(value):
-                raise ValueError(f'A date holds milliseconds at most, got "{value}"')
-            raise ValueError(f'Expected a date as RFC 3339 with an offset (Z or +hh:mm), got "{value}"')
+                raise GLDbException(f'A date holds milliseconds at most, got "{value}"')
+            raise GLDbException(f'Expected a date as RFC 3339 with an offset (Z or +hh:mm), got "{value}"')
         return GLStore._tag("$date", value)
 
     @staticmethod
@@ -728,14 +823,14 @@ class GLStore:
     @staticmethod
     def decimal(value: Any) -> Optional[Dict[str, Any]]:
         if value is not None and not (isinstance(value, str) and GLStore._DECIMAL_TEXT.match(value)):
-            raise ValueError(f'Expected a decimal number, got "{value}"')
+            raise GLDbException(f'Expected a decimal number, got "{value}"')
         return GLStore._tag("$numberDecimal", value)
 
     @staticmethod
     def day(value: Any) -> Optional[Dict[str, Any]]:
         parts = GLStore._DAY_TEXT.match(value) if isinstance(value, str) else None
         if value is not None and not (parts and GLStore._in_calendar(parts)):
-            raise ValueError(f'Expected a date as YYYY-MM-DD, got "{value}"')
+            raise GLDbException(f'Expected a date as YYYY-MM-DD, got "{value}"')
         return GLStore._tag("$date", None if value is None else f"{value}T00:00:00Z")
 
     @staticmethod
@@ -745,28 +840,28 @@ class GLStore:
     @staticmethod
     def real(value: Any) -> Any:
         if isinstance(value, float) and not math.isfinite(value):
-            raise ValueError(f"{GLStore._non_finite(value)} is not a Float")
+            raise GLDbException(f"{GLStore._non_finite(value)} is not a Float")
         return value
 
     @staticmethod
     def whole(value: Any) -> Any:
         if isinstance(value, float) and not (math.isfinite(value) and value == math.floor(value)):
-            raise ValueError(f"Expected an integer, got {value}")
+            raise GLDbException(f"Expected an integer, got {value}")
         return value
 
     @staticmethod
     def read_real(value: Any, path: Optional[str] = None) -> Any:
         try:
             return GLStore.real(value)
-        except ValueError as error:
-            raise ValueError(f"{path}: {error}" if path else str(error)) from None
+        except GLDbException as error:
+            raise _decode(f"{path}: {error}" if path else str(error)) from None
 
     @staticmethod
     def read_whole(value: Any, path: Optional[str] = None) -> Any:
         try:
             return GLStore.whole(value)
-        except ValueError as error:
-            raise ValueError(f"{path}: {error}" if path else str(error)) from None
+        except GLDbException as error:
+            raise _decode(f"{path}: {error}" if path else str(error)) from None
 
     @staticmethod
     def wide(value: Any) -> Any:
@@ -802,7 +897,7 @@ class GLStore:
         if date is None:
             return None
         if len(date) < 10:
-            raise ValueError(f"{path + ': ' if path else ''}Expected a date in the stored document, got {date}")
+            raise _decode(f"{path + ': ' if path else ''}Expected a date in the stored document, got {date}")
         return date[:10]
 
     @staticmethod
@@ -815,7 +910,7 @@ class GLStore:
             return None
         if isinstance(value, dict) and len(value) == 1 and isinstance(value.get(tag), str):
             return value[tag]
-        raise ValueError(f'{path + ": " if path else ""}Expected {{"{tag}": string}} in the stored document, got {value!r}')
+        raise _decode(f'{path + ": " if path else ""}Expected {{"{tag}": string}} in the stored document, got {value!r}')
 ''';
 
 String swiftStoreRuntime = r'''
@@ -895,6 +990,55 @@ public enum GLStore {
 ''';
 
 String goStoreRuntime = r'''
+type GLDbErrorKind string
+
+const (
+	GLDbInvalidArgument GLDbErrorKind = "INVALID_ARGUMENT"
+	GLDbDecode          GLDbErrorKind = "DECODE"
+	GLDbDuplicateKey    GLDbErrorKind = "DUPLICATE_KEY"
+	GLDbDatabase        GLDbErrorKind = "DATABASE"
+)
+
+// GLDbError is a refusal or a failure of the data layer; Kind says which. Written holds the ids a failed insertMany had
+// already written, and Cause the error it comes from (see through it with As and Is).
+type GLDbError struct {
+	Kind    GLDbErrorKind
+	Message string
+	Written []any
+	Cause   error
+}
+
+func (e *GLDbError) Error() string { return e.Message }
+
+func (e *GLDbError) Unwrap() error { return e.Cause }
+
+func glInvalid(format string, args ...any) error {
+	return &GLDbError{Kind: GLDbInvalidArgument, Message: fmt.Sprintf(format, args...)}
+}
+
+func glDecode(format string, args ...any) error {
+	return &GLDbError{Kind: GLDbDecode, Message: fmt.Sprintf(format, args...)}
+}
+
+// glDecodeErr is err as a decode error, the same message with err as its cause.
+func glDecodeErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &GLDbError{Kind: GLDbDecode, Message: err.Error(), Cause: err}
+}
+
+func glInvalidErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &GLDbError{Kind: GLDbInvalidArgument, Message: err.Error(), Cause: err}
+}
+
+func glStoreFieldError(owner, key string, err error) error {
+	return glDecodeErr(glFieldError(owner, key, err))
+}
+
 func GLStoreSetColumns(m *JsonObject, prefix string, value any) {
 	object, ok := value.(JsonObject)
 	if !ok {
@@ -964,7 +1108,7 @@ var glTimeText = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\
 func GLStoreOid(value any) (any, error) {
 	if value != nil {
 		if text, ok := value.(string); !ok || !glOidText.MatchString(text) {
-			return nil, fmt.Errorf("expected an id of 24 hexadecimal digits, got %q", value)
+			return nil, glInvalid("expected an id of 24 hexadecimal digits, got %q", value)
 		}
 	}
 	return glTagValue("$oid", value)
@@ -979,12 +1123,12 @@ func GLStoreDate(value any) (any, error) {
 		}
 		if parts == nil || !glInCalendar(parts) || !glInClock(parts) {
 			if parts != nil {
-				return nil, fmt.Errorf("%q is not a date in the calendar", text)
+				return nil, glInvalid("%q is not a date in the calendar", text)
 			}
 			if ok && glTimeText.MatchString(text) {
-				return nil, fmt.Errorf("a date holds milliseconds at most, got %q", text)
+				return nil, glInvalid("a date holds milliseconds at most, got %q", text)
 			}
-			return nil, fmt.Errorf("expected a date as RFC 3339 with an offset (Z or +hh:mm), got %q", value)
+			return nil, glInvalid("expected a date as RFC 3339 with an offset (Z or +hh:mm), got %q", value)
 		}
 	}
 	return glTagValue("$date", value)
@@ -993,7 +1137,7 @@ func GLStoreDate(value any) (any, error) {
 func GLStoreDecimal(value any) (any, error) {
 	if value != nil {
 		if text, ok := value.(string); !ok || !glDecimalText.MatchString(text) {
-			return nil, fmt.Errorf("expected a decimal number, got %q", value)
+			return nil, glInvalid("expected a decimal number, got %q", value)
 		}
 	}
 	return glTagValue("$numberDecimal", value)
@@ -1005,10 +1149,10 @@ func GLStoreDay(value any) (any, error) {
 	}
 	date, ok := value.(string)
 	if !ok {
-		return nil, fmt.Errorf("expected a date string, got %T", value)
+		return nil, glInvalid("expected a date string, got %T", value)
 	}
 	if parts := glDayText.FindStringSubmatch(date); parts == nil || !glInCalendar(parts) {
-		return nil, fmt.Errorf("expected a date as YYYY-MM-DD, got %q", date)
+		return nil, glInvalid("expected a date as YYYY-MM-DD, got %q", date)
 	}
 	return glTagValue("$date", date+"T00:00:00Z")
 }
@@ -1025,21 +1169,27 @@ func glNonFinite(value float64) string {
 
 func GLStoreReal(value any) (any, error) {
 	if number, ok := value.(float64); ok && (math.IsNaN(number) || math.IsInf(number, 0)) {
-		return nil, fmt.Errorf("%s is not a Float", glNonFinite(number))
+		return nil, glInvalid("%s is not a Float", glNonFinite(number))
 	}
 	return value, nil
 }
 
 func GLStoreWhole(value any) (any, error) {
 	if number, ok := value.(float64); ok && (math.IsNaN(number) || math.IsInf(number, 0) || number != math.Trunc(number)) {
-		return nil, fmt.Errorf("expected an integer, got %v", number)
+		return nil, glInvalid("expected an integer, got %v", number)
 	}
 	return value, nil
 }
 
-func GLStoreReadReal(value any) (any, error) { return GLStoreReal(value) }
+func GLStoreReadReal(value any) (any, error) {
+	result, err := GLStoreReal(value)
+	return result, glDecodeErr(err)
+}
 
-func GLStoreReadWhole(value any) (any, error) { return GLStoreWhole(value) }
+func GLStoreReadWhole(value any) (any, error) {
+	result, err := GLStoreWhole(value)
+	return result, glDecodeErr(err)
+}
 
 func GLStoreWide(value any) (any, error) {
 	whole, err := GLStoreWhole(value)
@@ -1052,7 +1202,10 @@ func GLStoreWide(value any) (any, error) {
 	return glTagValue("$numberLong", fmt.Sprint(whole))
 }
 
-func GLStoreReadWide(value any) (any, error) { return GLStoreWhole(value) }
+func GLStoreReadWide(value any) (any, error) {
+	result, err := GLStoreWhole(value)
+	return result, glDecodeErr(err)
+}
 
 func GLStoreReadOid(value any) (any, error) { return glUntagValue("$oid", value) }
 
@@ -1067,7 +1220,7 @@ func GLStoreReadDay(value any) (any, error) {
 	}
 	text := date.(string)
 	if len(text) < 10 {
-		return nil, fmt.Errorf("expected a date in the stored document, got %q", text)
+		return nil, glDecode("expected a date in the stored document, got %q", text)
 	}
 	return text[:10], nil
 }
@@ -1088,7 +1241,7 @@ func glUntagValue(tag string, value any) (any, error) {
 			return content, nil
 		}
 	}
-	return nil, fmt.Errorf("expected {%q: string} in the stored document, got %v", tag, value)
+	return nil, glDecode("expected {%q: string} in the stored document, got %v", tag, value)
 }
 
 func glStoreWrite[T any](write func(any) (any, error), encode func(T) (any, error)) func(T) (any, error) {
@@ -1131,5 +1284,99 @@ func glEncStore[T interface{ ToStore() (JsonObject, error) }](v T) (any, error) 
 		return nil, err
 	}
 	return m, nil
+}
+''';
+
+/// The value checks of the Python client, raising the data layer's error: a stored value of the wrong type is a decode error.
+final tsStoreJsonChecks = "import { GLDbException } from './graph-link-store.js';\n\n${_replaced(tsJsonChecks, 'throw new TypeError(`\${path}: expected \${expected}, got \${describe(value)}`);', 'throw GLDbException.decode(`\${path}: expected \${expected}, got \${describe(value)}`);')}";
+
+final pythonStoreJsonChecks = _replaced(
+  _replaced(
+    pythonJsonChecks,
+    'from typing import Any, Dict, List\n',
+    'from typing import Any, Dict, List\n\nfrom .graph_link_store import GLDbErrorKind, GLDbException\n',
+  ),
+  'raise TypeError(f"{path}: expected {expected}, got {_describe(value)}")',
+  'raise GLDbException(f"{path}: expected {expected}, got {_describe(value)}", kind=GLDbErrorKind.DECODE)',
+);
+
+String _replaced(String text, String from, String to) {
+  if (!text.contains(from)) throw StateError('The Python JSON checks changed: "$from" is gone');
+  return text.replaceFirst(from, to);
+}
+
+String javaDbException = r'''
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * A refusal or a failure of the data layer; {@link #getKind()} says which. {@code written} holds the ids a failed
+ * insertMany had already written, and the cause is the error of the driver, when there is one.
+ */
+public class GLDbException extends IllegalArgumentException {
+    private final List<Object> written;
+    private final GLDbErrorKind kind;
+
+    public GLDbException(String message) {
+        this(message, new ArrayList<>(), GLDbErrorKind.INVALID_ARGUMENT, null);
+    }
+
+    public GLDbException(String message, List<Object> written) {
+        this(message, written, GLDbErrorKind.INVALID_ARGUMENT, null);
+    }
+
+    public GLDbException(String message, GLDbErrorKind kind, Throwable cause) {
+        this(message, new ArrayList<>(), kind, cause);
+    }
+
+    public GLDbException(String message, List<Object> written, GLDbErrorKind kind, Throwable cause) {
+        super(message, cause);
+        this.written = written;
+        this.kind = kind;
+    }
+
+    public static GLDbException decode(String message, Throwable cause) {
+        return new GLDbException(message, GLDbErrorKind.DECODE, cause);
+    }
+
+    public static GLDbException decode(String message) {
+        return decode(message, null);
+    }
+
+    public GLDbErrorKind getKind() {
+        return kind;
+    }
+
+    public List<Object> getWritten() {
+        return written;
+    }
+}
+''';
+
+const javaDbErrorKind = '''
+public enum GLDbErrorKind {
+    INVALID_ARGUMENT,
+    DECODE,
+    DUPLICATE_KEY,
+    DATABASE
+}
+''';
+
+String kotlinDbException = r'''
+enum class GLDbErrorKind { INVALID_ARGUMENT, DECODE, DUPLICATE_KEY, DATABASE }
+
+/**
+ * A refusal or a failure of the data layer; [kind] says which. [written] holds the ids a failed insertMany had already
+ * written, and the cause is the error of the driver, when there is one.
+ */
+open class GLDbException(
+    message: String,
+    val written: List<Any?> = emptyList(),
+    val kind: GLDbErrorKind = GLDbErrorKind.INVALID_ARGUMENT,
+    cause: Throwable? = null,
+) : IllegalArgumentException(message, cause) {
+    companion object {
+        fun decode(message: String, cause: Throwable? = null): GLDbException = GLDbException(message, kind = GLDbErrorKind.DECODE, cause = cause)
+    }
 }
 ''';

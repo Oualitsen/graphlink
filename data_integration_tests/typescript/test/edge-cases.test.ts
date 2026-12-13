@@ -40,6 +40,7 @@ async function refused(promise: Promise<unknown>): Promise<Error> {
   const error = await promise.then(() => null, (e: unknown) => e);
   expect(error, 'expected a refusal').toBeInstanceOf(Error);
   expect(error, String(error)).not.toBeInstanceOf(MongoError);
+  expect(['DATABASE', 'DUPLICATE_KEY'], String(error)).not.toContain((error as { kind?: string }).kind);
   return error as Error;
 }
 

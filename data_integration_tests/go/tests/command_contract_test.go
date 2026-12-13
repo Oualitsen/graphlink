@@ -3,6 +3,7 @@ package tests
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"math/big"
 	"os"
 	"reflect"
@@ -24,6 +25,7 @@ type contractCase struct {
 	Result     map[string]any               `json:"result"`
 	After      []any                        `json:"after"`
 	Collection string                       `json:"collection"`
+	Error      string                       `json:"error"`
 	Types      map[string]map[string]string `json:"types"`
 }
 
@@ -146,6 +148,14 @@ func TestCommandContractExpectedCommandsBehaveOnARealDatabase(t *testing.T) {
 					items[i] = row
 				}
 				must[any](t)(database.Collection(collection).InsertMany(ctx, items))
+			}
+			if c.Error != "" {
+				_, err := adapter.Execute(ctx, native(c.Command).(map[string]any))
+				var failure *db.GLDbError
+				if !errors.As(err, &failure) || string(failure.Kind) != c.Error {
+					t.Fatalf("expected %s, got %v", c.Error, err)
+				}
+				return
 			}
 			actual := must[map[string]any](t)(adapter.Execute(ctx, native(c.Command).(map[string]any)))
 			for _, key := range []string{"upsertedId", "insertedId"} {

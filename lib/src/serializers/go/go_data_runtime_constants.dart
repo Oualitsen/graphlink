@@ -2,7 +2,6 @@
 const goDataRuntime = r'''
 import (
 	"context"
-	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -47,14 +46,6 @@ func GLDbBind(template map[string]any, variables map[string]any) map[string]any 
 	return command
 }
 
-// GLDbError is a command that cannot run. Written holds the ids a failed insertMany had already written.
-type GLDbError struct {
-	Message string
-	Written []any
-}
-
-func (e *GLDbError) Error() string { return e.Message }
-
 // GLDbOptions refuses a negative limit or skip and an empty time zone. A sort, or a page without one, ends with
 // tieBreakers: equal sort keys have no order of their own, so pages would overlap.
 func GLDbOptions(store map[string]any, tieBreakers []any) (map[string]any, error) {
@@ -63,11 +54,11 @@ func GLDbOptions(store map[string]any, tieBreakers []any) (map[string]any, error
 	}
 	for _, name := range []string{"limit", "skip"} {
 		if value, ok := store[name].(int); ok && value < 0 {
-			return nil, &GLDbError{Message: "options." + name + " cannot be negative"}
+			return nil, &GLDbError{Kind: GLDbInvalidArgument, Message: "options." + name + " cannot be negative"}
 		}
 	}
 	if zone, ok := store["timezone"].(string); ok && zone == "" {
-		return nil, &GLDbError{Message: "options.timezone cannot be empty"}
+		return nil, &GLDbError{Kind: GLDbInvalidArgument, Message: "options.timezone cannot be empty"}
 	}
 	sorts, _ := store["sort"].([]any)
 	if len(sorts) == 0 && store["limit"] == nil && store["skip"] == nil {
@@ -130,7 +121,7 @@ func GLDbRequireInsertable(filter any, update any, required []string, operation 
 		}
 	}
 	if len(missing) > 0 {
-		return &GLDbError{Message: operation + ": an inserted document would miss " + strings.Join(missing, ", ")}
+		return &GLDbError{Kind: GLDbInvalidArgument, Message: operation + ": an inserted document would miss " + strings.Join(missing, ", ")}
 	}
 	return nil
 }
@@ -319,7 +310,7 @@ func GLDbRequireFilter(filter any, operation string) error {
 	if where, ok := GLDbPlain(glDbUnordered(filter)).(map[string]any); ok && !GLQueryMatchesAll(where) {
 		return nil
 	}
-	return errors.New(operation + ": the filter is empty or matches every document")
+	return glInvalid("%s: the filter is empty or matches every document", operation)
 }
 
 // GLDbRequireUpdate refuses no update at all, no stage, or only operators without a field.
@@ -339,7 +330,7 @@ func GLDbRequireUpdate(update any, operation string) error {
 		}
 	}
 	if empty {
-		return errors.New(operation + ": the update changes nothing")
+		return glInvalid("%s: the update changes nothing", operation)
 	}
 	return nil
 }
@@ -380,7 +371,7 @@ func GLDbDecodeAll[T any](documents []map[string]any, decode func(map[string]any
 // GLDbDecodeOne decodes the only document; nil when there is none, an error with tooMany when there are several.
 func GLDbDecodeOne[T any](documents []map[string]any, decode func(map[string]any) (T, error), tooMany string) (*T, error) {
 	if len(documents) > 1 {
-		return nil, errors.New(tooMany)
+		return nil, glInvalid("%s", tooMany)
 	}
 	if len(documents) == 0 {
 		return nil, nil
@@ -697,7 +688,7 @@ func (u *GLUpdate) Add(operator, path string, value any) {
 
 func (u *GLUpdate) fail(format string, args ...any) {
 	if u.err == nil {
-		u.err = fmt.Errorf(format, args...)
+		u.err = glInvalid(format, args...)
 	}
 }
 
@@ -845,7 +836,7 @@ func (u *GLUpdate) ToMap() (map[string]any, error) {
 		return nil, u.err
 	}
 	if len(u.operators) == 0 {
-		return nil, errors.New("the patch changes nothing")
+		return nil, glInvalid("the patch changes nothing")
 	}
 	out := map[string]any{}
 	for operator, fields := range u.operators {
@@ -1225,6 +1216,27 @@ func NewGLMongoAdapter(database *mongo.Database) *GLMongoAdapter {
 }
 
 func (a *GLMongoAdapter) Execute(ctx context.Context, command map[string]any) (map[string]any, error) {
+	result, err := a.execute(ctx, command)
+	return result, glMongoError(err)
+}
+
+// glMongoError turns a driver error into a GLDbError: DUPLICATE_KEY for a unique key, DATABASE for the rest.
+func glMongoError(err error) error {
+	var existing *GLDbError
+	if err == nil || errors.As(err, &existing) {
+		return err
+	}
+	return &GLDbError{Kind: glMongoKind(err), Message: err.Error(), Cause: err}
+}
+
+func glMongoKind(err error) GLDbErrorKind {
+	if mongo.IsDuplicateKeyError(err) {
+		return GLDbDuplicateKey
+	}
+	return GLDbDatabase
+}
+
+func (a *GLMongoAdapter) execute(ctx context.Context, command map[string]any) (map[string]any, error) {
 	if err := glMongoCheck(command); err != nil {
 		return nil, err
 	}
@@ -1279,8 +1291,10 @@ func (a *GLMongoAdapter) Execute(ctx context.Context, command map[string]any) (m
 					written = min(written, failed.Index)
 				}
 				return nil, &GLDbError{
+					Kind:    glMongoKind(err),
 					Message: fmt.Sprintf("insertMany failed after %d of %d documents: %v", written, len(documents), err),
 					Written: ids[:written],
+					Cause:   err,
 				}
 			}
 			return nil, err
@@ -1332,7 +1346,7 @@ func (a *GLMongoAdapter) Execute(ctx context.Context, command map[string]any) (m
 		}
 		return glMongoOne(a.collection(command, "findOneAndDelete").FindOneAndDelete(ctx, glMongoFilter(command["filter"]), remove))
 	}
-	return nil, fmt.Errorf("unknown command: %v", command)
+	return nil, glInvalid("unknown command: %v", command)
 }
 
 func (a *GLMongoAdapter) native(ctx context.Context, command map[string]any) (map[string]any, error) {
@@ -1427,7 +1441,7 @@ func (a *GLMongoAdapter) native(ctx context.Context, command map[string]any) (ma
 		}
 		return map[string]any{"n": n}, nil
 	}
-	return nil, fmt.Errorf("unknown native command: %v", command)
+	return nil, glInvalid("unknown native command: %v", command)
 }
 
 func (a *GLMongoAdapter) nativeUpdate(ctx context.Context, command map[string]any) (map[string]any, error) {
@@ -1614,24 +1628,24 @@ func glMongoCheck(value any) error {
 				switch tag {
 				case "$oid":
 					if _, err := bson.ObjectIDFromHex(fmt.Sprint(content)); err != nil {
-						return &GLDbError{Message: fmt.Sprintf("expected an id of 24 hexadecimal digits, got %q", content)}
+						return &GLDbError{Kind: GLDbInvalidArgument, Message: fmt.Sprintf("expected an id of 24 hexadecimal digits, got %q", content)}
 					}
 					return nil
 				case "$date":
 					if text, ok := content.(string); !ok {
-						return &GLDbError{Message: fmt.Sprintf("expected a date as RFC 3339 with an offset, got %v", content)}
+						return &GLDbError{Kind: GLDbInvalidArgument, Message: fmt.Sprintf("expected a date as RFC 3339 with an offset, got %v", content)}
 					} else if _, err := time.Parse(time.RFC3339Nano, text); err != nil {
-						return &GLDbError{Message: fmt.Sprintf("expected a date as RFC 3339 with an offset, got %q", text)}
+						return &GLDbError{Kind: GLDbInvalidArgument, Message: fmt.Sprintf("expected a date as RFC 3339 with an offset, got %q", text)}
 					}
 					return nil
 				case "$numberDecimal":
 					if _, err := bson.ParseDecimal128(fmt.Sprint(content)); err != nil {
-						return &GLDbError{Message: fmt.Sprintf("expected a decimal number, got %v", content)}
+						return &GLDbError{Kind: GLDbInvalidArgument, Message: fmt.Sprintf("expected a decimal number, got %v", content)}
 					}
 					return nil
 				case "$numberLong":
 					if _, err := strconv.ParseInt(fmt.Sprint(content), 10, 64); err != nil {
-						return &GLDbError{Message: fmt.Sprintf("expected a 64-bit integer, got %v", content)}
+						return &GLDbError{Kind: GLDbInvalidArgument, Message: fmt.Sprintf("expected a 64-bit integer, got %v", content)}
 					}
 					return nil
 				}

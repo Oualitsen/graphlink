@@ -52,8 +52,12 @@ class EdgeCasesTest {
         collection("users").insertMany(Mongo.seed().getList("users", Document::class.java))
     }
 
-    private fun refused(block: suspend () -> Unit): IllegalArgumentException =
-        assertThrows<IllegalArgumentException> { runBlocking { block() } }
+    private fun refused(block: suspend () -> Unit): IllegalArgumentException {
+        val error = assertThrows<IllegalArgumentException> { runBlocking { block() } }
+        val kind = error.javaClass.methods.firstOrNull { it.name == "getKind" }?.invoke(error)?.toString()
+        assertTrue(kind != "DATABASE" && kind != "DUPLICATE_KEY", "refused by the server, not by the client: $error")
+        return error
+    }
 
     private fun failsNaming(field: String, block: suspend () -> Unit) {
         val error = assertThrows<Throwable> { runBlocking { block() } }
