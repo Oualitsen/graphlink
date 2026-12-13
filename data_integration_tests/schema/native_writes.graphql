@@ -101,6 +101,10 @@ extend type Mutation @glData(entity: "Order") {
     { "update": "orders", "updates": [ { "q": { "_id": {"$gl": "id"} },
         "u": [ { "$set": { "total": {"$gl": "total"} } } ] } ] }
   """)
+  assignWorker(id: ID!, worker: String!): GLUpdateResult! @glData(entity: "Job", native: """
+    { "update": "jobs", "updates": [ { "q": { "_id": {"$gl": "id"} },
+        "u": [ { "$set": { "worker": {"$gl": "worker"} } } ] } ] }
+  """)
 
   purgeOne(status: OrderStatus!): GLDeleteResult! @glData(native: """
     { "delete": "orders", "deletes": [ { "q": { "status": {"$gl": "status"} }, "limit": 1 } ] }
