@@ -95,14 +95,36 @@ class StoreSerializationTest {
         return MAPPER.convertValue(node, Map.class);
     }
 
-    /** Through JSON text, as an adapter or an API would see the map. */
+    /** Through JSON text, as an adapter or an API would see the map; a Long tag reads as its number, as the driver returns it. */
     @SuppressWarnings("unchecked")
     private static Map<String, Object> wire(Map<String, Object> map) {
         try {
-            return MAPPER.readValue(MAPPER.writeValueAsString(map), Map.class);
+            return (Map<String, Object>) untagLong(MAPPER.readValue(MAPPER.writeValueAsString(map), Map.class));
         } catch (IOException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    private static Object untagLong(Object value) {
+        if (value instanceof List) {
+            List<Object> list = new ArrayList<>();
+            for (Object item : (List<?>) value) {
+                list.add(untagLong(item));
+            }
+            return list;
+        }
+        if (value instanceof Map) {
+            Map<?, ?> map = (Map<?, ?>) value;
+            if (map.size() == 1 && map.get("$numberLong") instanceof String) {
+                return Long.parseLong((String) map.get("$numberLong"));
+            }
+            Map<Object, Object> result = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                result.put(entry.getKey(), untagLong(entry.getValue()));
+            }
+            return result;
+        }
+        return value;
     }
 
     /** A missing key equals a null one, and numbers compare by value. */

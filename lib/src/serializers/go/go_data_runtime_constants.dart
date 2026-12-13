@@ -152,7 +152,7 @@ func glDbEqualities(filter any, out map[string]bool) {
 		onlyOperators := isDocument && len(operators) > 0
 		if isDocument && len(operators) == 1 {
 			for name := range operators {
-				if name == "$oid" || name == "$date" || name == "$numberDecimal" {
+				if name == "$oid" || name == "$date" || name == "$numberDecimal" || name == "$numberLong" {
 					onlyOperators = false
 				}
 			}
@@ -1207,6 +1207,7 @@ import (
 	"fmt"
 	"reflect"
 	"sort"
+	"strconv"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -1628,6 +1629,11 @@ func glMongoCheck(value any) error {
 						return &GLDbError{Message: fmt.Sprintf("expected a decimal number, got %v", content)}
 					}
 					return nil
+				case "$numberLong":
+					if _, err := strconv.ParseInt(fmt.Sprint(content), 10, 64); err != nil {
+						return &GLDbError{Message: fmt.Sprintf("expected a 64-bit integer, got %v", content)}
+					}
+					return nil
 				}
 			}
 		}
@@ -1674,6 +1680,10 @@ func glMongoBson(value any) any {
 					case "$numberDecimal":
 						if decimal, err := bson.ParseDecimal128(text); err == nil {
 							return decimal
+						}
+					case "$numberLong":
+						if long, err := strconv.ParseInt(text, 10, 64); err == nil {
+							return long
 						}
 					}
 				}

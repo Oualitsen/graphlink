@@ -117,7 +117,7 @@ object GLDbBinder {
             if (key == "\$and") {
                 (value as List<*>).forEach { equalities(it as Map<*, *>, out) }
             } else if (!key.startsWith("\$")) {
-                val tag = value is Map<*, *> && value.size == 1 && value.keys.first() in listOf("\$oid", "\$date", "\$numberDecimal")
+                val tag = value is Map<*, *> && value.size == 1 && value.keys.first() in listOf("\$oid", "\$date", "\$numberDecimal", "\$numberLong")
                 val operators = value is Map<*, *> && !tag && value.isNotEmpty() && value.keys.all { (it as String).startsWith("\$") }
                 if (!operators || (value as Map<*, *>)["\$eq"] != null) out += key
             }
@@ -665,6 +665,7 @@ open class GLMongoAdapter(private val database: MongoDatabase) : GLDbAdapter {
                 "\$oid" -> return ObjectId(only.value as String)
                 "\$date" -> return Date.from(OffsetDateTime.parse(only.value as String).toInstant())
                 "\$numberDecimal" -> return Decimal128(BigDecimal(only.value as String))
+                "\$numberLong" -> return (only.value as String).toLong()
             }
             return document(value)
         }
