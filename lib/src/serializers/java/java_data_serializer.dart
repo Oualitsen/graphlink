@@ -38,7 +38,8 @@ class JavaDataSerializer {
       ..addImport('java.util.Map')
       ..addImport('java.util.List')
       ..addImport('java.util.Arrays')
-      ..addImport('$_package.client.GLQuery');
+      ..addImport('$_package.client.GLQuery')
+      ..addImport('$_package.client.GLDbException');
     final body = comparison ? _comparisonStatements(input) : _filterStatements(input);
     return serializer.serializeWithImport(
         input, serializer.codeGenUtils.createClass(className: input.codeName, statements: body));
@@ -154,9 +155,20 @@ class JavaDataSerializer {
           arguments: ['java.util.function.UnaryOperator<Object> tag'],
           statements: [
             '$_map operators = new java.util.LinkedHashMap<>();',
+            for (final f in fields) ..._requirement(input, f),
             for (final f in fields) _operator(input, f),
             'return operators.isEmpty() ? null : operators;',
           ]),
+    ];
+  }
+
+  List<String> _requirement(GLInputDefinition input, GLField field) {
+    final needed = grammar.requiredMemberOf(input, field);
+    if (needed == null) return const [];
+    return [
+      serializer.codeGenUtils.ifStatement(
+          condition: '${field.codeName} != null && ${needed.codeName} == null',
+          ifBlockStatements: ['throw new GLDbException("${field.name.token} needs ${needed.name.token}");'])
     ];
   }
 
@@ -165,8 +177,15 @@ class JavaDataSerializer {
     final name = field.codeName;
     final type = field.type;
     final String value;
+    var key = operator == GLFilterOperator.isNull ? '' : '"${grammar.store.dialect.filterOperator(operator)}"';
     switch (operator) {
-      case GLFilterOperator.exists:
+      case GLFilterOperator.isNull:
+        key = serializer.codeGenUtils.ternaryOp(
+            condition: name,
+            positiveStatement: '"${grammar.store.dialect.isNullOperator}"',
+            negativeStatement: '"${grammar.store.dialect.isNotNullOperator}"');
+        value = 'null';
+        break;
       case GLFilterOperator.size:
       case GLFilterOperator.regex:
       case GLFilterOperator.regexOptions:
@@ -179,7 +198,7 @@ class JavaDataSerializer {
     }
     return serializer.codeGenUtils.ifStatement(
         condition: '$name != null',
-        ifBlockStatements: ['operators.put("${grammar.store.dialect.filterOperator(operator)}", $value);']);
+        ifBlockStatements: ['operators.put($key, $value);']);
   }
 
   /// `toStore` of an input an insert takes; empty for the other inputs. A null member is left out of the document.
@@ -717,6 +736,8 @@ class JavaDataSerializer {
       if (operation.rejectsSetOnInsert)
         _throwIf('changes.containsKey("$setOnInsert")', 'IllegalArgumentException',
             '${methodName(projection)}: setOnInsert only applies to an upsert'),
+      if (operation.kind == GLOperationKind.upsert)
+        'GLDbBinder.requireInsertable(where, changes, ${javaLiteral(grammar.requiredStoredPathsOf(operation.entity))}, ${serializer.stringLiteral(methodName(projection))});',
       'variables.put("patch", changes);',
     ];
   }
@@ -737,10 +758,14 @@ class JavaDataSerializer {
   }
 
   List<String> _bindOptions(GLDataProjection projection) {
-    if (grammar.optionsTypeOf(projection.operation) == null) return const [];
+    final options = grammar.optionsTypeOf(projection.operation);
+    if (options == null) return const [];
     return [
-      '$_map store = options == null ? null : options.toStore();',
+      '$_map store = GLDbBinder.options(options == null ? null : options.toStore(), ${javaLiteral(options.tieBreakers)});',
       'variables.put("options", store);',
+      if (options.paging)
+        serializer.codeGenUtils.ifStatement(
+            condition: 'GLDbBinder.noRows(store)', ifBlockStatements: ['return new java.util.ArrayList<>();']),
       if (projection.operation.aggregate?.grouped ?? false)
         'variables.put("$glSortDocumentSlot", GLDbBinder.sortDocument(store == null ? null : store.get("sort")));',
       if (projection.operation.kind == GLOperationKind.findOne) ...[

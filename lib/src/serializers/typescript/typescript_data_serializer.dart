@@ -78,7 +78,7 @@ class TypeScriptDataSerializer {
       if (body.contains('GraphLinkJson.')) "import * as GraphLinkJson from '$_jsonModule';",
     ];
     final runtime = [
-      for (final name in ['GLQuery', 'GLUpdate', 'GLDbBinder'])
+      for (final name in ['GLQuery', 'GLUpdate', 'GLDbBinder', 'GLDbException'])
         if (RegExp('\\b$name\\b').hasMatch(body)) name,
     ];
     return [
@@ -111,6 +111,7 @@ class TypeScriptDataSerializer {
         _function('toStore', ['obj: $type', 'tag: $_tagFunction'], '$_doc | null', [
           _checkMembers(input),
           'const operators: $_doc = {};',
+          for (final f in input.fields) ..._requirement(input, f),
           for (final f in input.fields) _operator(input, f),
           'return Object.keys(operators).length === 0 ? null : operators;',
         ]),
@@ -131,6 +132,16 @@ class TypeScriptDataSerializer {
   }
 
   String _member(GLField field) => 'obj.${field.codeName}';
+
+  List<String> _requirement(GLInputDefinition input, GLField field) {
+    final needed = grammar.requiredMemberOf(input, field);
+    if (needed == null) return const [];
+    return [
+      _utils.ifStatement(
+          condition: '${_member(field)} != null && ${_member(needed)} == null',
+          ifBlockStatements: ["throw new GLDbException('${field.name.token} needs ${needed.name.token}');"])
+    ];
+  }
 
   String _write(GLInputDefinition input, GLField field) {
     final member = grammar.filterMemberOf(field)!;
@@ -185,8 +196,15 @@ class TypeScriptDataSerializer {
     final name = _member(field);
     final type = field.type;
     final String value;
+    var key = _literal(operator == GLFilterOperator.isNull ? '' : grammar.store.dialect.filterOperator(operator));
     switch (operator) {
-      case GLFilterOperator.exists:
+      case GLFilterOperator.isNull:
+        key = _utils.ternaryOp(
+            condition: name,
+            positiveStatement: _literal(grammar.store.dialect.isNullOperator),
+            negativeStatement: _literal(grammar.store.dialect.isNotNullOperator));
+        value = 'null';
+        break;
       case GLFilterOperator.size:
       case GLFilterOperator.regex:
       case GLFilterOperator.regexOptions:
@@ -198,7 +216,7 @@ class TypeScriptDataSerializer {
     }
     return _utils.ifStatement(
         condition: '$name != null',
-        ifBlockStatements: ['operators[${_literal(grammar.store.dialect.filterOperator(operator))}] = $value;']);
+        ifBlockStatements: ['operators[$key] = $value;']);
   }
 
   /// `toStore` of an input an insert takes; empty for the other inputs. A null member is left out of the document.
@@ -646,6 +664,8 @@ class TypeScriptDataSerializer {
         'const changes = ${serializer.resolveCodeName(operation.patch!.type.token)}.toStore(patch);',
       if (operation.rejectsSetOnInsert)
         _throwIf('${_literal(setOnInsert)} in changes', '${methodName(projection)}: setOnInsert only applies to an upsert'),
+      if (operation.kind == GLOperationKind.upsert)
+        'GLDbBinder.requireInsertable(where, changes, ${jsonEncode(grammar.requiredStoredPathsOf(operation.entity))}, ${_literal(methodName(projection))});',
       'variables["patch"] = changes;',
     ];
   }
@@ -665,10 +685,12 @@ class TypeScriptDataSerializer {
   }
 
   List<String> _bindOptions(GLDataProjection projection) {
-    if (grammar.optionsTypeOf(projection.operation) == null) return const [];
+    final options = grammar.optionsTypeOf(projection.operation);
+    if (options == null) return const [];
     return [
-      'const store = options != null ? options.toStore() : null;',
+      'const store = GLDbBinder.options(options != null ? options.toStore() : null, ${jsonEncode(options.tieBreakers)});',
       'variables["options"] = store;',
+      if (options.paging) _utils.ifStatement(condition: 'GLDbBinder.noRows(store)', ifBlockStatements: ['return [];']),
       if (projection.operation.aggregate?.grouped ?? false)
         'variables["$glSortDocumentSlot"] = GLDbBinder.sortDocument(store != null ? store["sort"] : null);',
       if (projection.operation.kind == GLOperationKind.findOne)

@@ -359,7 +359,7 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
     }
     if (emitsFromJson(def)) companionMethods.add(_generateFromJson(fields, def.codeName, def));
     if (grammar.isStoreType(def)) {
-      if (grammar.storeTagsOf(def).isNotEmpty || grammar.hasColumns(def)) def.addImport('$importPrefix.client.GLStore');
+      def.addImport('$importPrefix.client.GLStore');
       inStoreForm(() {
         instanceMethods.add(_generateToJson(fields.where((f) => !grammar.isResolved(f)).toList(), def));
         companionMethods.add(_generateFromJson(fields, def.codeName, def));
@@ -620,9 +620,13 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
   // ── fromJson ─────────────────────────────────────────────────────────────────
 
   String _generateFromJson(List<GLField> fields, String token, GLToken context) {
-    final assignments = fields
-        .map((f) => forField(f, () => '${f.codeName} = ${fromJsonExpr(f.type, storedValueOf(f, 'map', (key) => 'map["$key"]'))}'))
-        .toList();
+    String assignment(GLField f) {
+      final source = storedValueOf(f, 'map', (key) => 'map["$key"]');
+      final read = fromJsonExpr(f.type, source);
+      return '${f.codeName} = ${storing ? 'GLStore.field("$token.${f.name.token}", $source) { $read }' : read}';
+    }
+
+    final assignments = fields.map((f) => forField(f, () => assignment(f))).toList();
     final checks = _requiredFieldChecks(fields, context);
     final name = storing ? 'fromStore' : 'fromJson';
     final constructed = codeGenUtils.constructorCall(token, assignments);

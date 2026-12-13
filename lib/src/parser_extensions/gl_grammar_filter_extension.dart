@@ -18,7 +18,7 @@ enum GLFilterOperator {
   lte('lte'),
   isIn('in'),
   notIn('nin'),
-  exists('exists'),
+  isNull('isNull'),
   regex('regex'),
   regexOptions('regexOptions'),
   all('all'),
@@ -55,7 +55,7 @@ const _textOperators = [
   GLFilterOperator.notIn,
   GLFilterOperator.regex,
   GLFilterOperator.regexOptions,
-  GLFilterOperator.exists,
+  GLFilterOperator.isNull,
 ];
 const _orderedOperators = [
   GLFilterOperator.eq,
@@ -66,15 +66,15 @@ const _orderedOperators = [
   GLFilterOperator.lte,
   GLFilterOperator.isIn,
   GLFilterOperator.notIn,
-  GLFilterOperator.exists,
+  GLFilterOperator.isNull,
 ];
-const _booleanOperators = [GLFilterOperator.eq, GLFilterOperator.ne, GLFilterOperator.exists];
+const _booleanOperators = [GLFilterOperator.eq, GLFilterOperator.ne, GLFilterOperator.isNull];
 const _equalityOperators = [
   GLFilterOperator.eq,
   GLFilterOperator.ne,
   GLFilterOperator.isIn,
   GLFilterOperator.notIn,
-  GLFilterOperator.exists,
+  GLFilterOperator.isNull,
 ];
 const _listOperators = [GLFilterOperator.all, GLFilterOperator.size];
 
@@ -89,6 +89,12 @@ extension GLGrammarFilterExtension on GLParser {
   GLFilterMember? filterMemberOf(GLField field) => filterMembers[field];
 
   GLFilterOperator? filterOperatorOf(GLField field) => filterOperators[field];
+
+  /// The member of the same comparison type that [member] only means something with, if any.
+  GLField? requiredMemberOf(GLInputDefinition input, GLField member) {
+    if (filterOperators[member] != GLFilterOperator.regexOptions) return null;
+    return input.fields.where((f) => filterOperators[f] == GLFilterOperator.regex).firstOrNull;
+  }
 
   /// The filter or update type [member] takes besides its value; null for a member of one type.
   GLType? unionTypeOf(GLField member) => filterMembers[member]?.operatorType ?? patchMembers[member]?.alternativeType;
@@ -246,7 +252,7 @@ extension GLGrammarFilterExtension on GLParser {
       case GLFilterOperator.notIn:
       case GLFilterOperator.all:
         return GLListType(_named(valueType, nullable: false), true);
-      case GLFilterOperator.exists:
+      case GLFilterOperator.isNull:
         return _named('Boolean');
       case GLFilterOperator.regex:
       case GLFilterOperator.regexOptions:

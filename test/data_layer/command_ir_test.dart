@@ -108,11 +108,12 @@ void main() {
     const dialect = GLMongoDialect();
 
     test('filters', () {
-      expect(GLFilterOperator.values.map(dialect.filterOperator), [
-        r'$eq', r'$ne', r'$gt', r'$gte', r'$lt', r'$lte', r'$in', r'$nin', r'$exists', r'$regex', r'$options', r'$all', r'$size'
+      expect(GLFilterOperator.values.where((o) => o != GLFilterOperator.isNull).map(dialect.filterOperator), [
+        r'$eq', r'$ne', r'$gt', r'$gte', r'$lt', r'$lte', r'$in', r'$nin', r'$regex', r'$options', r'$all', r'$size'
       ]);
       expect([GLFilterMemberKind.and, GLFilterMemberKind.or, GLFilterMemberKind.not].map(dialect.logicalOperator),
           [r'$and', r'$or', r'$nor']);
+      expect([dialect.isNullOperator, dialect.isNotNullOperator], [r'$eq', r'$ne']);
       expect(dialect.elementMatch, r'$elemMatch');
     });
 

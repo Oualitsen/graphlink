@@ -605,7 +605,9 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
 
   bool get _checksValues => _checkPath != null && grammar.mode == CodeGenerationMode.client;
 
-  String _checked(String check, String json) => 'graph_link_json.$check($json, ${pythonStringLiteral(_checkPath!)})';
+  /// A whole number stored as a double reads as an integer, as data written by other programs has it.
+  String _checked(String check, String json) =>
+      'graph_link_json.${storing && check == 'expect_int' ? 'expect_stored_int' : check}($json, ${pythonStringLiteral(_checkPath!)})';
 
   String checkedFromJsonExpr(GLType type, String json, String path) {
     _checkPath = path;

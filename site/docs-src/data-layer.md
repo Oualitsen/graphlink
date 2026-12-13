@@ -158,6 +158,25 @@ String id = db.mutations.createOrder(OrderInput.builder()
 List<Order> paid = db.queries.findOrders(new OrderFilter().status(OrderStatus.PAID));
 ```
 
+## Rules the client enforces
+
+Each of these fails in the generated code, before the database is called.
+
+- **Paging is stable.** A sort ends with the id of the document (the group keys of an aggregation), and `skip` or
+  `limit` without a sort sort by it, so equal values never make pages overlap or skip rows. A read with neither is unsorted.
+- **`limit` and `skip`.** A negative value throws; `limit(0)` returns an empty list without calling the database.
+- **Filters.** `isNull: true` matches a missing field and an explicit `null`, `isNull: false` a present value.
+  `regexOptions` without `regex` throws, and so does an empty `timezone`.
+- **Dates and ids.** A `DateTime` is RFC 3339 with an offset (`Z` or `+02:00`) and at most milliseconds; a text with no
+  offset, with microseconds, or that is no date throws, instead of being stored in the machine's time zone or cut.
+  An id of type `ObjectId` is 24 hexadecimal digits.
+- **Upserts.** An upsert that could insert a document without a required field throws (`saveUser: an inserted document would
+  miss status, tags`). The patch must write the field (`set`, `setOnInsert`, `push`, ...), or the filter must say it equals a value.
+- **Batch inserts.** `createX([...])` inserts in order and cannot be undone without a transaction. When one document fails, the
+  error (`GLDbException` with `written`, `getWritten()` in Java, `GLDbError.Written` in Go) holds the ids already written.
+- **Stored values.** A field stored with the wrong type fails with the entity and field (`User.name is a Integer in the stored
+  document ...`). A whole number stored as a double (`2.0`) reads as an integer; one with a fraction does not.
+
 ## Aggregations
 
 A result type declares one row of the result: each field is a group key (`@glGroupBy`) or a computed value

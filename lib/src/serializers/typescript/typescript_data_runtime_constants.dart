@@ -14,6 +14,14 @@ export interface GLDbAdapter {
 
 const SLOT = '$gl';
 
+/** A command that cannot run. `written` holds the ids a failed insertMany had already written. */
+export class GLDbException extends Error {
+  constructor(message: string, readonly written: unknown[] = []) {
+    super(message);
+    this.name = 'GLDbException';
+  }
+}
+
 function isDoc(value: unknown): value is Doc {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -49,6 +57,44 @@ export const GLDbBinder = {
     if (empty) throw new Error(`${operation}: the update changes nothing`);
   },
 
+  /**
+   * The options of a read, refused when a limit or a skip is negative or the time zone is empty. A sort, or a page
+   * without one, ends with `tieBreakers`: equal sort keys have no order of their own, so pages would overlap.
+   */
+  options(store: Doc | null, tieBreakers: [string, unknown][]): Doc | null {
+    if (store == null) return null;
+    for (const name of ['limit', 'skip']) {
+      const value = store[name];
+      if (value != null && (value as number) < 0) throw new GLDbException(`options.${name} cannot be negative`);
+    }
+    if (store['timezone'] === '') throw new GLDbException('options.timezone cannot be empty');
+    const sort = (store['sort'] ?? null) as [string, unknown][] | null;
+    if ((sort == null || sort.length === 0) && store['limit'] == null && store['skip'] == null) return store;
+    const ordered = [...(sort ?? [])];
+    const used = new Set(ordered.map((pair) => pair[0]));
+    for (const tie of tieBreakers) if (!used.has(tie[0])) ordered.push(tie);
+    return { ...store, sort: ordered };
+  },
+
+  noRows(store: Doc | null): boolean {
+    return store != null && store['limit'] === 0;
+  },
+
+  /**
+   * An upsert may insert: the document it inserts must hold `required`, or no read can decode it. A path is held when
+   * the update writes it or a path under it, or the filter says it equals a value.
+   */
+  requireInsertable(filter: Doc | null, update: Doc, required: string[], operation: string): void {
+    const removing = new Set(['$unset', '$pull', '$pullAll', '$pop']);
+    const written = new Set<string>(equalities(filter));
+    for (const [operator, fields] of Object.entries(update)) {
+      if (!removing.has(operator) && isDoc(fields)) for (const key of Object.keys(fields)) written.add(key);
+    }
+    const holds = (path: string) => [...written].some((key) => key === path || key.startsWith(`${path}.`));
+    const missing = required.filter((path) => !holds(path));
+    if (missing.length > 0) throw new GLDbException(`${operation}: an inserted document would miss ${missing.join(', ')}`);
+  },
+
   /** The `[field, direction]` pairs of the options of an operation, as the document a sort stage takes. */
   sortDocument(pairs: unknown): Doc | null {
     if (pairs == null) return null;
@@ -65,6 +111,20 @@ export const GLDbBinder = {
     return result['documents'] as Doc[];
   },
 };
+
+function* equalities(filter: Doc | null): Generator<string> {
+  if (filter == null) return;
+  for (const [key, value] of Object.entries(filter)) {
+    if (key === '$and') {
+      for (const part of value as Doc[]) yield* equalities(part);
+    } else if (!key.startsWith('$')) {
+      const names = isDoc(value) ? Object.keys(value) : [];
+      const tag = names.length === 1 && ['$oid', '$date', '$numberDecimal'].includes(names[0]);
+      const operators = !tag && names.length > 0 && names.every((name) => name.startsWith('$'));
+      if (!operators || ((value as Doc)['$eq'] ?? null) !== null) yield key;
+    }
+  }
+}
 
 function resolve(value: unknown, variables: Doc): unknown {
   if (isDoc(value)) {
@@ -461,8 +521,8 @@ export class GLDbContext {
 
 /// `adapters/gl-mongo-adapter.ts`: the adapter on the official `mongodb` driver.
 const typeScriptMongoAdapter = r'''
-import { Decimal128, ObjectId, type Collection, type Db, type Document, type UpdateResult } from 'mongodb';
-import type { GLDbAdapter } from '../client/graph-link-data.js';
+import { Decimal128, MongoBulkWriteError, ObjectId, type Collection, type Db, type Document, type UpdateResult } from 'mongodb';
+import { GLDbException, type GLDbAdapter } from '../client/graph-link-data.js';
 
 type Doc = Record<string, unknown>;
 
@@ -486,7 +546,13 @@ export class GLMongoAdapter implements GLDbAdapter {
     }
     if ('insertMany' in command) {
       const documents = (command['documents'] as unknown[]).map((document) => toBson(document) as Document);
-      await this.collection(command, 'insertMany').insertMany(documents);
+      try {
+        await this.collection(command, 'insertMany').insertMany(documents);
+      } catch (error) {
+        if (!(error instanceof MongoBulkWriteError)) throw error;
+        throw new GLDbException(`insertMany failed after ${error.insertedCount} of ${documents.length} documents: ${error.message}`,
+          documents.slice(0, error.insertedCount).map((document) => plainId(document['_id'])));
+      }
       return { insertedIds: documents.map((document) => fromBson(document['_id'])) };
     }
     if ('updateMany' in command) {
@@ -636,6 +702,10 @@ function toBson(value: unknown): unknown {
     if (tag === '$numberDecimal') return Decimal128.fromString(content as string);
   }
   return Object.fromEntries(entries.map(([key, inner]) => [key, toBson(inner)]));
+}
+
+function plainId(id: unknown): unknown {
+  return id instanceof ObjectId ? id.toHexString() : id;
 }
 
 function fromBson(value: unknown): unknown {

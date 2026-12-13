@@ -188,7 +188,7 @@ void _javaClient(GLParser parser, JavaSerializer serializer, String packageName,
   for (final entry in javaDataRuntime.entries) {
     add('client', entry.key, entry.value);
   }
-  if (adapters) add('adapters', 'GLMongoAdapter', 'import $packageName.client.GLDbAdapter;\n$javaMongoAdapter');
+  if (adapters) add('adapters', 'GLMongoAdapter', 'import $packageName.client.GLDbAdapter;\nimport $packageName.client.GLDbException;\n$javaMongoAdapter');
 }
 
 void _kotlin(GLParser parser, GeneratorConfig config, KotlinClientConfig kotlin, _DatabaseOutput output) {
@@ -254,7 +254,7 @@ void _kotlinClient(GLParser parser, KotlinSerializer serializer, String packageN
   for (final entry in kotlinDataRuntime.entries) {
     add('client', entry.key, entry.value);
   }
-  if (adapters) add('adapters', 'GLMongoAdapter', 'import $packageName.client.GLDbAdapter\n$kotlinMongoAdapter');
+  if (adapters) add('adapters', 'GLMongoAdapter', 'import $packageName.client.GLDbAdapter\nimport $packageName.client.GLDbException\n$kotlinMongoAdapter');
 }
 
 void _warnSkipped(GLParser parser) {

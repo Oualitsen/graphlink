@@ -30,6 +30,127 @@ func GLDbBind(template map[string]any, variables map[string]any) map[string]any 
 	return command
 }
 
+// GLDbError is a command that cannot run. Written holds the ids a failed insertMany had already written.
+type GLDbError struct {
+	Message string
+	Written []any
+}
+
+func (e *GLDbError) Error() string { return e.Message }
+
+// GLDbOptions refuses a negative limit or skip and an empty time zone. A sort, or a page without one, ends with
+// tieBreakers: equal sort keys have no order of their own, so pages would overlap.
+func GLDbOptions(store map[string]any, tieBreakers []any) (map[string]any, error) {
+	if store == nil {
+		return nil, nil
+	}
+	for _, name := range []string{"limit", "skip"} {
+		if value, ok := store[name].(int); ok && value < 0 {
+			return nil, &GLDbError{Message: "options." + name + " cannot be negative"}
+		}
+	}
+	if zone, ok := store["timezone"].(string); ok && zone == "" {
+		return nil, &GLDbError{Message: "options.timezone cannot be empty"}
+	}
+	sorts, _ := store["sort"].([]any)
+	if len(sorts) == 0 && store["limit"] == nil && store["skip"] == nil {
+		return store, nil
+	}
+	ordered := append([]any{}, sorts...)
+	used := map[any]bool{}
+	for _, pair := range ordered {
+		if entry, _ := pair.([]any); len(entry) == 2 {
+			used[entry[0]] = true
+		}
+	}
+	for _, tie := range tieBreakers {
+		if entry, _ := tie.([]any); len(entry) == 2 && !used[entry[0]] {
+			ordered = append(ordered, tie)
+		}
+	}
+	result := make(map[string]any, len(store)+1)
+	for key, value := range store {
+		result[key] = value
+	}
+	result["sort"] = ordered
+	return result, nil
+}
+
+// GLDbNoRows is true when the options ask for no row at all.
+func GLDbNoRows(store map[string]any) bool {
+	limit, ok := store["limit"].(int)
+	return ok && limit == 0
+}
+
+// GLDbRequireInsertable refuses an upsert that may insert a document without a required path, which no read could
+// decode. A path is held when the update writes it or a path under it, or the filter says it equals a value.
+func GLDbRequireInsertable(filter any, update any, required []string, operation string) error {
+	written := map[string]bool{}
+	glDbEqualities(filter, written)
+	changes, _ := GLDbPlain(glDbUnordered(update)).(map[string]any)
+	for operator, fields := range changes {
+		switch operator {
+		case "$unset", "$pull", "$pullAll", "$pop":
+			continue
+		}
+		if document, ok := GLDbPlain(fields).(map[string]any); ok {
+			for key := range document {
+				written[key] = true
+			}
+		}
+	}
+	var missing []string
+	for _, path := range required {
+		held := false
+		for key := range written {
+			if key == path || strings.HasPrefix(key, path+".") {
+				held = true
+				break
+			}
+		}
+		if !held {
+			missing = append(missing, path)
+		}
+	}
+	if len(missing) > 0 {
+		return &GLDbError{Message: operation + ": an inserted document would miss " + strings.Join(missing, ", ")}
+	}
+	return nil
+}
+
+func glDbEqualities(filter any, out map[string]bool) {
+	document, _ := GLDbPlain(glDbUnordered(filter)).(map[string]any)
+	for key, value := range document {
+		if key == "$and" {
+			parts, _ := GLDbPlain(value).([]any)
+			for _, part := range parts {
+				glDbEqualities(part, out)
+			}
+			continue
+		}
+		if strings.HasPrefix(key, "$") {
+			continue
+		}
+		operators, isDocument := GLDbPlain(value).(map[string]any)
+		onlyOperators := isDocument && len(operators) > 0
+		if isDocument && len(operators) == 1 {
+			for name := range operators {
+				if name == "$oid" || name == "$date" || name == "$numberDecimal" {
+					onlyOperators = false
+				}
+			}
+		}
+		for name := range operators {
+			if !strings.HasPrefix(name, "$") {
+				onlyOperators = false
+			}
+		}
+		if !onlyOperators || operators["$eq"] != nil {
+			out[key] = true
+		}
+	}
+}
+
 // GLDbSortDocument is the [field, direction] pairs of the options of an operation, as the ordered document a sort stage takes.
 func GLDbSortDocument(pairs any) any {
 	items, _ := GLDbPlain(pairs).([]any)
@@ -1019,6 +1140,9 @@ func NewGLMongoAdapter(database *mongo.Database) *GLMongoAdapter {
 }
 
 func (a *GLMongoAdapter) Execute(ctx context.Context, command map[string]any) (map[string]any, error) {
+	if err := glMongoCheck(command); err != nil {
+		return nil, err
+	}
 	if native, ok := command["native"].(map[string]any); ok {
 		return a.native(ctx, native)
 	}
@@ -1057,18 +1181,30 @@ func (a *GLMongoAdapter) Execute(ctx context.Context, command map[string]any) (m
 	case command["insertMany"] != nil:
 		documents, _ := GLDbPlain(command["documents"]).([]any)
 		items := make([]any, len(documents))
+		ids := make([]any, len(documents))
 		for i, document := range documents {
-			items[i] = glMongoBson(document)
+			items[i], ids[i] = glMongoWithId(glMongoBson(document))
 		}
 		inserted, err := a.collection(command, "insertMany").InsertMany(ctx, items)
 		if err != nil {
+			var bulk mongo.BulkWriteException
+			if errors.As(err, &bulk) && len(bulk.WriteErrors) > 0 {
+				written := bulk.WriteErrors[0].Index
+				for _, failed := range bulk.WriteErrors {
+					written = min(written, failed.Index)
+				}
+				return nil, &GLDbError{
+					Message: fmt.Sprintf("insertMany failed after %d of %d documents: %v", written, len(documents), err),
+					Written: ids[:written],
+				}
+			}
 			return nil, err
 		}
-		ids := make([]any, len(inserted.InsertedIDs))
+		insertedIds := make([]any, len(inserted.InsertedIDs))
 		for i, id := range inserted.InsertedIDs {
-			ids[i] = glMongoPlain(id)
+			insertedIds[i] = glMongoPlain(id)
 		}
-		return map[string]any{"insertedIds": ids}, nil
+		return map[string]any{"insertedIds": insertedIds}, nil
 	case command["updateMany"] != nil:
 		upsert := command["upsert"] == true
 		many := options.UpdateMany().SetUpsert(upsert)
@@ -1360,6 +1496,70 @@ func glMongoSort(value any) any {
 		sorted = append(sorted, bson.E{Key: key, Value: direction})
 	}
 	return sorted
+}
+
+// glMongoWithId gives a document an _id when it has none, and returns it with the plain form of its id.
+func glMongoWithId(document any) (any, any) {
+	fields, ok := document.(bson.D)
+	if !ok {
+		return document, nil
+	}
+	for _, field := range fields {
+		if field.Key == "_id" {
+			return fields, glMongoPlain(field.Value)
+		}
+	}
+	id := bson.NewObjectID()
+	return append(fields, bson.E{Key: "_id", Value: id}), glMongoPlain(id)
+}
+
+// glMongoCheck refuses a tag that holds something other than its type: {"$date": "yesterday"} is no date, and must not
+// be written as a document.
+func glMongoCheck(value any) error {
+	switch v := GLDbPlain(value).(type) {
+	case JsonObject:
+		for _, key := range v.Keys() {
+			if err := glMongoCheck(v.Get(key)); err != nil {
+				return err
+			}
+		}
+	case map[string]any:
+		if len(v) == 1 {
+			for tag, content := range v {
+				switch tag {
+				case "$oid":
+					if _, err := bson.ObjectIDFromHex(fmt.Sprint(content)); err != nil {
+						return &GLDbError{Message: fmt.Sprintf("expected an id of 24 hexadecimal digits, got %q", content)}
+					}
+					return nil
+				case "$date":
+					if text, ok := content.(string); !ok {
+						return &GLDbError{Message: fmt.Sprintf("expected a date as RFC 3339 with an offset, got %v", content)}
+					} else if _, err := time.Parse(time.RFC3339Nano, text); err != nil {
+						return &GLDbError{Message: fmt.Sprintf("expected a date as RFC 3339 with an offset, got %q", text)}
+					}
+					return nil
+				case "$numberDecimal":
+					if _, err := bson.ParseDecimal128(fmt.Sprint(content)); err != nil {
+						return &GLDbError{Message: fmt.Sprintf("expected a decimal number, got %v", content)}
+					}
+					return nil
+				}
+			}
+		}
+		for _, item := range v {
+			if err := glMongoCheck(item); err != nil {
+				return err
+			}
+		}
+	case []any:
+		for _, item := range v {
+			if err := glMongoCheck(item); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // glMongoBson turns the values of a command into BSON: tags into their types, objects into documents.

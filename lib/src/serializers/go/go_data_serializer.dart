@@ -100,6 +100,7 @@ class GoDataSerializer {
         _method('v *$name', 'ToStore', ['tag $_tagFunction'], '($_doc, error)', [
           _utils.ifStatement(condition: 'v == nil', ifBlockStatements: ['return nil, nil']),
           'operators := $_doc{}',
+          for (final f in input.fields) ..._requirement(input, f),
           for (final f in input.fields) _operator(f),
           _utils.ifStatement(condition: 'len(operators) == 0', ifBlockStatements: ['return nil, nil']),
           'return operators, nil',
@@ -119,6 +120,16 @@ class GoDataSerializer {
           if (grammar.filterMemberOf(f)!.kind != GLFilterMemberKind.operators) _write(input, f),
       ]),
     ]);
+  }
+
+  List<String> _requirement(GLInputDefinition input, GLField field) {
+    final needed = grammar.requiredMemberOf(input, field);
+    if (needed == null) return const [];
+    return [
+      _utils.ifStatement(
+          condition: '${_member(field)} != nil && ${_member(needed)} == nil',
+          ifBlockStatements: ['return nil, errors.New(${_literal('${field.name.token} needs ${needed.name.token}')})'])
+    ];
   }
 
   String _write(GLInputDefinition input, GLField field) {
@@ -165,10 +176,18 @@ class GoDataSerializer {
     final operator = grammar.filterOperatorOf(field)!;
     final name = _member(field);
     final type = field.type;
-    final key = _literal(grammar.store.dialect.filterOperator(operator));
     final String statement;
+    if (operator == GLFilterOperator.isNull) {
+      final test = serializer.usesPointer(type) ? '*$name' : name;
+      return _ifPresent(type, name, [
+        _utils.ifStatement(
+            condition: test,
+            ifBlockStatements: ['operators[${_literal(grammar.store.dialect.isNullOperator)}] = nil'],
+            elseBlockStatements: ['operators[${_literal(grammar.store.dialect.isNotNullOperator)}] = nil'])
+      ]);
+    }
+    final key = _literal(grammar.store.dialect.filterOperator(operator));
     switch (operator) {
-      case GLFilterOperator.exists:
       case GLFilterOperator.size:
       case GLFilterOperator.regex:
       case GLFilterOperator.regexOptions:
@@ -566,7 +585,7 @@ class GoDataSerializer {
         ..._bindHaving(projection, zero),
         ..._bindPatch(projection, zero),
         ..._bindDocument(projection, zero),
-        ..._bindOptions(projection),
+        ..._bindOptions(projection, zero),
       ],
       'result, err := c.adapter.Execute(ctx, ${native || aggregate ? '$_doc{"native": ${writes ? 'bound' : command}}' : command})',
       _fail(zero),
@@ -655,6 +674,11 @@ class GoDataSerializer {
       if (operation.rejectsSetOnInsert)
         _failWith('changes[${_literal(setOnInsert)}] != nil', zero,
             '${projection.query.tokenInfo.token}: setOnInsert only applies to an upsert'),
+      if (operation.kind == GLOperationKind.upsert)
+        _utils.ifStatement(
+            condition: 'err := GLDbRequireInsertable(where, changes, ${_goLiteral(grammar.requiredStoredPathsOf(operation.entity)).replaceFirst('[]any{', '[]string{')}, '
+                '${_literal(projection.query.tokenInfo.token)}); err != nil',
+            ifBlockStatements: ['return $zero, err']),
       'variables["patch"] = changes',
     ];
   }
@@ -678,11 +702,14 @@ class GoDataSerializer {
     ];
   }
 
-  List<String> _bindOptions(GLDataProjection projection) {
-    if (grammar.optionsTypeOf(projection.operation) == null) return const [];
+  List<String> _bindOptions(GLDataProjection projection, String zero) {
+    final options = grammar.optionsTypeOf(projection.operation);
+    if (options == null) return const [];
     return [
-      'store := options.ToStore()',
+      'store, err := GLDbOptions(options.ToStore(), ${_goLiteral(options.tieBreakers)})',
+      _fail(zero),
       'variables["options"] = store',
+      if (options.paging) _utils.ifStatement(condition: 'GLDbNoRows(store)', ifBlockStatements: ['return $zero, nil']),
       if (projection.operation.aggregate?.grouped ?? false) 'variables["$glSortDocumentSlot"] = GLDbSortDocument(store["sort"])',
       if (projection.operation.kind == GLOperationKind.findOne)
         _utils.ifStatement(

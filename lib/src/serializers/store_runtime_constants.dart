@@ -28,9 +28,25 @@ class GLStore {
     return found.values.any((value) => value != null) ? found : null;
   }
 
-  static Map<String, dynamic>? oid(Object? value) => _tag(r'$oid', value);
+  static final _oidText = RegExp(r'^[0-9a-fA-F]{24}$');
+  static final _dateText = RegExp(r'^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d{1,3}0*)?([Zz]|[+-]\d{2}:\d{2})$');
+  static final _timeText = RegExp(r'^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$');
 
-  static Map<String, dynamic>? date(Object? value) => _tag(r'$date', value);
+  static Map<String, dynamic>? oid(Object? value) {
+    if (value != null && !(value is String && _oidText.hasMatch(value))) {
+      throw FormatException('Expected an id of 24 hexadecimal digits, got "$value"');
+    }
+    return _tag(r'$oid', value);
+  }
+
+  static Map<String, dynamic>? date(Object? value) {
+    if (value != null && !(value is String && _dateText.hasMatch(value))) {
+      throw FormatException(value is String && _timeText.hasMatch(value)
+          ? 'A date holds milliseconds at most, got "$value"'
+          : 'Expected a date as RFC 3339 with an offset (Z or +hh:mm), got "$value"');
+    }
+    return _tag(r'$date', value);
+  }
 
   static Map<String, dynamic>? decimal(Object? value) => _tag(r'$numberDecimal', value);
 
@@ -49,6 +65,25 @@ class GLStore {
     return date.substring(0, 10);
   }
 
+  /// Reads one field of a stored document: a value of the wrong type is reported with the field.
+  static T field<T>(String path, Object? value, T Function() read) {
+    try {
+      return read();
+    } on TypeError {
+      throw FormatException('$path is a ${value.runtimeType} in the stored document, which is not the type it declares');
+    } on _Mismatch catch (e) {
+      throw FormatException('$path: ${e.message}');
+    }
+  }
+
+  /// A whole number stored as a double reads as an integer, as data written by other programs has it.
+  static int? integer(Object? value) {
+    if (value == null) return null;
+    if (value is int) return value;
+    if (value is double && value.isFinite && value == value.truncateToDouble()) return value.toInt();
+    throw _Mismatch('Expected an integer in the stored document, got $value');
+  }
+
   static Map<String, dynamic>? _tag(String tag, Object? value) => value == null ? null : {tag: value};
 
   static String? _read(String tag, Object? value) {
@@ -59,6 +94,10 @@ class GLStore {
     }
     throw FormatException('Expected {"$tag": string} in the stored document, got $value');
   }
+}
+
+class _Mismatch extends FormatException {
+  _Mismatch(String message) : super(message);
 }
 ''';
 
@@ -110,11 +149,26 @@ public final class GLStore {
         return value;
     }
 
+    private static final java.util.regex.Pattern OID_TEXT = java.util.regex.Pattern.compile("^[0-9a-fA-F]{24}$");
+    private static final java.util.regex.Pattern DATE_TEXT = java.util.regex.Pattern.compile(
+            "^\\d{4}-\\d{2}-\\d{2}[Tt]\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,3}0*)?([Zz]|[+-]\\d{2}:\\d{2})$");
+    private static final java.util.regex.Pattern TIME_TEXT = java.util.regex.Pattern.compile(
+            "^\\d{4}-\\d{2}-\\d{2}[Tt]\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?([Zz]|[+-]\\d{2}:\\d{2})$");
+
     public static Map<String, Object> oid(Object value) {
+        if (value != null && !(value instanceof String && OID_TEXT.matcher((String) value).matches())) {
+            throw new IllegalArgumentException("Expected an id of 24 hexadecimal digits, got \"" + value + "\"");
+        }
         return tag("$oid", value);
     }
 
     public static Map<String, Object> date(Object value) {
+        if (value != null && !(value instanceof String && DATE_TEXT.matcher((String) value).matches())) {
+            if (value instanceof String && TIME_TEXT.matcher((String) value).matches()) {
+                throw new IllegalArgumentException("A date holds milliseconds at most, got \"" + value + "\"");
+            }
+            throw new IllegalArgumentException("Expected a date as RFC 3339 with an offset (Z or +hh:mm), got \"" + value + "\"");
+        }
         return tag("$date", value);
     }
 
@@ -147,6 +201,16 @@ public final class GLStore {
             throw new IllegalArgumentException("Expected a date in the stored document, got " + date);
         }
         return date.substring(0, 10);
+    }
+
+    /** Reads one field of a stored document: a value of the wrong type is reported with the field. */
+    public static <T> T field(String path, Object value, java.util.function.Supplier<T> read) {
+        try {
+            return read.get();
+        } catch (ClassCastException error) {
+            throw new IllegalArgumentException(path + " is a " + (value == null ? "null" : value.getClass().getSimpleName())
+                    + " in the stored document, which is not the type it declares", error);
+        }
     }
 
     private static Map<String, Object> tag(String tag, Object value) {
@@ -194,9 +258,22 @@ object GLStore {
     fun columnsOrNull(map: Map<String, Any?>, prefix: String): Map<String, Any?>? =
         columns(map, prefix).takeIf { found -> found.values.any { it != null } }
 
-    fun oid(value: Any?): Map<String, Any?>? = tag("\$oid", value)
+    private val oidText = Regex("^[0-9a-fA-F]{24}$")
+    private val dateText = Regex("^\\d{4}-\\d{2}-\\d{2}[Tt]\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,3}0*)?([Zz]|[+-]\\d{2}:\\d{2})$")
+    private val timeText = Regex("^\\d{4}-\\d{2}-\\d{2}[Tt]\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?([Zz]|[+-]\\d{2}:\\d{2})$")
 
-    fun date(value: Any?): Map<String, Any?>? = tag("\$date", value)
+    fun oid(value: Any?): Map<String, Any?>? {
+        require(value == null || value is String && oidText.matches(value)) { "Expected an id of 24 hexadecimal digits, got \"$value\"" }
+        return tag("\$oid", value)
+    }
+
+    fun date(value: Any?): Map<String, Any?>? {
+        if (value != null && !(value is String && dateText.matches(value))) {
+            require(!(value is String && timeText.matches(value))) { "A date holds milliseconds at most, got \"$value\"" }
+            throw IllegalArgumentException("Expected a date as RFC 3339 with an offset (Z or +hh:mm), got \"$value\"")
+        }
+        return tag("\$date", value)
+    }
 
     fun decimal(value: Any?): Map<String, Any?>? = tag("\$numberDecimal", value)
 
@@ -212,6 +289,16 @@ object GLStore {
         val date = read("\$date", value) ?: return null
         require(date.length >= 10) { "Expected a date in the stored document, got $date" }
         return date.substring(0, 10)
+    }
+
+    /** Reads one field of a stored document: a value of the wrong type is reported with the field. */
+    inline fun <T> field(path: String, value: Any?, read: () -> T): T {
+        try {
+            return read()
+        } catch (error: ClassCastException) {
+            throw IllegalArgumentException(
+                "$path is a ${value?.javaClass?.simpleName ?: "null"} in the stored document, which is not the type it declares", error)
+        }
     }
 
     private fun tag(tag: String, value: Any?): Map<String, Any?>? = value?.let { mapOf(tag to it) }
@@ -265,8 +352,20 @@ export const GLStore = {
     const found = GLStore.columns(map, prefix);
     return Object.values(found).some((value) => value !== null && value !== undefined) ? found : null;
   },
-  oid: (value: unknown) => tag('$oid', value),
-  date: (value: unknown) => tag('$date', value),
+  oid: (value: unknown) => {
+    if (value != null && !(typeof value === 'string' && /^[0-9a-fA-F]{24}$/.test(value))) {
+      throw new Error(`Expected an id of 24 hexadecimal digits, got "${value}"`);
+    }
+    return tag('$oid', value);
+  },
+  date: (value: unknown) => {
+    if (value != null && !(typeof value === 'string' && /^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d{1,3}0*)?([Zz]|[+-]\d{2}:\d{2})$/.test(value))) {
+      throw new Error(typeof value === 'string' && /^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$/.test(value)
+        ? `A date holds milliseconds at most, got "${value}"`
+        : `Expected a date as RFC 3339 with an offset (Z or +hh:mm), got "${value}"`);
+    }
+    return tag('$date', value);
+  },
   decimal: (value: unknown) => tag('$numberDecimal', value),
   day: (value: unknown) => tag('$date', value === null || value === undefined ? value : `${value}T00:00:00Z`),
   readOid: (value: unknown): unknown => read('$oid', value),
@@ -282,6 +381,7 @@ export const GLStore = {
 ''';
 
 String pythonStoreRuntime = r'''
+import re
 from typing import Any, Dict, Optional
 
 
@@ -307,12 +407,22 @@ class GLStore:
         found = GLStore.columns(value, prefix)
         return found if any(item is not None for item in found.values()) else None
 
+    _OID_TEXT = re.compile(r"^[0-9a-fA-F]{24}$")
+    _DATE_TEXT = re.compile(r"^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d{1,3}0*)?([Zz]|[+-]\d{2}:\d{2})$")
+    _TIME_TEXT = re.compile(r"^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$")
+
     @staticmethod
     def oid(value: Any) -> Optional[Dict[str, Any]]:
+        if value is not None and not (isinstance(value, str) and GLStore._OID_TEXT.match(value)):
+            raise ValueError(f'Expected an id of 24 hexadecimal digits, got "{value}"')
         return GLStore._tag("$oid", value)
 
     @staticmethod
     def date(value: Any) -> Optional[Dict[str, Any]]:
+        if value is not None and not (isinstance(value, str) and GLStore._DATE_TEXT.match(value)):
+            if isinstance(value, str) and GLStore._TIME_TEXT.match(value):
+                raise ValueError(f'A date holds milliseconds at most, got "{value}"')
+            raise ValueError(f'Expected a date as RFC 3339 with an offset (Z or +hh:mm), got "{value}"')
         return GLStore._tag("$date", value)
 
     @staticmethod
@@ -452,9 +562,31 @@ func GLStoreColumnsOrNull(m map[string]any, prefix string) any {
 	return nil
 }
 
-func GLStoreOid(value any) (any, error) { return glTagValue("$oid", value) }
+var glOidText = regexp.MustCompile(`^[0-9a-fA-F]{24}$`)
+var glDateText = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d{1,3}0*)?([Zz]|[+-]\d{2}:\d{2})$`)
+var glTimeText = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$`)
 
-func GLStoreDate(value any) (any, error) { return glTagValue("$date", value) }
+func GLStoreOid(value any) (any, error) {
+	if value != nil {
+		if text, ok := value.(string); !ok || !glOidText.MatchString(text) {
+			return nil, fmt.Errorf("expected an id of 24 hexadecimal digits, got %q", value)
+		}
+	}
+	return glTagValue("$oid", value)
+}
+
+func GLStoreDate(value any) (any, error) {
+	if value != nil {
+		text, ok := value.(string)
+		if !ok || !glDateText.MatchString(text) {
+			if ok && glTimeText.MatchString(text) {
+				return nil, fmt.Errorf("a date holds milliseconds at most, got %q", text)
+			}
+			return nil, fmt.Errorf("expected a date as RFC 3339 with an offset (Z or +hh:mm), got %q", value)
+		}
+	}
+	return glTagValue("$date", value)
+}
 
 func GLStoreDecimal(value any) (any, error) { return glTagValue("$numberDecimal", value) }
 

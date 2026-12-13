@@ -150,7 +150,7 @@ void main() {
       CustomerFilter(refsFilter: GlRefListFilter(all: [ref1, ref2])), CustomerFilter(friendIds: 'f2'),
       CustomerFilter(amounts: '2.25'), CustomerFilter(days: '2026-02-01'), CustomerFilter(bigFilter: GlLongFilter(gt: 8000000000)),
       CustomerFilter(prioritiesFilter: GlPriorityListFilter(all: [Priority.low, Priority.high])),
-      CustomerFilter(maybeStatusFilter: GlStatusFilter(exists: true)),
+      CustomerFilter(maybeStatusFilter: GlStatusFilter(isNull: false)),
     ]) {
       await matchesAnn(filter);
     }

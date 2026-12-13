@@ -13,6 +13,28 @@ public interface GLDbAdapter {
     Map<String, Object> execute(Map<String, Object> command);
 }
 ''',
+  'GLDbException': r'''
+import java.util.ArrayList;
+import java.util.List;
+
+/** A command that cannot run. {@code written} holds the ids a failed insertMany had already written. */
+public class GLDbException extends IllegalArgumentException {
+    private final List<Object> written;
+
+    public GLDbException(String message) {
+        this(message, new ArrayList<>());
+    }
+
+    public GLDbException(String message, List<Object> written) {
+        super(message);
+        this.written = written;
+    }
+
+    public List<Object> getWritten() {
+        return written;
+    }
+}
+''',
   'GLDoc': r'''
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -113,6 +135,102 @@ public final class GLDbBinder {
                         .allMatch(value -> value instanceof Map && ((Map<?, ?>) value).isEmpty());
         if (empty) {
             throw new IllegalArgumentException(operation + ": the update changes nothing");
+        }
+    }
+
+    /**
+     * The options of a read, refused when a limit or a skip is negative or the time zone is empty. A sort, or a page
+     * without one, ends with the tie breakers: equal sort keys have no order of their own, so pages would overlap.
+     */
+    public static Map<String, Object> options(Map<String, Object> store, List<?> tieBreakers) {
+        if (store == null) {
+            return null;
+        }
+        for (String name : new String[] {"limit", "skip"}) {
+            Object value = store.get(name);
+            if (value != null && ((Number) value).longValue() < 0) {
+                throw new GLDbException("options." + name + " cannot be negative");
+            }
+        }
+        if ("".equals(store.get("timezone"))) {
+            throw new GLDbException("options.timezone cannot be empty");
+        }
+        List<Object> ordered = new ArrayList<>();
+        if (store.get("sort") instanceof List) {
+            ordered.addAll((List<?>) store.get("sort"));
+        }
+        if (ordered.isEmpty() && store.get("limit") == null && store.get("skip") == null) {
+            return store;
+        }
+        java.util.Set<Object> used = new java.util.HashSet<>();
+        for (Object pair : ordered) {
+            used.add(((List<?>) pair).get(0));
+        }
+        for (Object tie : tieBreakers) {
+            if (!used.contains(((List<?>) tie).get(0))) {
+                ordered.add(tie);
+            }
+        }
+        Map<String, Object> result = new LinkedHashMap<>(store);
+        result.put("sort", ordered);
+        return result;
+    }
+
+    public static boolean noRows(Map<String, Object> store) {
+        return store != null && store.get("limit") != null && ((Number) store.get("limit")).longValue() == 0;
+    }
+
+    /**
+     * An upsert may insert: the document it inserts must hold the required paths, or no read can decode it. A path is
+     * held when the update writes it or a path under it, or the filter says it equals a value.
+     */
+    public static void requireInsertable(Map<String, Object> filter, Map<String, Object> update, List<?> required, String operation) {
+        java.util.Set<String> removing = new java.util.HashSet<>(java.util.Arrays.asList("$unset", "$pull", "$pullAll", "$pop"));
+        java.util.Set<String> written = new java.util.HashSet<>();
+        equalities(filter, written);
+        for (Map.Entry<String, Object> entry : update.entrySet()) {
+            if (!removing.contains(entry.getKey()) && entry.getValue() instanceof Map) {
+                for (Object key : ((Map<?, ?>) entry.getValue()).keySet()) {
+                    written.add((String) key);
+                }
+            }
+        }
+        List<String> missing = new ArrayList<>();
+        for (Object requiredPath : required) {
+            String path = (String) requiredPath;
+            boolean held = false;
+            for (String key : written) {
+                held = held || key.equals(path) || key.startsWith(path + ".");
+            }
+            if (!held) {
+                missing.add(path);
+            }
+        }
+        if (!missing.isEmpty()) {
+            throw new GLDbException(operation + ": an inserted document would miss " + String.join(", ", missing));
+        }
+    }
+
+    private static void equalities(Map<?, ?> filter, java.util.Set<String> out) {
+        if (filter == null) {
+            return;
+        }
+        for (Map.Entry<?, ?> entry : filter.entrySet()) {
+            String key = (String) entry.getKey();
+            Object value = entry.getValue();
+            if (key.equals("$and")) {
+                for (Object part : (List<?>) value) {
+                    equalities((Map<?, ?>) part, out);
+                }
+            } else if (!key.startsWith("$")) {
+                boolean tag = value instanceof Map && ((Map<?, ?>) value).size() == 1
+                        && java.util.Arrays.asList("$oid", "$date", "$numberDecimal").contains(((Map<?, ?>) value).keySet().iterator().next());
+                boolean operators = value instanceof Map && !tag && !((Map<?, ?>) value).isEmpty()
+                        && ((Map<?, ?>) value).keySet().stream().allMatch(name -> ((String) name).startsWith("$"));
+                if (!operators || ((Map<?, ?>) value).get("$eq") != null) {
+                    out.add(key);
+                }
+            }
         }
     }
 
@@ -637,6 +755,7 @@ import com.mongodb.client.AggregateIterable;
 import com.mongodb.client.FindIterable;
 import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoDatabase;
+import com.mongodb.MongoBulkWriteException;
 import com.mongodb.client.model.CountOptions;
 import com.mongodb.client.model.FindOneAndDeleteOptions;
 import com.mongodb.client.model.FindOneAndUpdateOptions;
@@ -856,7 +975,17 @@ public class GLMongoAdapter implements GLDbAdapter {
         for (Object document : (List<?>) command.get("documents")) {
             documents.add(document((Map<?, ?>) document));
         }
-        collection(command, "insertMany").insertMany(documents);
+        try {
+            collection(command, "insertMany").insertMany(documents);
+        } catch (MongoBulkWriteException error) {
+            int written = error.getWriteResult().getInsertedCount();
+            List<Object> writtenIds = new ArrayList<>();
+            for (Document document : documents.subList(0, written)) {
+                writtenIds.add(plainId(document.get("_id")));
+            }
+            throw new GLDbException("insertMany failed after " + written + " of " + documents.size() + " documents: " + error.getMessage(),
+                    writtenIds);
+        }
         List<Object> ids = new ArrayList<>();
         for (Document document : documents) {
             ids.add(fromBson(document.get("_id")));
@@ -961,6 +1090,10 @@ public class GLMongoAdapter implements GLDbAdapter {
             return list;
         }
         return value;
+    }
+
+    private static Object plainId(Object id) {
+        return id instanceof ObjectId ? ((ObjectId) id).toHexString() : id;
     }
 
     private static Object fromBson(Object value) {

@@ -93,7 +93,7 @@ void main() {
     test('strings and ids', () {
       expect(comparison('GLStringFilter'), {
         'eq': 'String', 'ne': 'String', 'in': '[String!]', 'nin': '[String!]', 'regex': 'String',
-        'regexOptions': 'String', 'exists': 'Boolean',
+        'regexOptions': 'String', 'isNull': 'Boolean',
       });
       expect(comparison('GLIDFilter')['eq'], 'ID');
       expect(comparison('GLIDFilter')['regex'], 'String');
@@ -105,19 +105,19 @@ void main() {
         final type = entry.value;
         expect(comparison(name), {
           'eq': type, 'ne': type, 'gt': type, 'gte': type, 'lt': type, 'lte': type, 'in': '[$type!]',
-          'nin': '[$type!]', 'exists': 'Boolean',
+          'nin': '[$type!]', 'isNull': 'Boolean',
         });
       }
     });
 
     test('booleans and unordered scalars', () {
-      expect(comparison('GLBooleanFilter'), {'eq': 'Boolean', 'ne': 'Boolean', 'exists': 'Boolean'});
-      expect(comparison('GLTagFilter').keys, ['eq', 'ne', 'in', 'nin', 'exists']);
+      expect(comparison('GLBooleanFilter'), {'eq': 'Boolean', 'ne': 'Boolean', 'isNull': 'Boolean'});
+      expect(comparison('GLTagFilter').keys, ['eq', 'ne', 'in', 'nin', 'isNull']);
     });
 
     test('a list field adds all and size to the element operators', () {
       expect(comparison('GLIntListFilter').keys,
-          ['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'in', 'nin', 'exists', 'all', 'size']);
+          ['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'in', 'nin', 'isNull', 'all', 'size']);
       expect(comparison('GLIntListFilter')['all'], '[Int!]');
       expect(comparison('GLIntListFilter')['size'], 'Int');
     });
@@ -126,7 +126,7 @@ void main() {
       final input = parser.inputs['GLStringFilter']!;
       expect(input.fields.map((f) => parser.filterOperatorOf(f)), [
         GLFilterOperator.eq, GLFilterOperator.ne, GLFilterOperator.isIn, GLFilterOperator.notIn,
-        GLFilterOperator.regex, GLFilterOperator.regexOptions, GLFilterOperator.exists,
+        GLFilterOperator.regex, GLFilterOperator.regexOptions, GLFilterOperator.isNull,
       ]);
     });
   });
@@ -136,7 +136,7 @@ void main() {
 input UserFilter @glFilter(entity: "User") { status: Status }
 ''');
     expect(membersOf(parser.inputs['GLStatusFilter']!),
-        {'eq': 'Status', 'ne': 'Status', 'in': '[Status!]', 'nin': '[Status!]', 'exists': 'Boolean'});
+        {'eq': 'Status', 'ne': 'Status', 'in': '[Status!]', 'nin': '[Status!]', 'isNull': 'Boolean'});
   });
 
   group('filter members', () {

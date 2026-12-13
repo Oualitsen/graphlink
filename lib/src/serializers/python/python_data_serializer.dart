@@ -73,7 +73,7 @@ class PythonDataSerializer {
       (typeChecking.contains(entry.key) ? annotations : runtime).add(line);
     }
     final data = [
-      for (final name in ['GLQuery', 'GLUpdate', 'GLDbBinder', 'GLDbAdapter'])
+      for (final name in ['GLQuery', 'GLUpdate', 'GLDbBinder', 'GLDbAdapter', 'GLDbException'])
         if (RegExp('\\b$name\\b').hasMatch(body)) name,
     ];
     return [
@@ -120,6 +120,7 @@ class PythonDataSerializer {
       return _model(input, [
         _method('to_store', ['tag: $_tagFunction'], 'Optional[$_doc]', [
           'operators: $_doc = {}',
+          for (final f in input.fields) ..._requirement(input, f),
           for (final f in input.fields) _operator(input, f),
           'return operators if operators else None',
         ]),
@@ -136,6 +137,16 @@ class PythonDataSerializer {
           if (grammar.filterMemberOf(f)!.kind != GLFilterMemberKind.operators) _write(input, f),
       ]),
     ]);
+  }
+
+  List<String> _requirement(GLInputDefinition input, GLField field) {
+    final needed = grammar.requiredMemberOf(input, field);
+    if (needed == null) return const [];
+    return [
+      _utils.ifStatement(
+          condition: '${_member(field)} is not None and ${_member(needed)} is None',
+          ifBlockStatements: ["raise GLDbException('${field.name.token} needs ${needed.name.token}')"])
+    ];
   }
 
   String _write(GLInputDefinition input, GLField field) {
@@ -189,8 +200,15 @@ class PythonDataSerializer {
     final name = _member(field);
     final type = field.type;
     final String value;
+    var key = _literal(operator == GLFilterOperator.isNull ? '' : grammar.store.dialect.filterOperator(operator));
     switch (operator) {
-      case GLFilterOperator.exists:
+      case GLFilterOperator.isNull:
+        key = _utils.ternaryOp(
+            condition: name,
+            positiveStatement: _literal(grammar.store.dialect.isNullOperator),
+            negativeStatement: _literal(grammar.store.dialect.isNotNullOperator));
+        value = 'None';
+        break;
       case GLFilterOperator.size:
       case GLFilterOperator.regex:
       case GLFilterOperator.regexOptions:
@@ -200,7 +218,7 @@ class PythonDataSerializer {
         String tagged(GLType of, String source) => _tagged(input, of, source);
         value = type is GLListType ? _encodedList(type, name, tagged) : tagged(type, name);
     }
-    return _ifPresent(name, ['operators[${_literal(grammar.store.dialect.filterOperator(operator))}] = $value']);
+    return _ifPresent(name, ['operators[$key] = $value']);
   }
 
   /// `to_store` of an input an insert takes; empty for the other inputs. A null member is left out of the document.
@@ -647,6 +665,8 @@ class PythonDataSerializer {
         'changes = patch.to_store()',
       if (operation.rejectsSetOnInsert)
         _raiseIf('${_literal(setOnInsert)} in changes', '${methodName(projection)}: setOnInsert only applies to an upsert'),
+      if (operation.kind == GLOperationKind.upsert)
+        'GLDbBinder.require_insertable(where, changes, ${jsonEncode(grammar.requiredStoredPathsOf(operation.entity))}, ${_literal(methodName(projection))})',
       'variables["patch"] = changes',
     ];
   }
@@ -665,10 +685,12 @@ class PythonDataSerializer {
   }
 
   List<String> _bindOptions(GLDataProjection projection) {
-    if (grammar.optionsTypeOf(projection.operation) == null) return const [];
+    final options = grammar.optionsTypeOf(projection.operation);
+    if (options == null) return const [];
     return [
-      'store = ${_utils.nullSafe('options', 'options.to_store()', true)}',
+      'store = GLDbBinder.options(${_utils.nullSafe('options', 'options.to_store()', true)}, ${jsonEncode(options.tieBreakers)})',
       'variables["options"] = store',
+      if (options.paging) _utils.ifStatement(condition: 'GLDbBinder.no_rows(store)', ifBlockStatements: ['return []']),
       if (projection.operation.aggregate?.grouped ?? false)
         'variables["$glSortDocumentSlot"] = GLDbBinder.sort_document(${_utils.ternaryOp(condition: 'store is not None', positiveStatement: 'store["sort"]', negativeStatement: 'None')})',
       if (projection.operation.kind == GLOperationKind.findOne)
