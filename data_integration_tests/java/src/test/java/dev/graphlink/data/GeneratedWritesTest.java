@@ -31,19 +31,24 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The writes of the generated database client against a real MongoDB. */
 class GeneratedWritesTest {
@@ -149,6 +154,35 @@ class GeneratedWritesTest {
         GlUpsertResult matched = client.mutations.saveUser(named("zed"), patch);
         assertEquals(1L, matched.getMatched());
         assertNull(matched.getUpsertedId());
+    }
+
+    @Test
+    void refusesUnknownMembersInsteadOfDroppingTheirCondition() {
+        Set<String> declared = members(User.class);
+        Set<String> filter = members(UserFilter.class);
+        Set<String> patch = members(UserPatch.class);
+        for (String member : filter) {
+            assertTrue(Arrays.asList("and", "or", "not").contains(member)
+                    || declared.contains(member) || declared.contains(member.replaceAll("Filter$", "")), member);
+        }
+        for (String member : patch) {
+            assertTrue(declared.contains(member) || declared.contains(member.replaceAll("Update$", "")), member);
+        }
+        for (String typo : Arrays.asList("gtt", "nmae", "agee")) {
+            assertFalse(filter.contains(typo) || patch.contains(typo), typo);
+        }
+        assertFalse(patch.contains("ageFilter"));
+        assertEquals(3L, client.queries.countUsers(null));
+    }
+
+    private static Set<String> members(Class<?> type) {
+        Set<String> names = new HashSet<>();
+        for (Field field : type.getDeclaredFields()) {
+            if (!field.isSynthetic() && !Modifier.isStatic(field.getModifiers())) {
+                names.add(field.getName());
+            }
+        }
+        return names;
     }
 
     @Test

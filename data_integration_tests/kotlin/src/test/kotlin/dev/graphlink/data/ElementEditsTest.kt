@@ -39,6 +39,12 @@ class ElementEditsTest {
     private suspend fun quantities() = first("orders").getList("lines", Document::class.java).map { it["qty"] }
 
     @Test
+    fun changesOneMatchingElement() = io {
+        assertEquals(1L, update(edit(LineFilter(sku = "B2"), LinePatch(qty = 9))).modified)
+        assertEquals(listOf<Any?>(1, 9, 3), quantities())
+    }
+
+    @Test
     fun changesEveryMatchingElement() = io {
         update(edit(LineFilter(sku = "A1"), LinePatch(qty = 9)))
         assertEquals(listOf<Any?>(9, 5, 9), quantities())
@@ -49,6 +55,7 @@ class ElementEditsTest {
         val result = update(edit(LineFilter(sku = "ZZ"), LinePatch(qty = 9)))
         assertEquals(1, result.matched)
         assertEquals(0, result.modified)
+        assertEquals(listOf<Any?>(1, 5, 3), quantities())
     }
 
     @Test
@@ -58,17 +65,25 @@ class ElementEditsTest {
     }
 
     @Test
-    fun changesTheParentAndIncrementsAnElementInOneWrite() = io {
-        update(edit(LineFilter(sku = "B2"), LinePatch(priceUpdate = GlBigDecimalRequiredUpdate(inc = "1.50")), OrderState.PAID))
-        val order = first("orders")
-        assertEquals("PAID", order["state"])
-        assertEquals("21.50", order.getList("lines", Document::class.java)[1]["price"].toString())
+    fun changesTheParentAndItsElementsInOneWrite() = io {
+        update(edit(LineFilter(sku = "B2"), LinePatch(qty = 2), OrderState.PAID))
+        assertEquals(listOf<Any?>(1, 2, 3), quantities())
+        assertEquals("PAID", first("orders")["state"])
+    }
+
+    @Test
+    fun incrementsAnElement() = io {
+        update(edit(LineFilter(sku = "B2"), LinePatch(priceUpdate = GlBigDecimalRequiredUpdate(inc = "1.50"))))
+        val prices = first("orders").getList("lines", Document::class.java).map { it["price"].toString() }
+        assertEquals(listOf("10.00", "21.50", "30.00"), prices)
     }
 
     @Test
     fun theElementFilterTakesOperatorsAndLogic() = io {
-        update(edit(LineFilter(or = listOf(LineFilter(sku = "B2"), LineFilter(qtyFilter = GlIntFilter(gt = 2)))), LinePatch(qty = 0)))
+        update(edit(LineFilter(qtyFilter = GlIntFilter(gt = 2)), LinePatch(qty = 0)))
         assertEquals(listOf<Any?>(1, 0, 0), quantities())
+        update(edit(LineFilter(or = listOf(LineFilter(sku = "B2"), LineFilter(qty = 1))), LinePatch(qty = 8)))
+        assertEquals(listOf<Any?>(8, 8, 0), quantities())
     }
 
     @Test
@@ -86,7 +101,7 @@ class ElementEditsTest {
                 stays = listOf(
                     StayInput(room = "r1", guests = listOf(GuestInput(name = "ann", age = 30), GuestInput(name = "bob", age = 40))),
                     StayInput(room = "r2", guests = listOf(GuestInput(name = "ann", age = 50))))))
-        val rename = GlGuestEdit(filter = GuestFilter(name = "ann"), patch = GuestPatch(name = "amy"))
+        val rename = GlGuestEdit(filter = GuestFilter(name = "ann"), patch = GuestPatch(name = "amy", age = 31))
         client.mutations.updateBookings(
             BookingFilter(id = booking),
             BookingPatch(
@@ -97,22 +112,40 @@ class ElementEditsTest {
         val names = first("bookings").getList("stays", Document::class.java)
             .map { stay -> stay.getList("guests", Document::class.java).map { it["n"] } }
         assertEquals(listOf(listOf<Any?>("amy", "bob"), listOf<Any?>("ann")), names)
+        val stays = first("bookings").getList("stays", Document::class.java)
+        assertEquals(Document("n", "amy").append("age", 31), stays[0].getList("guests", Document::class.java)[0])
+        assertEquals(Document("n", "bob").append("age", 40), stays[0].getList("guests", Document::class.java)[1])
+        assertEquals(Document("n", "ann").append("age", 50), stays[1].getList("guests", Document::class.java)[0])
     }
 
     private suspend fun refused(message: String, patch: OrderPatch) {
         val error = runCatching { update(patch) }.exceptionOrNull()
         assertTrue(error is IllegalArgumentException && message in error.message!!, "$error")
+        assertEquals(listOf<Any?>(1, 5, 3), quantities())
     }
 
     @Test
-    fun refusesWhatWouldChangeNothingOrTooMuch() = io {
-        val changed = GlLineEdit(filter = LineFilter(sku = "A1"), patch = LinePatch(qty = 9))
+    fun anEmptyElementFilterIsRefused() = io {
         refused("element filter of 'lines' is empty", edit(LineFilter(), LinePatch(qty = 9)))
+    }
+
+    @Test
+    fun anEmptyElementPatchIsRefused() = io {
         refused("element patch of 'lines' changes nothing", edit(LineFilter(sku = "A1"), LinePatch()))
+    }
+
+    @Test
+    fun oneOperatorPerList() = io {
+        val changed = GlLineEdit(filter = LineFilter(sku = "A1"), patch = LinePatch(qty = 9))
         refused("changes 'lines' twice",
             OrderPatch(linesUpdate = GlLineInputListRequiredUpdate(push = line("C3", 1, "1.00"), update = changed)))
+        refused("changes 'lines' twice",
+            OrderPatch(lines = listOf(line("C3", 1, "1.00")), linesUpdate = GlLineInputListRequiredUpdate(update = changed)))
+    }
+
+    @Test
+    fun setOnInsertCannotChangeAnElement() = io {
         refused("setOnInsert cannot change an element",
             edit(LineFilter(sku = "A1"), LinePatch(qtyUpdate = GlIntRequiredUpdate(setOnInsert = 1))))
-        assertEquals(listOf<Any?>(1, 5, 3), quantities())
     }
 }

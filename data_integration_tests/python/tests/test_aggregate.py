@@ -80,7 +80,7 @@ class AggregateTest(unittest.TestCase):
             sale(None, "WEB", 1, 1, "2026-06-15T12:00:00Z", note="b"),
         ])
 
-    def test_computes_every_function_per_customer_with_a_null_group(self):
+    def test_computes_every_function_per_customer_with_a_null_group_for_missing_and_null_keys(self):
         self.seed()
         rows = {row.customer_id: row for row in self.queries.by_customer()}
         self.assertEqual({"c1", "c2", None}, set(rows))
@@ -175,7 +175,7 @@ class AggregateTest(unittest.TestCase):
         self.assertEqual(6, len(self.queries.part_day_of_year()))
         self.assertEqual({23: 1, 12: 2, 22: 1, 8: 1, 0: 1}, part(self.queries.part_hour()))
 
-    def test_cuts_a_date_and_a_long_that_holds_milliseconds_or_seconds(self):
+    def test_cuts_a_date_and_a_long_that_holds_milliseconds_or_seconds_written_back_as_stored(self):
         self.seed()
         self.assertEqual({"2026-01-01": 1, "2026-02-01": 1, "2026-03-01": 2, "2026-06-01": 1, "2027-01-01": 1},
                          counts(self.queries.by_day(), lambda r: r.start, lambda r: r.orders))

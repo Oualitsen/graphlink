@@ -24,7 +24,7 @@ void main() {
       client.mutations.replaceBookings(filter: BookingFilter(id: id), patch: patch);
   Future<List<String>> rooms(String id) async => [for (final stay in (await found(id)).stays ?? <Stay>[]) stay.room];
 
-  test('an insert writes the columns of the parent', () async {
+  test('insert writes the columns of the parent', () async {
     final stored = await document(await create(booking('a', 'W1', floor: 2, bed: 7, nurse: const NurseInput(name: 'Ann', shift: 'night'))));
     expect(stored, containsPair('ward_c', 'W1'));
     expect(stored, containsPair('ward_floor', 2));
@@ -43,7 +43,7 @@ void main() {
     expect(read.ward.code, 'W1');
   });
 
-  test('reads back', () async {
+  test('reads the columns back', () async {
     final read = await found(await create(booking('a', 'W1', floor: 2, bed: 7, nurse: const NurseInput(name: 'Ann'))));
     expect(read.ward.floor, 2);
     expect(read.ward.bed?.number, 7);
@@ -51,7 +51,7 @@ void main() {
     expect(read.nurse?.shift, isNull);
   });
 
-  test('filters', () async {
+  test('filters on the columns', () async {
     await create(booking('a', 'W1', floor: 2, bed: 7, nurse: const NurseInput(name: 'Ann')));
     await create(booking('b', 'W2', floor: 3, bed: 8));
     Future<List<String>> labels(BookingFilter filter) async =>
@@ -61,14 +61,14 @@ void main() {
     expect(await labels(const BookingFilter(ward: WardFilter(bed: BedFilter(number: 8)))), ['b']);
   });
 
-  test('patches', () async {
+  test('patches the columns', () async {
     final id = await create(booking('a', 'W1', floor: 2, bed: 7));
     await update(id, const BookingPatch(ward: WardPatch(floor: 5, bed: BedPatch(number: 9)), nurse: NursePatch(name: 'Joy', shift: 'day')));
     final stored = await document(id);
     expect([stored['ward_floor'], stored['ward_bed_number'], stored['rn_shift'], stored['ward_c']], [5, 9, 'day', 'W1']);
   });
 
-  test('replaces', () async {
+  test('replaces the columns', () async {
     final id = await create(booking('a', 'W1', floor: 2, bed: 7, nurse: const NurseInput(name: 'Ann', shift: 'night')));
     await replace(id, const BookingReplace(ward: WardInput(code: 'W9'), nurse: NurseInput(name: 'Joy')));
     final stored = await document(id);
@@ -79,7 +79,7 @@ void main() {
     expect(read.nurse?.name, 'Joy');
   });
 
-  test('unsets', () async {
+  test('unsets the columns', () async {
     final id = await create(booking('a', 'W1', floor: 2, bed: 7, nurse: const NurseInput(name: 'Ann', shift: 'night')));
     await update(id, const BookingPatch(nurseUpdate: GlNurseUpdate(unset: true)));
     final stored = await document(id);
@@ -88,7 +88,7 @@ void main() {
     expect((await found(id)).nurse, isNull);
   });
 
-  test('sets empty and unsets a list of embedded documents', () async {
+  test('sets, empties and unsets a list of embedded documents', () async {
     final id = await create(booking('a', 'W1', floor: 2, bed: 7));
     await replace(id, const BookingReplace(stays: [StayInput(room: '1', nights: 2), StayInput(room: '2')]));
     expect((await found(id)).stays, hasLength(2));
@@ -115,7 +115,7 @@ void main() {
     expect(await rooms(id), isEmpty);
   });
 
-  test('sorts', () async {
+  test('sorts on the columns', () async {
     await create(booking('a', 'W2', floor: 1));
     await create(booking('b', 'W1', floor: 1));
     final sorted = await client.queries

@@ -81,95 +81,117 @@ func (w writes) count(t *testing.T, collection string, filter bson.M) int64 {
 	return must[int64](t)(w.database.Collection(collection).CountDocuments(ctx, filter))
 }
 
-func TestNativeUpdatesOneOrEveryMatch(t *testing.T) {
+func TestNativeWritesUpdatesOne(t *testing.T) {
 	w := nativeWrites(t)
 	equal(t, int64(1), must[db.GlUpdateResult](t)(w.client.Mutations.MarkPaid(ctx, w.first.Hex(), writeAt)).Modified)
+	equal(t, "PAID", w.stored(t).Status)
 	equal(t, writeDate(writeAt), w.stored(t).PaidAt)
 	equal(t, int64(2), w.count(t, "orders", bson.M{"status": "PAID"}))
-	equal(t, int64(1), must[db.GlUpdateResult](t)(w.client.Mutations.CancelAll(ctx, p(db.OrderStatusNew))).Matched)
-	equal(t, int64(1), w.count(t, "orders", bson.M{"status": "CANCELLED"}))
 }
 
-func TestNativeEditsAnElementOfAList(t *testing.T) {
+func TestNativeWritesUpdatesEveryMatchWithMulti(t *testing.T) {
+	w := nativeWrites(t)
+	equal(t, int64(2), must[db.GlUpdateResult](t)(w.client.Mutations.CancelAll(ctx, p(db.OrderStatusNew))).Matched)
+	equal(t, int64(2), w.count(t, "orders", bson.M{"status": "CANCELLED"}))
+}
+
+func TestNativeWritesEditsAnElementOfAList(t *testing.T) {
 	w := nativeWrites(t)
 	must[db.GlUpdateResult](t)(w.client.Mutations.SetItemQty(ctx, w.first.Hex(), "b", 9))
 	items := w.stored(t).Items
 	equalSlices(t, []int32{1, 9}, []int32{items[0]["qty"].(int32), items[1]["qty"].(int32)})
 }
 
-func TestNativePushesInputsUnderTheirStoredNames(t *testing.T) {
+func TestNativeWritesPushesAnInputUnderItsStoredNames(t *testing.T) {
 	w := nativeWrites(t)
 	must[db.GlUpdateResult](t)(w.client.Mutations.AddItem(ctx, w.first.Hex(), db.OrderItemInput{
 		Sku: "c", Qty: 3, AddedAt: writeAt, Priority: p(db.PriorityHigh), Note: &db.ItemNoteInput{Text: "gift"}}))
-	must[db.GlUpdateResult](t)(w.client.Mutations.AddItems(ctx, w.first.Hex(), []db.OrderItemInput{
-		{Sku: "d", Qty: 4, AddedAt: writeAt}, {Sku: "e", Qty: 5, AddedAt: writeAt}}))
 	items := w.stored(t).Items
-	equal(t, 5, len(items))
 	equal(t, any("c"), items[2]["s"])
-	equal(t, any("HIGH"), items[2]["priority"])
+	equal(t, any(int32(3)), items[2]["qty"])
 	equal(t, any(writeDate(writeAt)), items[2]["addedAt"])
+	equal(t, any("HIGH"), items[2]["priority"])
+	equal(t, "gift", must[*db.Order](t)(w.client.Queries.OrderById(ctx, w.first.Hex())).Items[2].Note.Text)
+}
+
+func TestNativeWritesPushesEveryInputOfAList(t *testing.T) {
+	w := nativeWrites(t)
+	must[db.GlUpdateResult](t)(w.client.Mutations.AddItems(ctx, w.first.Hex(), []db.OrderItemInput{
+		{Sku: "c", Qty: 3, AddedAt: writeAt}, {Sku: "d", Qty: 4, AddedAt: writeAt}}))
+	items := w.stored(t).Items
+	equal(t, 4, len(items))
+	equal(t, any("d"), items[3]["s"])
 	// A null field of an input is left out.
 	equal(t, 3, len(items[3]))
 }
 
-func TestNativeRunsAPipelineAndUpserts(t *testing.T) {
+func TestNativeWritesRunsAPipelineAndUpserts(t *testing.T) {
 	w := nativeWrites(t)
 	if must[db.GlUpsertResult](t)(w.client.Mutations.SaveTotals(ctx, w.first.Hex(), p(25.5))).UpsertedId != nil {
 		t.Fatal("expected no upsert")
 	}
 	equal(t, 25.5, w.stored(t).Total)
+	if w.stored(t).PaidAt == 0 {
+		t.Fatal("expected paidAt")
+	}
 	missing := bson.NewObjectID().Hex()
 	equal(t, missing, *must[db.GlUpsertResult](t)(w.client.Mutations.SaveTotals(ctx, missing, p(5.5))).UpsertedId)
 	equal(t, int64(4), w.count(t, "orders", bson.M{}))
 }
 
-func TestNativeRefusesAnUpdateLeftEmpty(t *testing.T) {
+func TestNativeWritesLeavesWhatANullArgumentNames(t *testing.T) {
 	w := nativeWrites(t)
 	must[db.GlUpdateResult](t)(w.client.Mutations.Rename(ctx, w.first.Hex(), nil, p(db.OrderStatusPaid)))
 	equal(t, 10.5, w.stored(t).Total)
-	*w.sent = 0
+	equal(t, "PAID", w.stored(t).Status)
+}
+
+func TestNativeWritesRefusesAnUpdateLeftEmpty(t *testing.T) {
+	w := nativeWrites(t)
 	fails[db.GlUpdateResult](t, "changes nothing")(w.client.Mutations.Rename(ctx, w.first.Hex(), nil, nil))
 	fails[db.GlUpdateResult](t, "changes nothing")(w.client.Mutations.Recompute(ctx, w.first.Hex(), nil))
 	equal(t, 0, *w.sent)
 }
 
-func TestNativeDeletesOneOrEveryMatch(t *testing.T) {
+func TestNativeWritesDeletesOneOrEveryMatch(t *testing.T) {
 	w := nativeWrites(t)
 	equal(t, int64(1), must[db.GlDeleteResult](t)(w.client.Mutations.PurgeOne(ctx, db.OrderStatusNew)).Deleted)
 	equal(t, int64(1), w.count(t, "orders", bson.M{"status": "NEW"}))
 	equal(t, int64(2), must[db.GlDeleteResult](t)(w.client.Mutations.PurgeBefore(ctx, p("2027-01-01T00:00:00Z"))).Deleted)
 }
 
-func TestNativeRefusesAFilterLeftEmpty(t *testing.T) {
+func TestNativeWritesRefusesAFilterLeftEmpty(t *testing.T) {
 	w := nativeWrites(t)
 	fails[db.GlDeleteResult](t, "the filter is empty")(w.client.Mutations.PurgeBefore(ctx, nil))
 	fails[db.GlUpdateResult](t, "the filter is empty")(w.client.Mutations.CancelAll(ctx, nil))
 	equal(t, 0, *w.sent)
+	equal(t, int64(3), w.count(t, "orders", bson.M{}))
+}
+
+func TestNativeWritesDeletesEverythingWhenTheFieldAllowsAnEmptyFilter(t *testing.T) {
+	w := nativeWrites(t)
 	equal(t, int64(3), must[db.GlDeleteResult](t)(w.client.Mutations.Wipe(ctx, nil)).Deleted)
 }
 
-func TestNativeFindAndModify(t *testing.T) {
+func TestNativeWritesReturnsTheDocumentAfterTheChangeAndResolvesIt(t *testing.T) {
 	w := nativeWrites(t)
 	claimed := must[*db.Job](t)(w.client.Mutations.ClaimNext(ctx, "w1"))
 	equal(t, 1, claimed.Rank)
 	equal(t, db.JobStatusRunning, claimed.Status)
 	equal(t, "w1", *claimed.Worker)
 	equal(t, 10.5, claimed.Order.Total)
+}
 
-	w = nativeWrites(t)
+func TestNativeWritesReturnsTheDocumentBeforeTheChange(t *testing.T) {
+	w := nativeWrites(t)
 	if must[*db.Job_IdOrderIdRank_y15pdt](t)(w.client.Mutations.PeekNext(ctx, "w1")).Worker != nil {
 		t.Fatal("expected the document before the change")
 	}
 	equal(t, "w1", *must[*db.Job_IdOrderIdRank_y15pdt](t)(w.client.Mutations.PeekNext(ctx, "w2")).Worker)
-	equal(t, db.JobStatusDone, must[*db.JobState](t)(w.client.Mutations.TakeJob(ctx, db.JobStatusDone)).Status)
-	if must[*db.JobState](t)(w.client.Mutations.TakeJob(ctx, db.JobStatusDone)) != nil {
-		t.Fatal("expected nil")
-	}
-	equal(t, int64(2), w.count(t, "jobs", bson.M{}))
 }
 
 // The sort keys are in the order the command writes them: PENDING before DONE, then by rank.
-func TestNativeSortsByTheKeysInTheOrderTheyAreWritten(t *testing.T) {
+func TestNativeWritesSortsByTheKeysInTheOrderTheyAreWritten(t *testing.T) {
 	// Go orders map keys at random, so one run could pass by chance.
 	for run := 0; run < 5; run++ {
 		w := nativeWrites(t)
@@ -177,4 +199,13 @@ func TestNativeSortsByTheKeysInTheOrderTheyAreWritten(t *testing.T) {
 		equalSlices(t, []int{1, 2, 0}, []int{jobs[0].Rank, jobs[1].Rank, jobs[2].Rank})
 		equal(t, 1, must[*db.Job_IdOrderIdRank_y15pdt](t)(w.client.Mutations.ReserveNext(ctx, "w1")).Rank)
 	}
+}
+
+func TestNativeWritesRemovesAndReturnsTheDocument(t *testing.T) {
+	w := nativeWrites(t)
+	equal(t, db.JobStatusDone, must[*db.JobState](t)(w.client.Mutations.TakeJob(ctx, db.JobStatusDone)).Status)
+	if must[*db.JobState](t)(w.client.Mutations.TakeJob(ctx, db.JobStatusDone)) != nil {
+		t.Fatal("expected nil")
+	}
+	equal(t, int64(2), w.count(t, "jobs", bson.M{}))
 }

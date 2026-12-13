@@ -106,7 +106,7 @@ func TestColumnsAnAbsentOptionalObjectWritesNothing(t *testing.T) {
 	equal(t, "W1", read.Ward.Code)
 }
 
-func TestColumnsReadBack(t *testing.T) {
+func TestColumnsReadsTheColumnsBack(t *testing.T) {
 	c := columnsClient(t)
 	read := c.found(c.create(booking("a", "W1", p(2), p(7), &db.NurseInput{Name: "Ann"})))
 	equal(t, 2, *read.Ward.Floor)
@@ -117,7 +117,7 @@ func TestColumnsReadBack(t *testing.T) {
 	}
 }
 
-func TestColumnsFilter(t *testing.T) {
+func TestColumnsFiltersOnTheColumns(t *testing.T) {
 	c := columnsClient(t)
 	c.create(booking("a", "W1", p(2), p(7), &db.NurseInput{Name: "Ann"}))
 	c.create(booking("b", "W2", p(3), p(8), nil))
@@ -129,7 +129,7 @@ func TestColumnsFilter(t *testing.T) {
 	equal(t, "b", find(db.BookingFilter{Ward: &db.WardFilter{Bed: &db.BedFilter{Number: p(8)}}})[0].Label)
 }
 
-func TestColumnsPatch(t *testing.T) {
+func TestColumnsPatchesTheColumns(t *testing.T) {
 	c := columnsClient(t)
 	id := c.create(booking("a", "W1", p(2), p(7), nil))
 	c.update(id, db.BookingPatch{Ward: &db.WardPatch{Floor: p(5), Bed: &db.BedPatch{Number: 9}},
@@ -137,7 +137,7 @@ func TestColumnsPatch(t *testing.T) {
 	subset(t, map[string]any{"ward_floor": 5, "ward_bed_number": 9, "rn_shift": "day", "ward_c": "W1"}, c.stored(id))
 }
 
-func TestColumnsReplace(t *testing.T) {
+func TestColumnsReplacesTheColumns(t *testing.T) {
 	c := columnsClient(t)
 	id := c.create(booking("a", "W1", p(2), p(7), &db.NurseInput{Name: "Ann", Shift: p("night")}))
 	c.replace(id, db.BookingReplace{Ward: &db.WardInput{Code: "W9"}, Nurse: &db.NurseInput{Name: "Joy"}})
@@ -153,7 +153,7 @@ func TestColumnsReplace(t *testing.T) {
 	equal(t, "Joy", read.Nurse.Name)
 }
 
-func TestColumnsUnset(t *testing.T) {
+func TestColumnsUnsetsTheColumns(t *testing.T) {
 	c := columnsClient(t)
 	id := c.create(booking("a", "W1", p(2), p(7), &db.NurseInput{Name: "Ann", Shift: p("night")}))
 	c.update(id, db.BookingPatch{NurseUpdate: &db.GlNurseUpdate{Unset: p(true)}})
@@ -166,7 +166,7 @@ func TestColumnsUnset(t *testing.T) {
 	}
 }
 
-func TestColumnsSetEmptyAndUnsetAListOfEmbeddedDocuments(t *testing.T) {
+func TestColumnsSetsEmptiesAndUnsetsAListOfEmbeddedDocuments(t *testing.T) {
 	c := columnsClient(t)
 	id := c.create(booking("a", "W1", p(2), p(7), nil))
 	c.replace(id, db.BookingReplace{Stays: []db.StayInput{{Room: "1", Nights: p(2)}, {Room: "2"}}})
@@ -184,7 +184,7 @@ func TestColumnsSetEmptyAndUnsetAListOfEmbeddedDocuments(t *testing.T) {
 	}
 }
 
-func TestColumnsChangeAListOfEmbeddedDocumentsElementByElement(t *testing.T) {
+func TestColumnsChangesAListOfEmbeddedDocumentsElementByElement(t *testing.T) {
 	c := columnsClient(t)
 	id := c.create(booking("a", "W1", p(2), p(7), nil))
 	two := db.StayInput{Room: "2"}
@@ -199,7 +199,7 @@ func TestColumnsChangeAListOfEmbeddedDocumentsElementByElement(t *testing.T) {
 	equalSlices(t, []string{}, c.rooms(id))
 }
 
-func TestColumnsSort(t *testing.T) {
+func TestColumnsSortsOnTheColumns(t *testing.T) {
 	c := columnsClient(t)
 	c.create(booking("a", "W2", p(1), nil, nil))
 	c.create(booking("b", "W1", p(1), nil, nil))

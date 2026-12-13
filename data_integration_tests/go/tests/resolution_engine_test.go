@@ -107,7 +107,7 @@ func engineClient(t *testing.T) *engineFixture {
 	return f
 }
 
-func TestEngineRunsOneReadPerFieldAndLevel(t *testing.T) {
+func TestResolutionEngineRunsOneReadPerFieldAndLevel(t *testing.T) {
 	f := engineClient(t)
 	users, err := f.client.Queries.UserOrders(ctx, nil)
 	if err != nil {
@@ -119,7 +119,7 @@ func TestEngineRunsOneReadPerFieldAndLevel(t *testing.T) {
 	equal(t, 0, len(users[1].Orders))
 }
 
-func TestEngineGoesAsDeepAsTheOperationSelects(t *testing.T) {
+func TestResolutionEngineGoesAsDeepAsTheOperationSelects(t *testing.T) {
 	f := engineClient(t)
 	users, err := f.client.Queries.UserDeep(ctx, nil)
 	if err != nil {
@@ -129,7 +129,7 @@ func TestEngineGoesAsDeepAsTheOperationSelects(t *testing.T) {
 	equal(t, 2, len(users[0].Orders[0].User.Orders))
 }
 
-func TestEngineDoesNotResolveWhatIsNotSelected(t *testing.T) {
+func TestResolutionEngineDoesNotResolveWhatIsNotSelected(t *testing.T) {
 	f := engineClient(t)
 	orders, err := f.client.Queries.OrderTotals(ctx, nil)
 	if err != nil {
@@ -139,7 +139,17 @@ func TestEngineDoesNotResolveWhatIsNotSelected(t *testing.T) {
 	equalSlices(t, []string{"orders"}, f.recording.commands)
 }
 
-func TestEngineFailsOnASecondValueForASingleField(t *testing.T) {
+func TestResolutionEngineSendsNoReadForNoDocuments(t *testing.T) {
+	f := engineClient(t)
+	users, err := f.client.Queries.FindUsers(ctx, &db.UserFilter{Name: p("nobody")}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, 0, len(users))
+	equalSlices(t, []string{"users"}, f.recording.commands)
+}
+
+func TestResolutionEngineFailsOnASecondValueForASingleField(t *testing.T) {
 	f := engineClient(t)
 	users, err := f.client.Queries.UserProfiles(ctx, nil)
 	if err != nil {
@@ -154,7 +164,7 @@ func TestEngineFailsOnASecondValueForASingleField(t *testing.T) {
 	}
 }
 
-func TestEngineResolvesTheDocumentOfAWrite(t *testing.T) {
+func TestResolutionEngineResolvesTheDocumentOfAWrite(t *testing.T) {
 	f := engineClient(t)
 	renamed, err := f.client.Mutations.RenameUser(ctx, db.UserFilter{Id: p(f.ann)}, db.UserPatch{Name: p("anna")}, nil)
 	if err != nil {
@@ -163,7 +173,7 @@ func TestEngineResolvesTheDocumentOfAWrite(t *testing.T) {
 	equal(t, 2, len(renamed.Orders))
 }
 
-func TestEngineReadsRowsWithoutResolving(t *testing.T) {
+func TestResolutionEngineReadsRowsWithoutResolving(t *testing.T) {
 	f := engineClient(t)
 	rows, err := f.client.Rows.FindOrders(ctx, nil, nil)
 	if err != nil {
@@ -174,7 +184,7 @@ func TestEngineReadsRowsWithoutResolving(t *testing.T) {
 	equal(t, 0, f.resolvers.calls)
 }
 
-func TestEngineFailsOnAResolverThatLoopsThroughTheClient(t *testing.T) {
+func TestResolutionEngineFailsOnAResolverThatLoopsThroughTheClient(t *testing.T) {
 	f := engineClient(t)
 	orders, err := f.client.Queries.FindOrders(ctx, nil, nil)
 	if err != nil {
@@ -190,7 +200,7 @@ func TestEngineFailsOnAResolverThatLoopsThroughTheClient(t *testing.T) {
 	}
 }
 
-func TestEngineLetsARecursionThatEndsGoThrough(t *testing.T) {
+func TestResolutionEngineLetsARecursionThatEndsGoThrough(t *testing.T) {
 	f := engineClient(t)
 	boss := f.insert("employees", bson.M{"name": "boss"})
 	lead := f.insert("employees", bson.M{"name": "lead", "managerId": boss})

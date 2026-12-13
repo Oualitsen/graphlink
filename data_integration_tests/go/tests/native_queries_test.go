@@ -40,25 +40,29 @@ func totals(orders []db.Order) []float64 {
 	return out
 }
 
-func TestNativeFindsWithArgumentsAndDropsAnEmptySlot(t *testing.T) {
+func TestNativeQueriesFindsWithArgumentsAndDropsAnEmptySlot(t *testing.T) {
 	client, _ := nativeClient(t)
 	equalSlices(t, []float64{30.5, 10.5}, totals(must[[]db.Order](t)(client.Queries.PaidSince(ctx, "c1", p("2026-01-01T00:00:00Z")))))
 	equalSlices(t, []float64{30.5}, totals(must[[]db.Order](t)(client.Queries.PaidSince(ctx, "c1", p("2026-02-01T00:00:00Z")))))
 	equal(t, 3, len(must[[]db.Order](t)(client.Queries.PaidSince(ctx, "c1", nil))))
 }
 
-func TestNativeProjectsAndAggregates(t *testing.T) {
+func TestNativeQueriesDecodesAProjectedObjectType(t *testing.T) {
 	client, _ := nativeClient(t)
 	summaries := must[[]db.OrderSummary](t)(client.Queries.OrderSummaries(ctx, "c2"))
 	equal(t, 1, len(summaries))
 	equal(t, 7.5, summaries[0].Total)
+}
+
+func TestNativeQueriesAggregatesFromAFile(t *testing.T) {
+	client, _ := nativeClient(t)
 	revenue := must[[]db.CustomerRevenue](t)(client.Queries.RevenueByCustomer(ctx, "2026-01-01T00:00:00Z"))
 	equal(t, 2, len(revenue))
 	equal(t, db.CustomerRevenue{CustomerId: "c1", Total: 41, Orders: 2}, revenue[0])
 	equal(t, 1, len(must[[]db.CustomerRevenue](t)(client.Queries.RevenueByCustomer(ctx, "2026-03-01T00:00:00Z"))))
 }
 
-func TestNativeDistinctAndCount(t *testing.T) {
+func TestNativeQueriesDistinctReturnsEnums(t *testing.T) {
 	client, _ := nativeClient(t)
 	statuses := map[db.OrderStatus]bool{}
 	for _, status := range must[[]db.OrderStatus](t)(client.Queries.UsedStatuses(ctx)) {
@@ -66,26 +70,38 @@ func TestNativeDistinctAndCount(t *testing.T) {
 	}
 	equal(t, 3, len(statuses))
 	equal(t, true, statuses[db.OrderStatusShipped])
+}
+
+func TestNativeQueriesCounts(t *testing.T) {
+	client, _ := nativeClient(t)
 	equal(t, 3, must[int](t)(client.Queries.PaidCount(ctx, "2026-01-01T00:00:00Z")))
 	equal(t, 1, must[int](t)(client.Queries.PaidCount(ctx, "2026-03-01T00:00:00Z")))
 }
 
-func TestNativeSingleResults(t *testing.T) {
+func TestNativeQueriesAnIdArgumentIsAnObjectId(t *testing.T) {
 	client, first := nativeClient(t)
 	equal(t, 10.5, must[*db.Order_IdTotal](t)(client.Queries.OrderById(ctx, first.Hex())).Total)
 	if must[*db.Order_IdTotal](t)(client.Queries.OrderById(ctx, bson.NewObjectID().Hex())) != nil {
 		t.Fatal("expected nil")
 	}
+}
+
+func TestNativeQueriesASingleResultThrowsWhenThereAreMany(t *testing.T) {
+	client, _ := nativeClient(t)
 	fails[*db.Order_Id](t, "more than one result")(client.Queries.AnyOrderOf(ctx, "c1"))
 	if must[*db.Order_Id](t)(client.Queries.AnyOrderOf(ctx, "c2")) == nil {
 		t.Fatal("expected an order")
 	}
 }
 
-func TestNativeEnumArgumentsAndEmptyStages(t *testing.T) {
+func TestNativeQueriesEnumArgumentsAndNullFilters(t *testing.T) {
 	client, _ := nativeClient(t)
 	equal(t, 2, len(must[[]db.Order_IdStatus](t)(client.Queries.OrdersWithStatus(ctx, p(db.OrderStatusPaid)))))
 	equal(t, 4, len(must[[]db.Order_IdStatus](t)(client.Queries.OrdersWithStatus(ctx, nil))))
+}
+
+func TestNativeQueriesAnEmptyPipelineStageIsDropped(t *testing.T) {
+	client, _ := nativeClient(t)
 	equal(t, 3, len(must[[]db.Order_IdStatus](t)(client.Queries.PaidOrNew(ctx, []db.OrderStatus{db.OrderStatusPaid, db.OrderStatusNew}))))
 	equal(t, 4, len(must[[]db.Order_IdStatus](t)(client.Queries.PaidOrNew(ctx, nil))))
 }

@@ -109,6 +109,18 @@ class GeneratedWritesTest(unittest.TestCase):
         self.assertEqual(1, matched.matched)
         self.assertIsNone(matched.upserted_id)
 
+    def test_refuses_unknown_members_instead_of_dropping_their_condition(self):
+        before = self.users.count_documents({})
+        for build in (
+            lambda: UserFilter.model_validate({"name": "bob", "ageFilter": {"lt": 18}}),
+            lambda: UserFilter.model_validate({"name": "bob", "age": {"gtt": 18}}),
+            lambda: UserFilter.model_validate({"or": [{"nmae": "bob"}]}),
+            lambda: UserPatch.model_validate({"agee": 3}),
+        ):
+            with self.assertRaises(ValueError):
+                build()
+        self.assertEqual(before, self.users.count_documents({}))
+
     def test_deletes(self):
         self.assertEqual(1, self.client.mutations.delete_users(named("joe")).deleted)
         self.assertEqual(2, self.count())

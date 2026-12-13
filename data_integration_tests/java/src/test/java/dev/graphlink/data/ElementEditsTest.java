@@ -92,7 +92,7 @@ class ElementEditsTest {
     }
 
     @Test
-    void noMatchingElementChangesNothing() {
+    void changesNothingWhenNoElementMatches() {
         GlUpdateResult result = update(edit(new LineFilter().sku("ZZ"), new LinePatch().qty(9)));
         assertEquals(1, result.getMatched());
         assertEquals(0, result.getModified());

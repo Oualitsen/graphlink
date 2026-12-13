@@ -63,45 +63,65 @@ func (e *edits) expect(quantities ...int) {
 	}
 }
 
-func TestElementEditsChangeEveryMatchingElement(t *testing.T) {
+func TestElementEditsChangesOneMatchingElement(t *testing.T) {
+	e := editsClient(t)
+	equal(t, int64(1), e.update(editing(db.LineFilter{Sku: p("B2")}, db.LinePatch{Qty: p(9)})).Modified)
+	e.expect(1, 9, 3)
+}
+
+func TestElementEditsChangesEveryMatchingElement(t *testing.T) {
 	e := editsClient(t)
 	e.update(editing(db.LineFilter{Sku: p("A1")}, db.LinePatch{Qty: p(9)}))
 	e.expect(9, 5, 9)
 }
 
-func TestElementEditsChangeNothingWhenNoElementMatches(t *testing.T) {
+func TestElementEditsChangesNothingWhenNoElementMatches(t *testing.T) {
 	e := editsClient(t)
 	result := e.update(editing(db.LineFilter{Sku: p("ZZ")}, db.LinePatch{Qty: p(9)}))
 	if fmt.Sprint(result.Matched, result.Modified) != "1 0" {
 		t.Fatalf("got %v", result)
 	}
+	e.expect(1, 5, 3)
 }
 
-func TestElementEditsChangeEveryElement(t *testing.T) {
+func TestElementEditsChangesEveryElement(t *testing.T) {
 	e := editsClient(t)
 	e.update(db.OrderPatch{LinesUpdate: &db.GlLineInputListRequiredUpdate{UpdateAll: &db.LinePatch{Qty: p(7)}}})
 	e.expect(7, 7, 7)
 }
 
-func TestElementEditsChangeTheParentAndIncrementAnElement(t *testing.T) {
+func TestElementEditsChangesTheParentAndItsElementsInOneWrite(t *testing.T) {
 	e := editsClient(t)
-	patch := editing(db.LineFilter{Sku: p("B2")}, db.LinePatch{PriceUpdate: &db.GlBigDecimalRequiredUpdate{Inc: p("1.50")}})
+	patch := editing(db.LineFilter{Sku: p("B2")}, db.LinePatch{Qty: p(2)})
 	patch.State = p(db.OrderStatePaid)
 	e.update(patch)
-	stored := e.first("orders")
-	if !strings.Contains(stored, `"21.50"`) || !strings.Contains(stored, `"PAID"`) {
+	e.expect(1, 2, 3)
+	if stored := e.first("orders"); !strings.Contains(stored, `"PAID"`) {
 		t.Fatal(stored)
 	}
 }
 
-func TestElementEditsTakeOperatorsAndLogic(t *testing.T) {
+func TestElementEditsIncrementsAnElement(t *testing.T) {
 	e := editsClient(t)
-	either := db.LineFilter{Or: []db.LineFilter{{Sku: p("B2")}, {QtyFilter: &db.GlIntFilter{Gt: p(2)}}}}
-	e.update(editing(either, db.LinePatch{Qty: p(0)}))
-	e.expect(1, 0, 0)
+	e.update(editing(db.LineFilter{Sku: p("B2")}, db.LinePatch{PriceUpdate: &db.GlBigDecimalRequiredUpdate{Inc: p("1.50")}}))
+	stored := e.first("orders")
+	for _, price := range []string{`"10.00"`, `"21.50"`, `"30.00"`} {
+		if !strings.Contains(stored, price) {
+			t.Fatalf("missing %s in %s", price, stored)
+		}
+	}
 }
 
-func TestElementEditsWorkWithFindAndModify(t *testing.T) {
+func TestElementEditsTheElementFilterTakesOperatorsAndLogic(t *testing.T) {
+	e := editsClient(t)
+	e.update(editing(db.LineFilter{QtyFilter: &db.GlIntFilter{Gt: p(2)}}, db.LinePatch{Qty: p(0)}))
+	e.expect(1, 0, 0)
+	either := db.LineFilter{Or: []db.LineFilter{{Sku: p("B2")}, {Qty: p(1)}}}
+	e.update(editing(either, db.LinePatch{Qty: p(8)}))
+	e.expect(8, 8, 0)
+}
+
+func TestElementEditsFindAndModifyTakesAnElementEdit(t *testing.T) {
 	e := editsClient(t)
 	order := must[*db.Order](t)(e.client.Mutations.UpdateOrder(ctx, db.OrderFilter{Id: p(e.id)},
 		editing(db.LineFilter{Sku: p("B2")}, db.LinePatch{Qty: p(6)}), nil))
@@ -110,7 +130,7 @@ func TestElementEditsWorkWithFindAndModify(t *testing.T) {
 	}
 }
 
-func TestElementEditsNestAndUseStoredNames(t *testing.T) {
+func TestElementEditsEditsNestAndUseStoredNames(t *testing.T) {
 	e := editsClient(t)
 	id := must[string](t)(e.client.Mutations.CreateBooking(ctx, db.BookingInput{Label: "a", Ward: db.WardInput{Code: "W1"}}))
 	change := func(patch db.BookingPatch) {
@@ -120,33 +140,47 @@ func TestElementEditsNestAndUseStoredNames(t *testing.T) {
 		{Room: "r1", Guests: []db.GuestInput{{Name: "ann", Age: p(30)}, {Name: "bob", Age: p(40)}}},
 		{Room: "r2", Guests: []db.GuestInput{{Name: "ann", Age: p(50)}}},
 	}})
-	rename := &db.GlGuestEdit{Filter: db.GuestFilter{Name: p("ann")}, Patch: db.GuestPatch{Name: p("amy")}}
+	rename := &db.GlGuestEdit{Filter: db.GuestFilter{Name: p("ann")}, Patch: db.GuestPatch{Name: p("amy"), Age: p(31)}}
 	change(db.BookingPatch{StaysUpdate: &db.GlStayInputListUpdate{Update: &db.GlStayEdit{
 		Filter: db.StayFilter{Room: p("r1")},
 		Patch:  db.StayPatch{GuestsUpdate: &db.GlGuestInputListUpdate{Update: rename}},
 	}}})
 	stored := e.first("bookings")
-	if strings.Count(stored, `"amy"`) != 1 || strings.Count(stored, `"ann"`) != 1 {
+	if strings.Count(stored, `"amy"`) != 1 || strings.Count(stored, `"ann"`) != 1 || !strings.Contains(stored, "31") {
 		t.Fatal(stored)
 	}
 }
 
-func TestElementEditsAreRefused(t *testing.T) {
-	e := editsClient(t)
-	changed := &db.GlLineEdit{Filter: db.LineFilter{Sku: p("A1")}, Patch: db.LinePatch{Qty: p(9)}}
-	cases := map[string]db.OrderPatch{
-		"element filter of 'lines' is empty":     editing(db.LineFilter{}, db.LinePatch{Qty: p(9)}),
-		"element patch of 'lines' changes nothing": editing(db.LineFilter{Sku: p("A1")}, db.LinePatch{}),
-		"changes 'lines' twice": {LinesUpdate: &db.GlLineInputListRequiredUpdate{
-			Push: &db.LineInput{Sku: "C3", Qty: 1, Price: "1.00"}, Update: changed}},
-		"setOnInsert cannot change an element": editing(db.LineFilter{Sku: p("A1")},
-			db.LinePatch{QtyUpdate: &db.GlIntRequiredUpdate{SetOnInsert: p(1)}}),
-	}
-	for message, patch := range cases {
-		_, err := e.client.Mutations.UpdateOrders(ctx, db.OrderFilter{Id: p(e.id)}, patch)
-		if err == nil || !strings.Contains(err.Error(), message) {
-			t.Fatalf("expected %q, got %v", message, err)
-		}
+func (e *edits) refused(message string, patch db.OrderPatch) {
+	e.t.Helper()
+	_, err := e.client.Mutations.UpdateOrders(ctx, db.OrderFilter{Id: p(e.id)}, patch)
+	if err == nil || !strings.Contains(err.Error(), message) {
+		e.t.Fatalf("expected %q, got %v", message, err)
 	}
 	e.expect(1, 5, 3)
+}
+
+func TestElementEditsAnEmptyElementFilterIsRefused(t *testing.T) {
+	e := editsClient(t)
+	e.refused("element filter of 'lines' is empty", editing(db.LineFilter{}, db.LinePatch{Qty: p(9)}))
+}
+
+func TestElementEditsAnEmptyElementPatchIsRefused(t *testing.T) {
+	e := editsClient(t)
+	e.refused("element patch of 'lines' changes nothing", editing(db.LineFilter{Sku: p("A1")}, db.LinePatch{}))
+}
+
+func TestElementEditsOneOperatorPerList(t *testing.T) {
+	e := editsClient(t)
+	changed := &db.GlLineEdit{Filter: db.LineFilter{Sku: p("A1")}, Patch: db.LinePatch{Qty: p(9)}}
+	e.refused("changes 'lines' twice", db.OrderPatch{LinesUpdate: &db.GlLineInputListRequiredUpdate{
+		Push: &db.LineInput{Sku: "C3", Qty: 1, Price: "1.00"}, Update: changed}})
+	e.refused("changes 'lines' twice", db.OrderPatch{Lines: []db.LineInput{{Sku: "C3", Qty: 1, Price: "1.00"}},
+		LinesUpdate: &db.GlLineInputListRequiredUpdate{Update: changed}})
+}
+
+func TestElementEditsSetOnInsertCannotChangeAnElement(t *testing.T) {
+	e := editsClient(t)
+	e.refused("setOnInsert cannot change an element", editing(db.LineFilter{Sku: p("A1")},
+		db.LinePatch{QtyUpdate: &db.GlIntRequiredUpdate{SetOnInsert: p(1)}}))
 }

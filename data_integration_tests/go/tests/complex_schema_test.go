@@ -117,7 +117,7 @@ func objectID(hex string) bson.ObjectID {
 	return id
 }
 
-func TestComplexStoresEveryTypeAsItsOwnBsonType(t *testing.T) {
+func TestComplexSchemaStoresEveryTypeAsItsOwnBsonType(t *testing.T) {
 	f := complexClient(t)
 	document := f.stored(f.ann)
 	equal(t, "ann", document["full_name"].(string))
@@ -139,7 +139,7 @@ func TestComplexStoresEveryTypeAsItsOwnBsonType(t *testing.T) {
 	equal(t, int64(9000000000), document["big"].(int64))
 }
 
-func TestComplexStoresFieldsWithAwkwardNames(t *testing.T) {
+func TestComplexSchemaStoresFieldsWithAwkwardNames(t *testing.T) {
 	f := complexClient(t)
 	document := f.stored(f.ann)
 	for _, field := range awkward {
@@ -147,7 +147,7 @@ func TestComplexStoresFieldsWithAwkwardNames(t *testing.T) {
 	}
 }
 
-func TestComplexReadsBackWhatWasWritten(t *testing.T) {
+func TestComplexSchemaReadsBackWhatWasWritten(t *testing.T) {
 	f := complexClient(t)
 	c := f.customer(f.ann)
 	equal(t, "class-v", *c.Class)
@@ -174,7 +174,7 @@ func TestComplexReadsBackWhatWasWritten(t *testing.T) {
 	equal(t, "leaf", c.Tree.Children[0].Children[0].Label)
 }
 
-func TestComplexFiltersFieldsWithAwkwardNames(t *testing.T) {
+func TestComplexSchemaFiltersFieldsWithAwkwardNames(t *testing.T) {
 	f := complexClient(t)
 	for _, filter := range []db.CustomerFilter{
 		{Class: p("class-v")}, {Query: p("query-v")}, {Prefix: p("prefix-v")}, {Update: p("update-v")}, {Tag: p("tag-v")},
@@ -188,7 +188,7 @@ func TestComplexFiltersFieldsWithAwkwardNames(t *testing.T) {
 	}
 }
 
-func TestComplexFiltersTaggedValues(t *testing.T) {
+func TestComplexSchemaFiltersTaggedValues(t *testing.T) {
 	f := complexClient(t)
 	for _, filter := range []db.CustomerFilter{
 		{Since: p(since)}, {SinceFilter: &db.GlDateTimeFilter{Gt: p("2026-01-01T00:00:00Z")}}, {Balance: p("12.50")},
@@ -203,7 +203,7 @@ func TestComplexFiltersTaggedValues(t *testing.T) {
 	}
 }
 
-func TestComplexFiltersEmbeddedDocuments(t *testing.T) {
+func TestComplexSchemaFiltersEmbeddedDocuments(t *testing.T) {
 	f := complexClient(t)
 	f.matchesAnn(db.CustomerFilter{Profile: &db.ProfileFilter{Last: p("Lee"), Born: p("1990-05-06")}})
 	f.matchesAnn(db.CustomerFilter{Previous: &db.AddressFilter{Geo: &db.GeoFilter{Lat: p(43.7)}}})
@@ -220,7 +220,7 @@ func TestComplexFiltersEmbeddedDocuments(t *testing.T) {
 	f.matchesAnn(db.CustomerFilter{Addresses: &db.AddressFilter{Or: []db.AddressFilter{{City: p("Paris")}, {City: p("none")}}}})
 }
 
-func TestComplexSortsByNestedAndTaggedPaths(t *testing.T) {
+func TestComplexSchemaSortsByNestedAndTaggedPaths(t *testing.T) {
 	f := complexClient(t)
 	for _, field := range []db.GlCustomerSortField{db.GlCustomerSortFieldId, db.GlCustomerSortFieldClass, db.GlCustomerSortFieldBalance,
 		db.GlCustomerSortFieldDay, db.GlCustomerSortFieldProfileLast, db.GlCustomerSortFieldProfileContactEmail,
@@ -232,7 +232,7 @@ func TestComplexSortsByNestedAndTaggedPaths(t *testing.T) {
 	equal(t, "ann", must[[]db.Customer](t)(f.client.Queries.FindCustomers(ctx, nil, options))[0].Name)
 }
 
-func TestComplexSetsFieldsWithAwkwardNames(t *testing.T) {
+func TestComplexSchemaSetsFieldsWithAwkwardNames(t *testing.T) {
 	f := complexClient(t)
 	f.update(f.bob, db.CustomerPatch{Class: p("c"), Query: p("q"), Prefix: p("p"), Update: p("u"), Tag: p("t"), Value: p("v"),
 		Key: p("k"), Filter: p("f"), Options: p("o"), Result: p("r"), Operators: p("op"), Document: p("d"), Variables: p("va"),
@@ -246,7 +246,7 @@ func TestComplexSetsFieldsWithAwkwardNames(t *testing.T) {
 	equal(t, false, *c.Default)
 }
 
-func TestComplexPatchesTaggedValuesAndLists(t *testing.T) {
+func TestComplexSchemaPatchesTaggedValuesAndLists(t *testing.T) {
 	f := complexClient(t)
 	f.update(f.ann, db.CustomerPatch{
 		BalanceUpdate: &db.GlBigDecimalRequiredUpdate{Inc: p("0.25")}, CentsUpdate: &db.GlCentsUpdate{Inc: p(5)},
@@ -275,7 +275,7 @@ func TestComplexPatchesTaggedValuesAndLists(t *testing.T) {
 	equalSlices(t, []string{ref3}, f.customer(f.ann).Refs)
 }
 
-func TestComplexPatchesEmbeddedDocuments(t *testing.T) {
+func TestComplexSchemaPatchesEmbeddedDocuments(t *testing.T) {
 	f := complexClient(t)
 	f.update(f.ann, db.CustomerPatch{
 		Profile:  &db.ProfilePatch{Born: p("2000-01-01"), Contact: &db.ContactPatch{Email: p("new@example.com")}},
@@ -290,7 +290,7 @@ func TestComplexPatchesEmbeddedDocuments(t *testing.T) {
 	equal(t, 7.2, *c.Previous.Geo.Lng)
 }
 
-func TestComplexReplacesAndUnsetsEmbeddedDocuments(t *testing.T) {
+func TestComplexSchemaReplacesAndUnsetsEmbeddedDocuments(t *testing.T) {
 	f := complexClient(t)
 	must[db.GlUpdateResult](t)(f.client.Mutations.ReplaceCustomers(ctx, db.CustomerFilter{Id: p(f.ann)},
 		db.CustomerReplace{Previous: &db.AddressInput{City: "Lyon"}}))
@@ -306,20 +306,20 @@ func TestComplexReplacesAndUnsetsEmbeddedDocuments(t *testing.T) {
 	equal(t, false, hasKey(f.stored(f.ann), "previous"))
 }
 
-func TestComplexGuardsAllButTheMutationThatAllowsAnEmptyFilter(t *testing.T) {
+func TestComplexSchemaGuardsAllButTheMutationThatAllowsAnEmptyFilter(t *testing.T) {
 	f := complexClient(t)
 	fails[db.GlUpdateResult](t, "matches every document")(f.client.Mutations.UpdateCustomers(ctx, db.CustomerFilter{}, db.CustomerPatch{Tag: p("all")}))
 	equal(t, int64(2), int64(must[db.GlUpdateResult](t)(f.client.Mutations.UpdateAllCustomers(ctx, nil, db.CustomerPatch{Tag: p("all")})).Matched))
 }
 
-func TestComplexReturnsTheDocumentItUpdatesOrDeletes(t *testing.T) {
+func TestComplexSchemaReturnsTheDocumentItUpdatesOrDeletes(t *testing.T) {
 	f := complexClient(t)
 	equal(t, "x", *must[*db.Customer](t)(f.client.Mutations.UpdateCustomer(ctx, db.CustomerFilter{Id: p(f.bob)}, db.CustomerPatch{Tag: p("x")}, nil)).Tag)
 	equal(t, "bob", must[*db.Customer](t)(f.client.Mutations.DeleteCustomer(ctx, db.CustomerFilter{Id: p(f.bob)}, nil)).Name)
 	equal(t, 1, must[int](t)(f.client.Queries.CountCustomers(ctx, nil)))
 }
 
-func TestComplexProjects(t *testing.T) {
+func TestComplexSchemaProjects(t *testing.T) {
 	f := complexClient(t)
 	card := must[[]db.Customer_ClassIdName_ypj2wq](t)(f.client.Queries.CustomerCards(ctx, &db.CustomerFilter{Id: p(f.ann)}, nil))[0]
 	equal(t, "class-v", *card.Class)
@@ -334,7 +334,7 @@ func TestComplexProjects(t *testing.T) {
 	equal(t, db.Customer_BalanceNameSince{Name: "anna", Balance: "12.50", Since: since}, *renamed)
 }
 
-func TestComplexWorksWithAStringId(t *testing.T) {
+func TestComplexSchemaWorksWithAStringId(t *testing.T) {
 	f := complexClient(t)
 	m := f.client.Mutations
 	equal(t, "pen", must[string](t)(m.CreateProduct(ctx, db.ProductInput{Sku: "pen", Title: "Pen", Price: "1.20", Stock: 5})))
@@ -346,7 +346,7 @@ func TestComplexWorksWithAStringId(t *testing.T) {
 	equal(t, 4, must[*db.Product](t)(f.client.Queries.FindProduct(ctx, db.ProductFilter{Sku: p("ink")}, nil)).Stock)
 }
 
-func TestComplexWorksWithAnIntId(t *testing.T) {
+func TestComplexSchemaWorksWithAnIntId(t *testing.T) {
 	f := complexClient(t)
 	m := f.client.Mutations
 	equal(t, 5, must[int](t)(m.CreateCounter(ctx, db.CounterInput{Id: 5, Hits: 1})))
@@ -355,7 +355,7 @@ func TestComplexWorksWithAnIntId(t *testing.T) {
 	equal(t, 6, must[*db.Counter](t)(f.client.Queries.FindCounter(ctx, db.CounterFilter{Id: p(6)}, nil)).Id)
 }
 
-func TestComplexWorksWithAnEntityThatImplementsAnInterface(t *testing.T) {
+func TestComplexSchemaWorksWithAnEntityThatImplementsAnInterface(t *testing.T) {
 	f := complexClient(t)
 	id := must[string](t)(f.client.Mutations.CreateOrder(ctx, db.OrderInput{CustomerId: f.ann, CreatedAt: since, State: db.OrderStateDraft,
 		Lines: []db.LineInput{{Sku: "pen", Qty: 2, Price: "1.20"}, {Sku: "cup", Qty: 1, Price: "3"}}}))
@@ -365,7 +365,7 @@ func TestComplexWorksWithAnEntityThatImplementsAnInterface(t *testing.T) {
 	equal(t, db.OrderStatePaid, must[*db.Order](t)(f.client.Mutations.UpdateOrder(ctx, db.OrderFilter{Id: p(id)}, db.OrderPatch{State: p(db.OrderStatePaid)}, nil)).State)
 }
 
-func TestComplexWorksWithAnEntityNamedDocument(t *testing.T) {
+func TestComplexSchemaWorksWithAnEntityNamedDocument(t *testing.T) {
 	f := complexClient(t)
 	id := must[string](t)(f.client.Mutations.CreateDocument(ctx, db.DocumentInput{List: []string{"a"}, Map: p("m")}))
 	equal(t, "m", *must[[]db.Document](t)(f.client.Queries.FindDocuments(ctx, &db.DocumentFilter{Id: p(id), List: p("a")}, nil))[0].Map)

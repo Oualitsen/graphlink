@@ -44,6 +44,10 @@ class ElementEditsTest(unittest.TestCase):
     def quantities(self):
         return [item["qty"] for item in self.order()["lines"]]
 
+    def test_changes_one_matching_element(self):
+        self.assertEqual(1, self.update(edit({"sku": "B2"}, {"qty": 9})).modified)
+        self.assertEqual([1, 9, 3], self.quantities())
+
     def test_changes_every_matching_element(self):
         self.update(edit({"sku": "A1"}, {"qty": 9}))
         self.assertEqual([9, 5, 9], self.quantities())
@@ -51,21 +55,28 @@ class ElementEditsTest(unittest.TestCase):
     def test_changes_nothing_when_no_element_matches(self):
         result = self.update(edit({"sku": "ZZ"}, {"qty": 9}))
         self.assertEqual((1, 0), (result.matched, result.modified))
+        self.assertEqual([1, 5, 3], self.quantities())
 
     def test_changes_every_element(self):
         self.update(OrderPatch.model_validate({"lines": {"updateAll": {"qty": 7}}}))
         self.assertEqual([7, 7, 7], self.quantities())
 
-    def test_changes_the_parent_and_increments_an_element_in_one_write(self):
-        self.update(edit({"sku": "B2"}, {"price": {"inc": "1.50"}}, state="PAID"))
-        stored = self.order()
-        self.assertEqual(("PAID", "21.50"), (stored["state"], str(stored["lines"][1]["price"])))
+    def test_changes_the_parent_and_its_elements_in_one_write(self):
+        self.update(edit({"sku": "B2"}, {"qty": 2}, state="PAID"))
+        self.assertEqual([1, 2, 3], self.quantities())
+        self.assertEqual("PAID", self.order()["state"])
+
+    def test_increments_an_element(self):
+        self.update(edit({"sku": "B2"}, {"price": {"inc": "1.50"}}))
+        self.assertEqual(["10.00", "21.50", "30.00"], [str(l["price"]) for l in self.order()["lines"]])
 
     def test_the_element_filter_takes_operators_and_logic(self):
-        self.update(edit({"or": [{"sku": "B2"}, {"qty": {"gt": 2}}]}, {"qty": 0}))
+        self.update(edit({"qty": {"gt": 2}}, {"qty": 0}))
         self.assertEqual([1, 0, 0], self.quantities())
+        self.update(edit({"or": [{"sku": "B2"}, {"qty": 1}]}, {"qty": 8}))
+        self.assertEqual([8, 8, 0], self.quantities())
 
-    def test_find_and_modify(self):
+    def test_findandmodify_takes_an_element_edit(self):
         changed = self.client.mutations.update_order(OrderFilter(id=self.id), edit({"sku": "B2"}, {"qty": 6}))
         self.assertEqual(6, changed.lines[1].qty)
 
@@ -76,19 +87,31 @@ class ElementEditsTest(unittest.TestCase):
             {"room": "r2", "guests": [{"name": "ann", "age": 50}]}]}))
         self.client.mutations.update_bookings(BookingFilter(id=booking), BookingPatch.model_validate({"stays": {"update": {
             "filter": {"room": "r1"},
-            "patch": {"guests": {"update": {"filter": {"name": "ann"}, "patch": {"name": "amy"}}}}}}}))
+            "patch": {"guests": {"update": {"filter": {"name": "ann"}, "patch": {"name": "amy", "age": 31}}}}}}}))
         stays = self.database["bookings"].find_one({})["stays"]
         self.assertEqual([["amy", "bob"], ["ann"]], [[guest["n"] for guest in stay["guests"]] for stay in stays])
+        self.assertEqual({"n": "amy", "age": 31}, stays[0]["guests"][0])
+        self.assertEqual({"n": "bob", "age": 40}, stays[0]["guests"][1])
+        self.assertEqual({"n": "ann", "age": 50}, stays[1]["guests"][0])
 
-    def test_refused(self):
-        changed = {"filter": {"sku": "A1"}, "patch": {"qty": 9}}
-        for message, patch in [
-            ("element filter of 'lines' is empty", edit({}, {"qty": 9})),
-            ("element patch of 'lines' changes nothing", edit({"sku": "A1"}, {})),
-            ("changes 'lines' twice", OrderPatch.model_validate(
-                {"lines": {"push": line("C3", 1, "1.00"), "update": changed}})),
-            ("setOnInsert cannot change an element", edit({"sku": "A1"}, {"qty": {"setOnInsert": 1}})),
-        ]:
-            with self.assertRaisesRegex(ValueError, message):
-                self.update(patch)
+    def refused(self, message, build):
+        with self.assertRaisesRegex(ValueError, message):
+            self.update(build())
         self.assertEqual([1, 5, 3], self.quantities())
+
+    def test_an_empty_element_filter_is_refused(self):
+        self.refused("element filter of 'lines' is empty", lambda: edit({}, {"qty": 9}))
+
+    def test_an_empty_element_patch_is_refused(self):
+        self.refused("element patch of 'lines' changes nothing", lambda: edit({"sku": "A1"}, {}))
+
+    def test_one_operator_per_list(self):
+        changed = {"filter": {"sku": "A1"}, "patch": {"qty": 9}}
+        self.refused("changes 'lines' twice", lambda: OrderPatch.model_validate(
+            {"lines": {"push": line("C3", 1, "1.00"), "update": changed}}))
+        with self.assertRaises(ValueError):
+            OrderPatch.model_validate({"lines": [line("C3", 1, "1.00")], "linesUpdate": {"update": changed}})
+        self.assertEqual([1, 5, 3], self.quantities())
+
+    def test_set_on_insert_cannot_change_an_element(self):
+        self.refused("setOnInsert cannot change an element", lambda: edit({"sku": "A1"}, {"qty": {"setOnInsert": 1}}))

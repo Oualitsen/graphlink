@@ -98,7 +98,7 @@ class AggregateTest {
     }
 
     @Test
-    void computesEveryFunctionPerCustomerWithANullGroup() {
+    void computesEveryFunctionPerCustomerWithANullGroupForMissingAndNullKeys() {
         seed();
         Map<String, ByCustomer> rows = new HashMap<>();
         for (ByCustomer row : queries.byCustomer(null, null)) rows.put(String.valueOf(row.getCustomerId()), row);
@@ -142,7 +142,7 @@ class AggregateTest {
     }
 
     @Test
-    void groupsByEmbeddedPathsAndSeveralKeys() {
+    void groupsByAPathIntoAnEmbeddedObjectAndBySeveralKeys() {
         seed();
         assertEquals(expected("Paris/69000", 1, "Paris/null", 3, "Lyon/null", 2),
                 counted(queries.byCity(null), r -> r.getCity() + "/" + r.getBillingZip(), ByCity::getOrders));
@@ -151,7 +151,7 @@ class AggregateTest {
     }
 
     @Test
-    void countsAndCollectsWhatHasAValue() {
+    void countsAndCollectsWhatHasAValueWhetherMissingOrNull() {
         seed();
         NoteStats stats = queries.noteStats(null);
         assertEquals(4L, stats.getWithNote());
@@ -229,7 +229,7 @@ class AggregateTest {
     }
 
     @Test
-    void cutsADateAndALongThatHoldsMillisecondsOrSeconds() {
+    void cutsADateAndALongThatHoldsMillisecondsOrSecondsWrittenBackAsStored() {
         seed();
         assertEquals(expected("2026-01-01", 1, "2026-02-01", 1, "2026-03-01", 2, "2026-06-01", 1, "2027-01-01", 1),
                 counted(queries.byDay(null), ByDay::getStart, ByDay::getOrders));

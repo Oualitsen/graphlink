@@ -114,7 +114,7 @@ func near(t *testing.T, expected float64, actual *float64) {
 	}
 }
 
-func TestAggregateComputesEveryFunctionPerCustomer(t *testing.T) {
+func TestAggregateComputesEveryFunctionPerCustomerWithANullGroupForMissingAndNullKeys(t *testing.T) {
 	queries := aggregateClient(t, true).Queries
 	rows := map[string]db.ByCustomer{}
 	for _, row := range must[[]db.ByCustomer](t)(queries.ByCustomer(ctx, nil, nil, nil)) {
@@ -144,7 +144,7 @@ func TestAggregateComputesEveryFunctionPerCustomer(t *testing.T) {
 	near(t, 50.5, none.Average)
 }
 
-func TestAggregateFiltersSortsSkipsAndLimits(t *testing.T) {
+func TestAggregateFiltersBeforeAndAfterTheGroupingSortsSkipsAndLimits(t *testing.T) {
 	queries := aggregateClient(t, true).Queries
 	web := must[[]db.ByCustomer](t)(queries.ByCustomer(ctx, &db.SaleFilter{Channel: p(db.ChannelWeb)}, nil, nil))
 	sameMap(t, map[string]int64{"c1": 2, "c2": 1, "null": 1}, counted(web, func(r db.ByCustomer) string { return text(r.CustomerId) }, func(r db.ByCustomer) int64 { return r.Orders }))
@@ -165,7 +165,7 @@ func TestAggregateFiltersSortsSkipsAndLimits(t *testing.T) {
 	equal(t, 60.0, rows[0].Total)
 }
 
-func TestAggregateGroupsByEmbeddedPathsAndSeveralKeys(t *testing.T) {
+func TestAggregateGroupsByAPathIntoAnEmbeddedObjectAndBySeveralKeys(t *testing.T) {
 	queries := aggregateClient(t, true).Queries
 	cities := must[[]db.ByCity](t)(queries.ByCity(ctx, nil, nil))
 	sameMap(t, map[string]int64{"Paris/69000": 1, "Paris/null": 3, "Lyon/null": 2},
@@ -175,7 +175,7 @@ func TestAggregateGroupsByEmbeddedPathsAndSeveralKeys(t *testing.T) {
 		counted(pairs, func(r db.ByChannelAndCustomer) string { return string(r.Channel) + "/" + text(r.CustomerId) }, func(r db.ByChannelAndCustomer) int64 { return r.Orders }))
 }
 
-func TestAggregateCountsAndCollectsWhatHasAValue(t *testing.T) {
+func TestAggregateCountsAndCollectsWhatHasAValueWhetherMissingOrNull(t *testing.T) {
 	queries := aggregateClient(t, true).Queries
 	stats := must[db.NoteStats](t)(queries.NoteStats(ctx, nil))
 	equal(t, int64(4), stats.WithNote)
@@ -215,7 +215,7 @@ func startCounts(rows []db.TruncMonth) map[string]int64 {
 	return counted(rows, func(r db.TruncMonth) string { return r.Start }, func(r db.TruncMonth) int64 { return r.Orders })
 }
 
-func TestAggregateTruncatesInUtc(t *testing.T) {
+func TestAggregateTruncatesToEveryUnitInUTC(t *testing.T) {
 	queries := aggregateClient(t, true).Queries
 	years := must[[]db.TruncYear](t)(queries.TruncYear(ctx, nil, nil))
 	sameMap(t, map[string]int64{"2026-01-01T00:00:00Z": 5, "2027-01-01T00:00:00Z": 1},
@@ -267,7 +267,7 @@ func TestAggregateCutsThePartsOfADate(t *testing.T) {
 	check(map[int64]int64{23: 1, 12: 2, 22: 1, 8: 1, 0: 1}, counted(hours, func(r db.PartHour) string { return fmt.Sprint(r.Value) }, func(r db.PartHour) int64 { return r.Orders }))
 }
 
-func TestAggregateCutsADateAndALongThatHoldsMillisecondsOrSeconds(t *testing.T) {
+func TestAggregateCutsADateAndALongThatHoldsMillisecondsOrSecondsWrittenBackAsStored(t *testing.T) {
 	queries := aggregateClient(t, true).Queries
 	days := must[[]db.ByDay](t)(queries.ByDay(ctx, nil, nil))
 	sameMap(t, map[string]int64{"2026-01-01": 1, "2026-02-01": 1, "2026-03-01": 2, "2026-06-01": 1, "2027-01-01": 1},

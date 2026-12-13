@@ -159,4 +159,12 @@ class ResolvedFieldsTest {
         val stored = database.getCollection("users", Document::class.java).find(Filters.eq("_id", ObjectId(ann))).firstOrNull()!!
         assertEquals("ann", stored["user_name"])
     }
+
+    @Test
+    fun needsEveryResolver() {
+        val failure = assertThrows<java.lang.reflect.InvocationTargetException> {
+            GraphLinkDataClient::class.java.constructors.first().newInstance(GLMongoAdapter(database), null, Orders())
+        }
+        assertTrue(failure.cause is NullPointerException)
+    }
 }

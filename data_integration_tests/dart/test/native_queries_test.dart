@@ -29,31 +29,43 @@ void main() {
     expect(await client.queries.paidSince(customerId: 'c1'), hasLength(3));
   });
 
-  test('projects and aggregates', () async {
+  test('decodes a projected object type', () async {
     expect((await client.queries.orderSummaries(customerId: 'c2')).single.total, 7.5);
+  });
+
+  test('aggregates from a file', () async {
     final revenue = await client.queries.revenueByCustomer(since: '2026-01-01T00:00:00Z');
     expect(revenue, hasLength(2));
     expect([revenue.first.customerId, revenue.first.total, revenue.first.orders], ['c1', 41, 2]);
     expect(await client.queries.revenueByCustomer(since: '2026-03-01T00:00:00Z'), hasLength(1));
   });
 
-  test('distinct and count', () async {
+  test('distinct returns enums', () async {
     expect((await client.queries.usedStatuses()).toSet(), {OrderStatus.paid, OrderStatus.new_, OrderStatus.shipped});
+  });
+
+  test('counts', () async {
     expect(await client.queries.paidCount(since: '2026-01-01T00:00:00Z'), 3);
     expect(await client.queries.paidCount(since: '2026-03-01T00:00:00Z'), 1);
   });
 
-  test('single results', () async {
+  test('an id argument is an ObjectId', () async {
     expect((await client.queries.orderById(id: first.oid))?.total, 10.5);
     expect(await client.queries.orderById(id: ObjectId().oid), isNull);
+  });
+
+  test('a single result throws when there are many', () async {
     await expectLater(client.queries.anyOrderOf(customerId: 'c1'),
         throwsA(isA<GLDbException>().having((e) => e.message, 'message', contains('more than one result'))));
     expect(await client.queries.anyOrderOf(customerId: 'c2'), isNotNull);
   });
 
-  test('enum arguments and empty stages', () async {
+  test('enum arguments and null filters', () async {
     expect(await client.queries.ordersWithStatus(status: OrderStatus.paid), hasLength(2));
     expect(await client.queries.ordersWithStatus(), hasLength(4));
+  });
+
+  test('an empty pipeline stage is dropped', () async {
     expect(await client.queries.paidOrNew(statuses: [OrderStatus.paid, OrderStatus.new_]), hasLength(3));
     expect(await client.queries.paidOrNew(), hasLength(4));
   });

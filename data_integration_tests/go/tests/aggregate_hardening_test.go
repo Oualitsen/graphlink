@@ -142,7 +142,7 @@ func TestAggregateHardeningSumsBeyondTheIntRange(t *testing.T) {
 	equal(t, int64(2*2147483647), must[[]db.ByCustomer](t)(queries.ByCustomer(ctx, nil, nil, nil))[0].Units)
 }
 
-func TestAggregateHardeningTotalsOverMissingAmountsAreZeroAndNil(t *testing.T) {
+func TestAggregateHardeningTotalsOverMissingAmountsAreZeroAndNull(t *testing.T) {
 	queries, sales := aggregateHardening(t)
 	hSales(t, sales, bson.M{"customerId": "c1", "channel": "WEB", "units": 1,
 		"placedAt": bson.NewDateTimeFromTime(time.Unix(0, 0)), "shipping": bson.M{"city": "Paris"}})

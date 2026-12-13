@@ -197,7 +197,7 @@ class HardeningTest(unittest.TestCase):
         self.assertEqual(["pen", "cup"], raised.exception.written)
         self.assertEqual(["cup", "pen"], sorted(p.sku for p in complex_client.queries.find_products()))
 
-    def test_pop_returns_none_when_nothing_matches(self):
+    def test_pop_returns_null_when_nothing_matches(self):
         self.assertIsNone(self.client.mutations.pop_user(UserFilter(name="nobody")))
         self.assertEqual(3, self.count())
 

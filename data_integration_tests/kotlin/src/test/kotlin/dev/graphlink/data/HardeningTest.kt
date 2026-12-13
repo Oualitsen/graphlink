@@ -172,7 +172,7 @@ class HardeningTest {
     }
 
     @Test
-    fun keepsMillisecondsOfADate() = io {
+    fun keepsTheMillisecondsOfADate() = io {
         val id = client.mutations.createUser(user("2026-04-01T10:00:00.123Z"))
         assertEquals("2026-04-01T10:00:00.123Z", client.queries.findUser(UserFilter(id = id))!!.createdAt)
     }
@@ -183,8 +183,14 @@ class HardeningTest {
     }
 
     @Test
-    fun aDateWithoutAnOffsetIsRefusedWithAnIllegalArgument() {
+    fun aDateWithoutAnOffsetIsRefused() {
         refuses { client.mutations.createUser(user("2026-04-01T10:00:00")) }
+        io { assertEquals(3L, client.queries.countUsers()) }
+    }
+
+    @Test
+    fun aTextThatIsNoDateIsRefused() {
+        refuses { client.mutations.createUser(user("yesterday")) }
         io { assertEquals(3L, client.queries.countUsers()) }
     }
 
@@ -195,7 +201,7 @@ class HardeningTest {
     }
 
     @Test
-    fun aMalformedIdIsRefusedWithAnIllegalArgument() {
+    fun aMalformedIdIsRefused() {
         refuses { client.queries.findUser(UserFilter(id = "not-an-id")) }
     }
 

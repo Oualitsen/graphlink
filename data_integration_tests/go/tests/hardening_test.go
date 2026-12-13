@@ -273,7 +273,7 @@ func TestHardeningAFailedBatchReportsTheIdsItWrote(t *testing.T) {
 	equal(t, 2, len(must[[]complexdb.Product](t)(complex.Queries.FindProducts(ctx, nil, nil))))
 }
 
-func TestHardeningPopReturnsNilWhenNothingMatches(t *testing.T) {
+func TestHardeningPopReturnsNullWhenNothingMatches(t *testing.T) {
 	client, _ := hardeningClient(t)
 	if must[*db.User](t)(client.Mutations.PopUser(ctx, db.UserFilter{Name: p("nobody")}, nil)) != nil {
 		t.Fatal("expected nil")
