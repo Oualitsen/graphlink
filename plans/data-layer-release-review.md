@@ -4,7 +4,58 @@ Goal: one release strong enough for production. The same probes were written for
 MongoDB (Swift has no MongoDB suite). Each failing test is a bug or a missing guard. Fix the generator and the test turns
 green. Do not change the test, except where a decision below says so.
 
-Round 1 (below "Round 1") is fixed: every language's full suite passed before round 2 started. Rounds 2, 3, 4 and 5 are fixed too.
+Round 1 (below "Round 1") is fixed: every language's full suite passed before round 2 started. Rounds 2 to 6 are fixed too.
+
+# Round 7 (hardening and cross-language unification)
+
+Implementation plan: `plans/data-layer-round7.md`. Round 6 (#669) is merged. This round looked for inputs that behave
+differently from one language to another, and for bugs missed or created by earlier rounds.
+
+## What was done
+
+- Generated the seven test clients in all six languages and compared the runtimes (store, binder, adapters) and the
+  command templates side by side.
+- Ran 50 edge documents through `fromStore` in all seven languages with a probe fixture (`FIXTURES=...`, nothing added
+  to the repo).
+- Tested each driver's date parser and Decimal128 conversion directly. Ran throwaway generated Python and TypeScript
+  clients against MongoDB 7 (removed afterwards). Probed native writes by generation, and checked results in `mongosh`.
+- No test was added to the repo: the plan names each test.
+
+## Findings
+
+| # | Finding | Severity |
+|---|---|---|
+| R7-1 | A literal `null` in a native command is dropped by the binder in all six: `{"status": "A", "deletedAt": null}` deleted a document already marked deleted, `{"deletedAt": null}` returns every document, `$set: {"nick": null}` does nothing, a `$match` stage vanishes | High |
+| R7-2 | A decimal beyond Decimal128 (35 digits, `1e7000`): Dart stores `0` or a wrong number without error, Python raises a raw `decimal.Inexact`, the others `INVALID_ARGUMENT` | Medium |
+| R7-3 | Dates: lowercase `t`/`z` stored by three languages, refused or raw errors in the others; the native literal check accepts February 30 (TypeScript and Dart run it as March 2); `{"$date": {"$numberLong": ...}}` passes generation and fails in all six | Medium |
+| R7-4 | Java, Kotlin, TypeScript and Python adapters let some failures escape without a kind (`ValueError`, `ClassCastException`, `TypeError`, ...); Go and Dart wrap every one | Medium |
+| R7-5 | Reads differ: an `Int` beyond 32 bits is read by 5 of 7 (docs say refused), a decimal stored as a double is refused by Go and Swift (D5 says read), Python reads a `Long` beyond 64 bits, Swift reads NaN | Medium |
+| R7-6 | Swift's store got the round-6 tags without the checks: `{"$numberInt": "3000000000"}`, `{"$numberDouble": "nan"}`, unchecked ids, dates and decimals | Medium |
+| R7-7 | TypeScript cannot read a `Long` beyond 2^53 written by the others (documented) | Low |
+| R7-8 | A `Birthday` stored at another time of day reads as its UTC date, a day early east of UTC (all seven) | Low |
+| R7-9 | `make store-typescript` runs the shell's `npm` on macOS make 3.81 and rewrote `package-lock.json` (restored) | Low |
+
+## Decisions to take
+
+- R7-1 decided: a `null` written in a native command is kept and sent with MongoDB's meaning (filters and updates); only a slot bound to null is removed. No `$glIsNull`.
+- D15 decided: Dart keeps the scale of a decimal (its own Decimal128 encoder, `12.50` stays `12.50` both ways).
+- D16 decided: a date with a lowercase `t` or `z` is refused (`INVALID_ARGUMENT`), in the store and in native literals.
+- D17: Swift's store error model: `GLDbException` with kinds like the six (recommended) or `GraphLinkDecodeError`.
+- D19 decided: TypeScript keeps `number` for `Long`; the 2^53 limit is documented (unification is about the generator, not a language's types).
+
+## GA rule
+
+Not met: R7-1 is High and R7-2 to R7-6 are Medium.
+
+## Checked, no problem
+
+- Command templates are identical in all six languages (rendered once from the IR).
+- The date text of a read, `matchesAll`, `requireFilter`, `requireUpdate`, read options and `limit(0)` are the same in
+  all six.
+- Every language refuses a null in a non-null list, an unknown enum, the wrong JSON type and a missing required field on
+  read.
+- D12, D9 and the upsert checks refuse `$min`, `$max`, `$currentDate`, `$push`, `$addToSet`, `$replaceWith`, `$unset` of
+  a required field and `$set: null` on one.
 
 # Round 6 (hardening)
 

@@ -595,9 +595,22 @@ class SwiftSerializer extends GLSerializer with JsonExpressions {
       returnType: token,
       methodName: storing ? 'fromStore' : 'fromJson',
       arguments: ['_ map: [String: Any?]'],
-      statements: ['return $token(\n$args\n)'],
+      statements: [..._requiredFieldChecks(fields, token), 'return $token(\n$args\n)'],
       throws: true,
     );
+  }
+
+  List<String> _requiredFieldChecks(List<GLField> fields, String token) {
+    return [
+      for (final field in fields)
+        if (!field.type.nullable && field.initialValue == null && !storesColumns(field))
+          codeGenUtils.ifStatement(
+            condition: 'glPresent(map["${wireKeyOf(field)}"]) == nil',
+            ifBlockStatements: [
+              'throw GraphLinkDecodeError("$token.${field.name.token} is missing or null in the ${storing ? 'stored document' : 'response'}")',
+            ],
+          ),
+    ];
   }
 
   // ── @glMapsTo ────────────────────────────────────────────────────────────────
