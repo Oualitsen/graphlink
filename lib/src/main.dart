@@ -84,11 +84,18 @@ Future<void> main(List<String> arguments) async {
     ..addFlag(
       'help',
       abbr: 'h',
-      help: 'Show this help message',
+      help: 'Show this help. Topics: client [language], server [framework], mongo',
+      negatable: false,
+    )
+    ..addFlag(
+      'ai-help',
+      help: 'Show the help written for AI agents (-aih, takes the same topics)',
       negatable: false,
     );
 
-  final args = parser.parse(arguments);
+  // `-aih` is not an abbreviation args can express: it would parse as -a -i -h.
+  final args = parser.parse(arguments.where((a) => a != '-aih').toList());
+  final aiHelp = arguments.contains('-aih') || args['ai-help'] as bool;
 
   final watch = args['watch'] as bool;
   final debounceMs = int.tryParse(args['debounce'] as String);
@@ -107,9 +114,10 @@ Future<void> main(List<String> arguments) async {
     exit(0);
   }
 
-  if (args['help'] as bool) {
-    stdout.write(buildHelpText(parser.usage));
-    exit(0);
+  if (aiHelp || args['help'] as bool) {
+    final help = buildHelp(args.rest, ai: aiHelp, flagUsage: parser.usage);
+    (help.found ? stdout : stderr).write(help.text);
+    exit(help.found ? 0 : 1);
   }
 
   final configPath = args['config'] as String? ?? _findDefaultConfig();

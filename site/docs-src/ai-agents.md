@@ -9,6 +9,11 @@ AI coding assistants work best when they understand how your project is structur
 Without instructions, an agent seeing a `generated/` directory full of Dart or Java files
 will waste time reading, editing, or recreating code that GraphLink owns. The setups below cover Dart, Java, TypeScript, Kotlin, Swift, Python, Go, Spring Boot and Express.
 
+An agent can also read the reference from the tool itself. `glink -aih` prints the options, defaults, an example
+config and the rules of one topic in a compact form: `glink -aih client java`, `glink -aih server spring`,
+`glink -aih mongo` (the data layer). `glink -h <topic>` prints the same for people.
+See [Built-in help](configuration.md#built-in-help).
+
 This page provides ready-to-use instruction files for common setups.
 **Copy the one that matches your project and paste it into your agent's instruction file.**
 
