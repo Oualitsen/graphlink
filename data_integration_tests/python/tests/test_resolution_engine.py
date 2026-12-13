@@ -1,6 +1,7 @@
 import unittest
 
 from clients.engine.adapters.gl_mongo_adapter import GLMongoAdapter
+from clients.engine.client.graph_link_data import GLDbErrorKind, GLDbException
 from clients.engine.client.graph_link_data_client import GraphLinkDataClient
 from clients.engine.client.graph_link_resolving import GLResolveException
 from clients.engine.inputs.employee_filter import EmployeeFilter
@@ -9,6 +10,7 @@ from clients.engine.inputs.order_filter import OrderFilter
 from clients.engine.inputs.user_filter import UserFilter
 from clients.engine.inputs.user_patch import UserPatch
 from clients.engine.types.employee_row import EmployeeRow
+from bson import ObjectId
 from tests.mongo import connect
 
 
@@ -127,3 +129,13 @@ class ResolutionEngineTest(unittest.TestCase):
         self.insert("employees", {"name": "dev", "managerId": lead})
         found = self.client.queries.find_employees(EmployeeFilter(name="boss"))
         self.assertEqual("lead", found[0].reports[0].name)
+
+    def test_a_stored_key_of_the_wrong_type_is_decode(self):
+        self.database["orders"].delete_many({})
+        for stored in (ObjectId(self.ann), 5, {"a": 1}, [1]):
+            self.database["orders"].delete_many({})
+            self.database["orders"].insert_one({"user_id": stored, "total": 1})
+            with self.assertRaises(GLDbException) as raised:
+                self.client.queries.order_users()
+            self.assertEqual(GLDbErrorKind.DECODE, raised.exception.kind)
+            self.assertIn("userId", str(raised.exception))

@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from bson import ObjectId
 
 from clients.native.adapters.gl_mongo_adapter import GLMongoAdapter
+from clients.native.client.graph_link_data import GLDbErrorKind, GLDbException
 from clients.native.client.graph_link_data_client import GraphLinkDataClient
 from clients.native.enums.order_status import OrderStatus
 from tests.mongo import connect
@@ -12,6 +13,10 @@ from tests.mongo import connect
 def order(id_, customer_id, status, amount, paid_at):
     paid = None if paid_at is None else datetime.fromisoformat(paid_at).replace(tzinfo=timezone.utc)
     return {"_id": id_, "customerId": customer_id, "status": status, "amount": amount, "paidAt": paid}
+
+
+def snake(name):
+    return "".join("_" + c.lower() if c.isupper() else c for c in name)
 
 
 class NativeQueriesTest(unittest.TestCase):
@@ -79,3 +84,15 @@ class NativeQueriesTest(unittest.TestCase):
 
     def test_a_native_date_literal_in_milliseconds_runs(self):
         self.assertEqual([30.5, 7.5], sorted([o.total for o in self.client.queries.paid_from_february()], reverse=True))
+
+    def test_a_distinct_value_of_the_wrong_type_is_decode(self):
+        for query, field, bad in (("usedCustomers", "customerId", 5), ("usedCustomers", "customerId", None),
+                                  ("usedStatuses", "status", 5)):
+            stored = ObjectId()
+            self.database["orders"].insert_one(order(stored, "c9", "PAID", 1.0, None) | {field: bad})
+            with self.assertRaises(GLDbException) as raised:
+                getattr(self.client.queries, snake(query))()
+            self.assertEqual(GLDbErrorKind.DECODE, raised.exception.kind)
+            self.assertIn(query, str(raised.exception))
+            self.database["orders"].delete_one({"_id": stored})
+

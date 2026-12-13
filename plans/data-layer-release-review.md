@@ -4,7 +4,40 @@ Goal: one release strong enough for production. The same probes were written for
 MongoDB (Swift has no MongoDB suite). Each failing test is a bug or a missing guard. Fix the generator and the test turns
 green. Do not change the test, except where a decision below says so.
 
-Round 1 (below "Round 1") is fixed: every language's full suite passed before round 2 started. Rounds 2 to 7 are fixed too.
+Round 1 (below "Round 1") is fixed: every language's full suite passed before round 2 started. Rounds 2 to 8 are fixed too.
+
+# Round 9 (stored values read outside `fromStore`)
+
+Implementation plan: `plans/data-layer-round9.md`. Round 8 (#672) is merged. Round 8 checks every `fromStore`; this
+round looked for stored values the generated code reads without it.
+
+## What was done
+
+- Generated every client in all six languages and searched the read paths that do not go through `fromStore`.
+- Added two operations in a scratch copy, ran a resolved field with a wrongly typed key against a throwaway MongoDB 7
+  in all six, and ran `distinct` reads (enum and `String`) through a fake adapter in all six (nothing added to the repo).
+
+## Findings
+
+| # | Finding | Severity |
+|---|---|---|
+| R9-1 | The key of a resolved field stored with the wrong type (an ObjectId, a number, a document): raw `ClassCastException` (Java, Kotlin), raw `TypeError` (Dart, Python), a plain Go `error`, `INVALID_ARGUMENT` (TypeScript, Python for a number); no `DECODE`, no field named | Medium |
+| R9-2 | A `distinct` value of the wrong type or `null`: for a `[String!]!` Python and TypeScript return the wrong values silently, Java returns a `null`, Java, Kotlin and Dart raise raw cast errors, Go a plain `error`; no language gives `DECODE` | Medium |
+
+Test gaps: no test reads a wrongly typed resolved key (T1) or `distinct` value (T2).
+
+## Decisions to take
+
+None.
+
+## GA rule
+
+Not met: R9-1 and R9-2 are Medium.
+
+## Checked, no problem
+
+- Aggregate results go through the generated `fromStore`. The child rows of a reverse resolved field come from a `$in`
+  on the right type.
 
 # Round 8 (what the tests missed)
 

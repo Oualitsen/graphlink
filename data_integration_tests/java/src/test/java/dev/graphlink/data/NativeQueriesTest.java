@@ -5,6 +5,8 @@ import com.mongodb.client.MongoClients;
 import com.mongodb.client.MongoDatabase;
 import dev.graphlink.data.nativeq.adapters.GLMongoAdapter;
 import dev.graphlink.data.nativeq.client.GraphLinkDataClient;
+import dev.graphlink.data.nativeq.client.GLDbErrorKind;
+import dev.graphlink.data.nativeq.client.GLDbException;
 import dev.graphlink.data.nativeq.enums.OrderStatus;
 import dev.graphlink.data.nativeq.types.CustomerRevenue;
 import org.bson.Document;
@@ -23,6 +25,7 @@ import java.util.stream.Collectors;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Operations whose command is written in the schema (`@glData(native: ...)`), against a real MongoDB. */
 class NativeQueriesTest {
@@ -135,5 +138,24 @@ class NativeQueriesTest {
         List<Double> totals = new java.util.ArrayList<>(totals(client.queries.paidFromFebruary()));
         Collections.sort(totals);
         assertEquals(Arrays.asList(7.0, 30.0), totals);
+    }
+
+    @Test
+    void aDistinctValueOfTheWrongTypeIsDecode() {
+        Object[][] cases = {{"usedCustomers", "customerId", 5}, {"usedCustomers", "customerId", null}, {"usedStatuses", "status", 5}};
+        for (Object[] bad : cases) {
+            ObjectId id = new ObjectId();
+            database.getCollection("orders").insertOne(order(id, "c9", "PAID", 1.0, null).append((String) bad[1], bad[2]));
+            GLDbException error = assertThrows(GLDbException.class, () -> {
+                if (bad[0].equals("usedCustomers")) {
+                    client.queries.usedCustomers();
+                } else {
+                    client.queries.usedStatuses();
+                }
+            });
+            assertEquals(GLDbErrorKind.DECODE, error.getKind(), error.getMessage());
+            assertTrue(error.getMessage().contains((String) bad[0]), error.getMessage());
+            database.getCollection("orders").deleteOne(new Document("_id", id));
+        }
     }
 }

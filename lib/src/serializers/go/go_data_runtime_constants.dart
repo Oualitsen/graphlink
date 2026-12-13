@@ -378,6 +378,18 @@ func GLDbDecodeAll[T any](documents []map[string]any, decode func(map[string]any
 	return out, nil
 }
 
+// GLDbValues reads the values of a distinct; a value of the wrong type is a DECODE error naming the operation.
+func GLDbValues[T any](operation string, decode func(any) (T, error)) func(any) (T, error) {
+	return func(values any) (T, error) {
+		value, err := decode(values)
+		if err != nil {
+			var zero T
+			return zero, glDecodeErr(fmt.Errorf("%s: %w", operation, err))
+		}
+		return value, nil
+	}
+}
+
 // GLDbDecodeOne decodes the only document; nil when there is none, an error with tooMany when there are several.
 func GLDbDecodeOne[T any](documents []map[string]any, decode func(map[string]any) (T, error), tooMany string) (*T, error) {
 	if len(documents) > 1 {
@@ -966,20 +978,24 @@ func GLResolvingCopies(documents []map[string]any) []map[string]any {
 	return out
 }
 
-// GLDbKey reads a key stored under name; not found when it is null.
-func GLDbKey[K comparable](name string, decode func(any) (K, error)) func(map[string]any) (K, bool, error) {
+// GLDbKey reads a key stored under name in a document of owner; not found when it is null. A value of the wrong type
+// is a DECODE error naming both.
+func GLDbKey[K comparable](owner, name string, decode func(any) (K, error)) func(map[string]any) (K, bool, error) {
 	return func(document map[string]any) (K, bool, error) {
-		return GLDbKeyPart(document, name, decode)
+		return GLDbKeyPart(document, owner, name, decode)
 	}
 }
 
-func GLDbKeyPart[K any](document map[string]any, name string, decode func(any) (K, error)) (K, bool, error) {
+func GLDbKeyPart[K any](document map[string]any, owner, name string, decode func(any) (K, error)) (K, bool, error) {
 	var zero K
 	if document[name] == nil {
 		return zero, false, nil
 	}
 	value, err := decode(document[name])
-	return value, err == nil, err
+	if err != nil {
+		return zero, false, glStoreFieldError(owner, name, err)
+	}
+	return value, true, nil
 }
 
 // GLResolve fills a resolved field into stored documents: one call with every distinct key. It returns the resolution

@@ -83,6 +83,9 @@ class GLDataOperation {
       this.native,
       this.editsElements = false});
 
+  /// Names the values of a `distinct` in the message when one has the wrong type; null for any other operation.
+  String? get valuesPath => native?.command == GLNativeCommand.distinct ? field.name.token : null;
+
   /// What the operation returns: a native write returns what the built mutation of its kind does.
   GLOperationKind get resultKind => native?.writesAs ?? kind;
 

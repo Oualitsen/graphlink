@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, test } from 'vitest';
 import { ObjectId } from 'mongodb';
 import { GLMongoAdapter } from '../lib/clients/native/adapters/gl-mongo-adapter.js';
+import { GLDbErrorKind, GLDbException } from '../lib/clients/native/client/graph-link-data.js';
 import { GraphLinkDataClient } from '../lib/clients/native/client/graph-link-data-client.js';
 import { OrderStatus } from '../lib/clients/native/enums/order-status.js';
 import { connect } from './mongo.js';
@@ -78,5 +79,18 @@ describe('native operations against MongoDB', () => {
 
   test('a native date literal in milliseconds runs', async () => {
     expect((await client.queries.paidFromFebruary()).map((o) => o.total).sort((a, b) => b - a)).toEqual([30.5, 7.5]);
+  });
+
+  test('a distinct value of the wrong type is DECODE', async () => {
+    const cases = [['usedCustomers', 'customerId', 5], ['usedCustomers', 'customerId', null], ['usedStatuses', 'status', 5]] as const;
+    for (const [query, field, bad] of cases) {
+      const _id = new ObjectId();
+      await database.collection('orders').insertOne({ ...order(_id, 'c9', 'PAID', 1, null), [field]: bad });
+      const failure = await client.queries[query]().then(() => undefined, (error) => error);
+      expect(failure).toBeInstanceOf(GLDbException);
+      expect((failure as GLDbException).kind).toBe(GLDbErrorKind.DECODE);
+      expect((failure as GLDbException).message).toContain(query);
+      await database.collection('orders').deleteOne({ _id });
+    }
   });
 });

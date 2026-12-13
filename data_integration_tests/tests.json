@@ -84,7 +84,8 @@
     "resolves the document of a write",
     "reads rows without resolving",
     "fails on a resolver that loops through the client",
-    "lets a recursion that ends go through"
+    "lets a recursion that ends go through",
+    "a stored key of the wrong type is DECODE"
   ],
   "edge-cases": [
     "sorts by id descending across pages",
@@ -154,7 +155,8 @@
     "enum arguments and null filters",
     "an empty pipeline stage is dropped",
     "a literal null in a native filter is kept",
-    "a native date literal in milliseconds runs"
+    "a native date literal in milliseconds runs",
+    "a distinct value of the wrong type is DECODE"
   ],
   "native-writes": [
     "updates one",

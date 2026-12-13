@@ -3,6 +3,8 @@ package dev.graphlink.data
 import dev.graphlink.data.engine.adapters.GLMongoAdapter
 import dev.graphlink.data.engine.client.GLDbAdapter
 import dev.graphlink.data.engine.client.GLDbContext
+import dev.graphlink.data.engine.client.GLDbErrorKind
+import dev.graphlink.data.engine.client.GLDbException
 import dev.graphlink.data.engine.client.GLResolveException
 import dev.graphlink.data.engine.client.GraphLinkDataClient
 import dev.graphlink.data.engine.inputs.EmployeeFilter
@@ -19,6 +21,7 @@ import dev.graphlink.data.engine.types.ItemRow
 import dev.graphlink.data.engine.types.OrderRow
 import kotlinx.coroutines.runBlocking
 import org.bson.Document
+import org.bson.types.ObjectId
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -153,5 +156,16 @@ class ResolutionEngineTest {
         insert("employees", Document("name", "dev").append("managerId", lead))
         val found = client.queries.findEmployees(EmployeeFilter(name = "boss"))
         assertEquals("lead", found[0].reports!![0].name)
+    }
+
+    @Test
+    fun aStoredKeyOfTheWrongTypeIsDecode() = io {
+        for (stored in listOf<Any>(ObjectId(ann), 5, Document("a", 1), listOf(1))) {
+            database.getCollection("orders", Document::class.java).deleteMany(Document())
+            database.getCollection("orders", Document::class.java).insertOne(Document("user_id", stored).append("total", 1))
+            val error = assertThrows<GLDbException> { client.queries.orderUsers() }
+            assertEquals(GLDbErrorKind.DECODE, error.kind)
+            assertTrue(error.message!!.contains("userId"), error.message)
+        }
     }
 }

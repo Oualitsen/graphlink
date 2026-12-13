@@ -1075,6 +1075,9 @@ public class GLMongoAdapter implements GLDbAdapter {
     }
 
     private static Object value(BsonValue value) {
+        if (value == null || value.isNull()) {
+            return null;
+        }
         return new DocumentCodec()
                 .decode(new BsonDocument("value", value).asBsonReader(), DecoderContext.builder().build())
                 .get("value");

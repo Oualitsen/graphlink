@@ -6,6 +6,8 @@ import com.mongodb.client.MongoDatabase;
 import dev.graphlink.data.engine.adapters.GLMongoAdapter;
 import dev.graphlink.data.engine.client.GLDbAdapter;
 import dev.graphlink.data.engine.client.GLDbContext;
+import dev.graphlink.data.engine.client.GLDbErrorKind;
+import dev.graphlink.data.engine.client.GLDbException;
 import dev.graphlink.data.engine.client.GLResolveException;
 import dev.graphlink.data.engine.client.GraphLinkDataClient;
 import dev.graphlink.data.engine.inputs.EmployeeFilter;
@@ -205,5 +207,16 @@ class ResolutionEngineTest {
         List<Employee> found = client.queries.findEmployees(new EmployeeFilter().name("boss"));
         assertEquals("lead", found.get(0).getReports().get(0).getName());
         assertTrue(new ObjectId(boss).toHexString().equals(found.get(0).getId()));
+    }
+
+    @Test
+    void aStoredKeyOfTheWrongTypeIsDecode() {
+        for (Object stored : Arrays.asList(new ObjectId(ann), 5, new Document("a", 1), Arrays.asList(1))) {
+            database.getCollection("orders").deleteMany(new Document());
+            database.getCollection("orders").insertOne(new Document("user_id", stored).append("total", 1));
+            GLDbException error = assertThrows(GLDbException.class, () -> client.queries.orderUsers());
+            assertEquals(GLDbErrorKind.DECODE, error.getKind());
+            assertTrue(error.getMessage().contains("userId"), error.getMessage());
+        }
     }
 }
