@@ -296,6 +296,11 @@ written to an embedded field needs the embedded type's required fields). A null 
 `[String]` argument does not fit `[String!]`, and an input field `sku: String` does not fit a required `Item.sku`. A key
 that names no stored field stays allowed.
 
+A whole number written to a `Long` field is stored as a 64-bit integer in every language: `glink` rewrites `"hits": 5` to
+`{"$numberLong": "5"}` in `$set`, `$setOnInsert`, `$min`, `$max`, `$inc`, `$mul`, `$push`, `$addToSet`, `$pullAll`, in an
+embedded document and in the literals of a pipeline update. Write the tag yourself when you prefer; both are the same.
+An expression, a filter and a field of another type are left as written. An argument of type `Long` is already 64-bit.
+
 A pipeline update cannot use `$project` (it removes the fields it leaves out), and `$unset` of a list element (`items.0`)
 is refused when the elements are non-null, because MongoDB leaves `null` there: use `$pull`. A literal must be a value of
 the enum and, for a date, `{"$date": ...}`. The update operators `glink` knows are `$set`, `$setOnInsert`, `$min`, `$max`,

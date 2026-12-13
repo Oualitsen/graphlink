@@ -349,6 +349,18 @@ extend type Mutation {
   setCounterHits(id: Int!): GLUpdateResult! @glData(entity: "Counter", native: """
     { "update": "counters", "updates": [ { "q": { "_id": {"$gl": "id"} }, "u": { "$set": { "hits": {"$numberLong": "5"} } } } ] }
   """)
+  setCounterHitsLiteral(id: Int!): GLUpdateResult! @glData(entity: "Counter", native: """
+    { "update": "counters", "updates": [ { "q": { "_id": {"$gl": "id"} }, "u": { "$set": { "hits": 5 } } } ] }
+  """)
+  setCounterHitsTo(id: Int!, hits: Long!): GLUpdateResult! @glData(entity: "Counter", native: """
+    { "update": "counters", "updates": [ { "q": { "_id": {"$gl": "id"} }, "u": { "$set": { "hits": {"$gl": "hits"} } } } ] }
+  """)
+  incCounterHitsLiteral(id: Int!): GLUpdateResult! @glData(entity: "Counter", native: """
+    { "update": "counters", "updates": [ { "q": { "_id": {"$gl": "id"} }, "u": { "$inc": { "hits": 2 } } } ] }
+  """)
+  upsertCounterHitsLiteral(id: Int!): GLUpsertResult! @glData(entity: "Counter", native: """
+    { "update": "counters", "updates": [ { "q": { "_id": {"$gl": "id"} }, "u": { "$setOnInsert": { "hits": 7 } }, "upsert": true } ] }
+  """)
   createDocument(document: DocumentInput!): ID! @glData(entity: "Document")
   updateDocument(filter: DocumentFilter!, patch: DocumentPatch!): Document @glData(entity: "Document")
   deleteDocuments(filter: DocumentFilter!): GLDeleteResult! @glData(entity: "Document")

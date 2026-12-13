@@ -202,6 +202,22 @@ void main() {
       expect(await db.collection('counters').count({'_id': 3, 'hits': {'\$type': 'long', '\$eq': 5}}), 1);
     });
 
+    test('a Long literal in a native command is stored as a 64-bit integer', () async {
+      await complexClient.mutations.createCounter(document: const complex.CounterInput(id: 3, hits: 1));
+      await complexClient.mutations.createCounter(document: const complex.CounterInput(id: 4, hits: 1));
+      await insert(db, 'counters', [
+        {'_id': 5}
+      ]);
+      await complexClient.mutations.setCounterHitsLiteral(id: 3);
+      await complexClient.mutations.setCounterHitsTo(id: 4, hits: 6);
+      await complexClient.mutations.incCounterHitsLiteral(id: 5);
+      await complexClient.mutations.upsertCounterHitsLiteral(id: 6);
+      for (final entry in {3: 5, 4: 6, 5: 2, 6: 7}.entries) {
+        expect(await db.collection('counters').count({'_id': entry.key, 'hits': {'\$type': 'long', '\$eq': entry.value}}), 1,
+            reason: 'counter ${entry.key}');
+      }
+    });
+
     test('an int beyond 32 bits reads exactly or names the field', () async {
       await insert(db, 'Product', [
         {'_id': 'p', 'title': 't', 'price': {'\$numberDecimal': '1.00'}, 'stock': {'\$numberLong': '3000000000'}}

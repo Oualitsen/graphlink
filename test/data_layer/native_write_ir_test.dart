@@ -22,9 +22,10 @@ type Order @glEntity(name: "orders") {
   priority: Priority
   age: Int
   hits: Long
+  scores: [Long!]
   nick: String
 }
-type OrderItem { sku: String! @glField(name: "s") qty: Int! }
+type OrderItem { sku: String! @glField(name: "s") qty: Int! big: Long }
 type Job @glEntity(name: "jobs") { id: ID! @glId status: String! worker: String }
 type JobState { status: String! }
 type Query { version: String }
@@ -207,6 +208,77 @@ void main() {
       parse(change(r'{ "$inc": { "total": {"$gl": "f"} } }'));
       parse(change(r'[ { "$set": { "total": { "$add": ["$total", 1] }, "status": "$note" } }, { "$unset": "note" } ]'));
       parse(change(r'{ "$set": { "items.0.s": "a", "items.$[e].qty": 2 }, "$push": { "items": { "s": "a", "qty": 1 } } }'));
+    });
+
+    group('a whole number written to a Long is tagged', () {
+      Object? written(String update) => operation(parse(change(update)), 'a').native!.statement['u'];
+      Map<String, Object?> long(String n) => {r'$numberLong': n};
+
+      test(r'by $set, $setOnInsert, $min and $max, but not on an Int, a Float, null, a slot or a tag', () {
+        expect(written(r'{ "$set": { "hits": 5 }, "$setOnInsert": { "hits": 6 }, "$min": { "hits": 7 }, "$max": { "hits": -8 } }'), {
+          r'$set': {'hits': long('5')},
+          r'$setOnInsert': {'hits': long('6')},
+          r'$min': {'hits': long('7')},
+          r'$max': {'hits': long('-8')},
+        });
+        expect(written(r'{ "$set": { "age": 5, "total": 5, "hits": null, "note": null } }'), {
+          r'$set': {'age': 5, 'total': 5, 'hits': null, 'note': null}
+        });
+        expect(written(r'{ "$set": { "hits": {"$numberLong": "5"}, "legacy": 5 } }'), {
+          r'$set': {'hits': long('5'), 'legacy': 5}
+        });
+      });
+
+      test(r'by $inc and $mul on a Long, not on an Int or a Float', () {
+        expect(written(r'{ "$inc": { "hits": 2, "age": 2, "total": 2 }, "$mul": { "hits": 3 } }'), {
+          r'$inc': {'hits': long('2'), 'age': 2, 'total': 2},
+          r'$mul': {'hits': long('3')},
+        });
+      });
+
+      test(r'in a list of Long: $set, $push, $addToSet, $each and $pullAll', () {
+        expect(
+            written(r'{ "$set": { "scores": [1, 2] }, "$push": { "scores": 3 }, "$addToSet": { "scores": { "$each": [4, 5] } }, "$pullAll": { "scores": [6] } }'),
+            {
+              r'$set': {'scores': [long('1'), long('2')]},
+              r'$push': {'scores': long('3')},
+              r'$addToSet': {'scores': {r'$each': [long('4'), long('5')]}},
+              r'$pullAll': {'scores': [long('6')]},
+            });
+      });
+
+      test('in an embedded document and in one of its elements', () {
+        expect(written(r'{ "$set": { "items.0.big": 5 }, "$push": { "items": { "s": "a", "qty": 1, "big": 9 } } }'), {
+          r'$set': {'items.0.big': long('5')},
+          r'$push': {'items': {'s': 'a', 'qty': 1, 'big': long('9')}},
+        });
+      });
+
+      test(r'in a pipeline update: a literal, not an expression or a field path', () {
+        expect(written(r'[ { "$set": { "hits": 5, "scores": [1], "age": 5, "note": "$status", "total": { "$add": ["$total", 1] } } } ]'), [
+          {
+            r'$set': {
+              'hits': long('5'),
+              'scores': [long('1')],
+              'age': 5,
+              'note': r'$status',
+              'total': {r'$add': [r'$total', 1]},
+            }
+          }
+        ]);
+      });
+
+      test('a findAndModify that removes has no update to tag', () {
+        final parser = parse('take: Order @glData(native: """{ "findAndModify": "orders", "query": { "status": "NEW" }, "remove": true }""")');
+        expect(operation(parser, 'take').native!.template.containsKey('update'), isFalse);
+      });
+
+      test('a number beyond 64 bits is refused, a number past 2^53 is kept whole', () {
+        refusedUpdate(r'{ "$set": { "hits": 9223372036854775808 } }', 'a whole number is expected');
+        expect(written(r'{ "$set": { "hits": 9007199254740993 } }'), {
+          r'$set': {'hits': long('9007199254740993')}
+        });
+      });
     });
   });
 

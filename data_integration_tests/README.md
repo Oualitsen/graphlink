@@ -47,6 +47,9 @@ documents are not sent to the database. Dates in the fixtures are written as Mon
 `plan` + `vars` must bind to `command`; running `command` on the `seed` data must give `result` (`"*"` = any value) and,
 when present, leave the collection as `after`. `vars` are already in store shape.
 
-Only `command` → `result` / `after` is checked today, through the hand-written `OracleAdapter`; `plan` and `vars` are
-checked once the runtime binds them. The command keys of `count`, `updateMany`, `deleteMany` and `findOneAnd*` are
-drafts, and inserts have no case yet.
+Every language but Swift runs the cases twice: `plan` + `vars` bound by its own `GLDbBinder` must equal `command`, and
+`command` run through its **generated** `GLMongoAdapter` must give `result` and `after`. Java also runs them through the
+hand-written `OracleAdapter`. Numbers compare by value; the table says `2`, a driver returns an int, a long or a double.
+A case may carry `"types": {"<collection>": {"<path>": "<$type>"}}`: no document may hold that path with another BSON
+type, which is how the 32-bit against 64-bit bug is caught. A decimal keeps its trailing zeros in every language but Dart
+(`Decimal` of the `decimal` package has no scale), so the cases use `1.25`.

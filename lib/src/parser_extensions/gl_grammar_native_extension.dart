@@ -212,11 +212,14 @@ extension GLGrammarNativeExtension on GLParser {
     if ((command == GLNativeCommand.find || command == GLNativeCommand.findAndModify) && projection is Map) {
       _checkProjection(field, entity, projection, fail);
     }
+    var written = template;
     if (command.isWrite && command != GLNativeCommand.delete) {
-      requireReadableNativeWrite(field, entity, command.isWrite ? _updateOf(command, template) : null, fail);
+      final update = _updateOf(command, template);
+      requireReadableNativeWrite(field, entity, update, fail);
+      if (update != null) written = _withUpdate(command, template, tagLongLiterals(field, entity, update));
     }
     final expressionSlots = <String>{};
-    final marked = _markExpressions(field, template, command, expressionSlots, fail) as Map<String, Object?>;
+    final marked = _markExpressions(field, written, command, expressionSlots, fail) as Map<String, Object?>;
     return GLNativeOperation(command, _renameSlots(marked, stored) as Map<String, Object?>,
         writesAs: writesAs, expressionSlots: {for (final slot in expressionSlots) stored[slot] ?? slot});
   }
@@ -224,6 +227,19 @@ extension GLGrammarNativeExtension on GLParser {
   Object? _updateOf(GLNativeCommand command, Map<String, Object?> template) {
     final statement = _statementKeys[command] == null ? template : (template[_statementKeys[command]] as List).single as Map<String, Object?>;
     return statement[command == GLNativeCommand.findAndModify ? 'update' : 'u'];
+  }
+
+  Map<String, Object?> _withUpdate(GLNativeCommand command, Map<String, Object?> template, Object? update) {
+    final key = command == GLNativeCommand.findAndModify ? 'update' : 'u';
+    final statements = _statementKeys[command];
+    if (statements == null) return {...template, key: update};
+    final statement = (template[statements] as List).single as Map<String, Object?>;
+    return {
+      ...template,
+      statements: [
+        {...statement, key: update}
+      ]
+    };
   }
 
   /// The binder reads a dotted slot in the stored form of its argument, so the slot is written with stored names.
