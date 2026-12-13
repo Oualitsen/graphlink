@@ -113,6 +113,10 @@ class SwiftCodeGenUtils implements CodeGenUtilsBase {
   /// emits the surrounding `do`/`catch` structure, matching how
   /// [KotlinCodeGenUtils] leaves exception-specific syntax to the caller.
   @override
+  String interpolate(List<Object> parts) =>
+      '"${parts.map((part) => part is Interpolation ? '\\(${part.expression})' : part as String).join()}"';
+
+  @override
   String constDecl(String name, String value, {String? type}) =>
       'let $name${type == null ? '' : ': $type'} = $value';
 

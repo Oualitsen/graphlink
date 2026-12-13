@@ -115,7 +115,7 @@ void main() {
         update(OrderPatch(linesUpdate: GlLineInputListRequiredUpdate(push: line('C3', 1, '1.00'), update: changed))),
         refused("changes 'lines' twice"));
     await expectLater(
-        update(OrderPatch(lines: [line('C3', 1, '1.00')], linesUpdate: GlLineInputListRequiredUpdate(update: changed))),
+        update(OrderPatch(lines: [line('C3', 1, '1.00')], linesUpdate: const GlLineInputListRequiredUpdate(update: changed))),
         refused("changes 'lines' twice"));
     expect(await quantities(), [1, 5, 3]);
   });
@@ -142,15 +142,15 @@ void main() {
         ];
 
     final all = await client.mutations.updateBaskets(
-        filter: BasketFilter(owner: 'o'),
-        patch: BasketPatch(status: 'DONE', linesUpdate: GlLineInputListUpdate(updateAll: LinePatch(qty: 7))));
+        filter: const BasketFilter(owner: 'o'),
+        patch: const BasketPatch(status: 'DONE', linesUpdate: GlLineInputListUpdate(updateAll: LinePatch(qty: 7))));
     expect([all.matched, all.modified], [2, 2]);
     expect(await basketQuantities(), [[7, 7], null, null, [7]]);
     expect([for (final basket in await baskets.find().toList()) basket['status']], ['DONE', 'NEW', 'NEW', 'DONE']);
 
     final some = await client.mutations.updateBaskets(
-        filter: BasketFilter(owner: 'o'),
-        patch: BasketPatch(
+        filter: const BasketFilter(owner: 'o'),
+        patch: const BasketPatch(
             linesUpdate: GlLineInputListUpdate(update: GlLineEdit(filter: LineFilter(sku: 'A1'), patch: LinePatch(qty: 1)))));
     expect([some.matched, some.modified], [2, 2]);
     expect(await basketQuantities(), [[1, 7], null, null, [1]]);
@@ -159,7 +159,7 @@ void main() {
   test('an upsert refuses an element edit', () async {
     await expectLater(
         client.mutations.saveBaskets(
-            filter: BasketFilter(owner: 'o'), patch: BasketPatch(linesUpdate: GlLineInputListUpdate(updateAll: LinePatch(qty: 7)))),
+            filter: const BasketFilter(owner: 'o'), patch: const BasketPatch(linesUpdate: GlLineInputListUpdate(updateAll: LinePatch(qty: 7)))),
         refused("saveBaskets: an element edit cannot be inserted; use an update for 'lines'"));
     expect(await db.collection('baskets').find().toList(), isEmpty);
   });

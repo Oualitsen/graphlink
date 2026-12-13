@@ -1,6 +1,5 @@
 import 'package:graphlink/src/help/help_catalog.dart';
 import 'package:graphlink/src/help/help_renderer.dart';
-import 'package:graphlink/src/help/help_topic.dart';
 
 class HelpResult {
   final String text;

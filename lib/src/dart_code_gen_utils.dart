@@ -303,6 +303,9 @@ class DartCodeGenUtils implements CodeGenUtilsBase {
   static String toListCopy(String receiver, bool nullable) =>
       '$receiver${nullable ? '?.' : '.'}toList()';
 
+  @override
+  String interpolate(List<Object> parts) => dollarInterpolation(parts, "'");
+
   /// Returns `variable == null ? null : expr` if [nullable], else [expr] unchanged.
   static String nullSafeExpr(String variable, String expr, bool nullable) =>
       nullable ? '$variable == null ? null : $expr' : expr;

@@ -54,7 +54,7 @@ void main() {
     expect(e.type, contains("maybe: json['maybe'] == null ? null : DateTime.parse(json['maybe'] as String)"));
     expect(e.type, contains("(json['many'] as List<dynamic>).map((e0) => DateTime.parse(e0 as String)).toList()"));
     expect(e.type, contains("'at': at.toUtc().toIso8601String()"));
-    expect(e.type, contains("'maybe': maybe == null ? null : maybe!.toUtc().toIso8601String()"));
+    expect(e.type, contains("'maybe': maybe?.toUtc().toIso8601String()"));
     expect(e.type, contains('many.map((e0) => e0.toUtc().toIso8601String()).toList()'));
     expect(e.input, contains("'at': at.toUtc().toIso8601String()"));
   });

@@ -1,6 +1,5 @@
 import 'package:graphlink/src/serializers/kotlin/kotlin_data_serializer.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
-import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/serializers/gl_mapping_serializer.dart';
 import 'package:graphlink/src/serializers/code_generation_mode.dart';

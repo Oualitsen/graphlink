@@ -75,15 +75,15 @@ void main() {
     expect(queries, contains("final result = await _adapter.execute({'native': GLDbBinder.bind(_glByStatus, variables)});"));
   });
 
-  test('filters and patches write stored names and tags, through this', () {
-    expect(files['inputs/user_filter.dart'], contains("query.field(prefix + '_id', GLStore.oid(this.id), this.idFilter?.toStore(GLStore.oid));"));
-    expect(files['inputs/user_patch.dart'], contains(r"update.add('\$set', prefix + 'user_name', this.name!);"));
-    expect(files['inputs/user_input.dart'], contains("document['status'] = this.status.toStore();"));
+  test('filters and patches write stored names and tags', () {
+    expect(files['inputs/user_filter.dart'], contains(r"query.field('${prefix}_id', GLStore.oid(id), idFilter?.toStore(GLStore.oid));"));
+    expect(files['inputs/user_patch.dart'], contains(r"update.add('\$set', '${prefix}user_name', name!);"));
+    expect(files['inputs/user_input.dart'], contains("document['status'] = status.toStore();"));
   });
 
   test('a write guards its filter and its patch', () {
     final mutations = files['client/graph_link_data_mutations.dart']!;
-    expect(mutations, contains('if (where == null || GLQuery.matchesAll(where)) {'));
+    expect(mutations, contains('if (GLQuery.matchesAll(where)) {'));
     expect(mutations, contains(r"if (changes.containsKey('\$setOnInsert')) {"));
     expect(mutations, contains('Future<String> createUser({'));
   });

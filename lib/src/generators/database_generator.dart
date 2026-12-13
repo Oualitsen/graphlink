@@ -55,7 +55,8 @@ Future<Set<String>> generateDatabaseClasses(GLParser parser, GeneratorConfig con
         '${field.entity.token}.${field.field.name.token}: $glResolved fields are only generated for Java, Kotlin, TypeScript, Python, Go and Dart so far',
         info: field.field.name);
   }
-  final aggregation = parser.dataOperations.values.where((o) => o.aggregate != null).firstOrNull;
+  final aggregations = parser.dataOperations.values.where((o) => o.aggregate != null);
+  final aggregation = aggregations.isEmpty ? null : aggregations.first;
   if (aggregation != null && language is! DartClientConfig && language is! TypeScriptClientConfig && language is! PythonClientConfig &&
       language is! GoClientConfig &&
       language is! JavaClientConfig &&

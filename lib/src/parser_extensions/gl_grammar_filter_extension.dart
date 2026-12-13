@@ -93,7 +93,8 @@ extension GLGrammarFilterExtension on GLParser {
   /// The member of the same comparison type that [member] only means something with, if any.
   GLField? requiredMemberOf(GLInputDefinition input, GLField member) {
     if (filterOperators[member] != GLFilterOperator.regexOptions) return null;
-    return input.fields.where((f) => filterOperators[f] == GLFilterOperator.regex).firstOrNull;
+    final regexes = input.fields.where((f) => filterOperators[f] == GLFilterOperator.regex);
+    return regexes.isEmpty ? null : regexes.first;
   }
 
   /// The filter or update type [member] takes besides its value; null for a member of one type.

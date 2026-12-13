@@ -109,6 +109,10 @@ class PythonCodeGenUtils implements CodeGenUtilsBase {
   }
 
   @override
+  String interpolate(List<Object> parts) =>
+      'f"${parts.map((part) => part is Interpolation ? '{${part.expression}}' : part as String).join()}"';
+
+  @override
   String constDecl(String name, String value, {String? type}) =>
       '$name${type == null ? '' : ': $type'} = $value';
 

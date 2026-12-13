@@ -1,5 +1,4 @@
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
-import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
 import 'package:graphlink/src/serializers/dart/dart_data_serializer.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/serializers/gl_mapping_serializer.dart';
@@ -296,9 +295,9 @@ class DartSerializer extends GLSerializer with JsonExpressions {
     return [
       for (final field in fields)
         if (!field.type.nullable && field.initialValue == null && !storesColumns(field))
-          codeGenUtils.inlineIfStatement(
+          codeGenUtils.ifStatement(
             condition: "json['${wireKeyOf(field)}'] == null",
-            statement: "throw FormatException('$token.${field.name} is missing or null in the ${storing ? 'stored document' : 'response'}');",
+            ifBlockStatements: ["throw const FormatException('$token.${field.name} is missing or null in the ${storing ? 'stored document' : 'response'}');"],
           ),
     ];
   }
@@ -347,7 +346,9 @@ class DartSerializer extends GLSerializer with JsonExpressions {
 
   @override
   String modelFromJson(GLType type, String json) => DartCodeGenUtils.nullSafeExpr(
-      json, '${resolveCodeName(type.token)}.${storing ? 'fromStore' : 'fromJson'}($json as Map<String, dynamic>)', type.nullable);
+      json, '${resolveCodeName(type.token)}.${storing ? 'fromStore' : 'fromJson'}($json${_isColumnsRead(json) ? '' : ' as Map<String, dynamic>'})', type.nullable);
+
+  bool _isColumnsRead(String json) => storing && json.startsWith('GLStore.columns(');
 
   @override
   String plainFromJson(GLType type, String json, {GLImportSink? context}) {
@@ -376,8 +377,13 @@ class DartSerializer extends GLSerializer with JsonExpressions {
   }
 
   @override
-  String scalarToJson(GLScalarCodec codec, String value, {required bool nullable}) =>
-      DartCodeGenUtils.nullSafeExpr(value, codec.encode(nullable ? '$value!' : value), nullable);
+  String scalarToJson(GLScalarCodec codec, String value, {required bool nullable}) {
+    if (!nullable) return codec.encode(value);
+    final encoded = codec.encode('$value!');
+    final chain = RegExp('^${RegExp.escape(value)}!(\\.\\w+(\\(\\))?)+\$');
+    if (chain.hasMatch(encoded)) return encoded.replaceFirst('$value!', '$value?');
+    return DartCodeGenUtils.nullSafeExpr(value, encoded, nullable);
+  }
 
   @override
   String doSerializeTypeDefinition(GLTypeDefinition def) {

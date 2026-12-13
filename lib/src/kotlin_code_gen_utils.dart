@@ -96,6 +96,9 @@ class KotlinCodeGenUtils implements CodeGenUtilsBase {
   }
 
   @override
+  String interpolate(List<Object> parts) => dollarInterpolation(parts, '"');
+
+  @override
   String constDecl(String name, String value, {String? type}) =>
       'val $name${type == null ? '' : ': $type'} = $value';
 

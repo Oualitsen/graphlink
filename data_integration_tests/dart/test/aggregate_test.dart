@@ -63,12 +63,12 @@ void main() {
     });
 
     test('filters before and after the grouping, sorts, skips and limits', () async {
-      final web = await client.queries.byCustomer(filter: SaleFilter(channel: Channel.web));
+      final web = await client.queries.byCustomer(filter: const SaleFilter(channel: Channel.web));
       expect({for (final row in web) row.customerId: row.orders}, {'c1': 2, 'c2': 1, null: 1});
 
-      final big = await client.queries.byCustomer(having: ByCustomerFilter(totalFilter: GlFloatFilter(gt: 50)));
+      final big = await client.queries.byCustomer(having: const ByCustomerFilter(totalFilter: GlFloatFilter(gt: 50)));
       expect(big.map((row) => row.customerId).toSet(), {'c1', null});
-      expect(await client.queries.byCustomer(having: ByCustomerFilter(orders: 3)), hasLength(1));
+      expect(await client.queries.byCustomer(having: const ByCustomerFilter(orders: 3)), hasLength(1));
 
       final sorted = await client.queries.byCustomer(options: GLByCustomerOptions().sort(GlByCustomerSortField.total, GlSortDirection.desc));
       expect(sorted.map((row) => row.total), [101, 60, 5]);
@@ -116,7 +116,7 @@ void main() {
     test('grouped results are empty lists', () async {
       expect(await client.queries.byCustomer(), isEmpty);
       await seed();
-      expect(await client.queries.byCustomer(filter: SaleFilter(customerId: 'nobody')), isEmpty);
+      expect(await client.queries.byCustomer(filter: const SaleFilter(customerId: 'nobody')), isEmpty);
     });
   });
 

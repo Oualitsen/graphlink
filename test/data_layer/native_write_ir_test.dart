@@ -218,7 +218,7 @@ void main() {
         'a(id: ID!, item: ItemInput!): GLUpdateResult! @glData(native: """{ "update": "orders", "updates": [ { "q": { "_id": {"\$gl": "id"} }, "u": { "\$set": { "x": {"\$gl": "$path"} } } } ] }""")';
 
     test('is written with the stored names of the input fields', () {
-      final parser = parse(set('item.sku') + '\n' + set('item.note.text').replaceFirst('a(', 'b('), inputs: inputs);
+      final parser = parse('${set('item.sku')}\n${set('item.note.text').replaceFirst('a(', 'b(')}', inputs: inputs);
       expect(operation(parser, 'a').native!.statement['u'], {
         r'$set': {'x': {r'$gl': 'item.s'}}
       });

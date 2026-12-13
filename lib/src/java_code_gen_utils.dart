@@ -203,6 +203,9 @@ class JavaCodeGenUtils implements CodeGenUtilsBase {
   }
 
   @override
+  String interpolate(List<Object> parts) => concatenation(parts, numbersAdd: true);
+
+  @override
   String constDecl(String name, String value, {String? type}) =>
       'final ${_requiredType(type, "constDecl")} $name = $value;';
 

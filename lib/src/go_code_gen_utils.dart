@@ -98,6 +98,9 @@ class GoCodeGenUtils implements CodeGenUtilsBase {
 
   /// `name := value` (inferred) or `var name type = value`.
   @override
+  String interpolate(List<Object> parts) => concatenation(parts);
+
+  @override
   String constDecl(String name, String value, {String? type}) =>
       type == null ? '$name := $value' : 'var $name $type = $value';
 
