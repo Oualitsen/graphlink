@@ -35,7 +35,7 @@ void main() {
     expect(_type('Owner'), contains('Owner.name is missing or null'));
   });
 
-  test('types not reachable from a REST operation are unchanged', () {
-    expect(_type('Other'), isNot(contains('missing or null')));
+  test('types not reachable from a REST operation are checked too', () {
+    expect(_type('Other'), contains('Other.id is missing or null'));
   });
 }

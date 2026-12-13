@@ -45,8 +45,8 @@ void main() {
       final flatOut = flat(out);
       expect(lines(out), contains('@classmethod'));
       expect(flatOut, contains('def from_json(cls, json: Dict[str, Any], message: str = "") -> "TitleTaken":'));
-      expect(flatOut, contains('if key not in json:'));
-      expect(flatOut, contains('missing required field'));
+      expect(flatOut, contains('if json.get("title") is None:'));
+      expect(flatOut, contains('TitleTaken.title is missing or null in the response'));
       expect(flatOut, contains('title=json["title"]'));
       expect(flatOut, contains('message=message'));
     });

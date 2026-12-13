@@ -521,23 +521,18 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
   }
 
   List<String> _requiredKeyCheck(GLTokenWithFields def, List<GLField> fields) {
-    final keys = fields.where((f) => f.initialValue == null && !f.type.nullable && !storesColumns(f)).map((f) => pythonStringLiteral(wireKeyOf(f)));
-    if (keys.isEmpty) return const [];
+    final token = resolveCodeName(def.token);
     return [
-      codeGenUtils.forEachLoop(
-        variable: 'key',
-        iterable: '(${keys.join(', ')},)',
-        statements: [
+      for (final field in fields)
+        if (field.initialValue == null && !field.type.nullable && !storesColumns(field))
           codeGenUtils.ifStatement(
-            condition: 'key not in json',
+            condition: 'json.get(${pythonStringLiteral(wireKeyOf(field))}) is None',
             ifBlockStatements: [
               storing
-                  ? "raise GLDbException(f'Cannot decode ${resolveCodeName(def.token)}: missing required field \"{key}\"', kind=GLDbErrorKind.DECODE)"
-                  : "raise ValueError(f'Cannot decode ${resolveCodeName(def.token)}: missing required field \"{key}\"')",
+                  ? "raise GLDbException('$token.${field.name.token} is missing or null in the stored document', kind=GLDbErrorKind.DECODE)"
+                  : "raise ValueError('$token.${field.name.token} is missing or null in the response')",
             ],
           ),
-        ],
-      ),
     ];
   }
 

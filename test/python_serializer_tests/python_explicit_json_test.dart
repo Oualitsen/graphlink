@@ -49,21 +49,21 @@ void main() {
     test('a missing required key is reported with the type and the field before anything is built', () {
       expect(lines(out), containsAllInOrder([
         'def from_json(cls, json: Dict[str, Any]) -> "UserInput":',
-        'for key in ("first_name",):',
-        'if key not in json:',
-        "raise ValueError(f'Cannot decode UserInput: missing required field \"{key}\"')",
+        'if json.get("first_name") is None:',
+        "raise ValueError('UserInput.first_name is missing or null in the response')",
         'return cls(',
       ]));
     });
 
     test('a type with only optional fields has no check', () {
       final optional = _input('input O @glJson(toJson: true, fromJson: true) { a: String b: Int }', 'O');
-      expect(optional, isNot(contains('missing required field')));
+      expect(optional, isNot(contains('is missing or null')));
     });
 
     test('a field with a default is not required', () {
       final withDefault = _input('input D @glJson(toJson: true, fromJson: true) { a: Int! = 3 b: String! }', 'D');
-      expect(withDefault, contains('for key in ("b",):'));
+      expect(withDefault, contains('D.b is missing or null'));
+      expect(withDefault, isNot(contains('D.a is missing or null')));
       expect(lines(withDefault), contains('a=graph_link_json.expect_int(json.get("a", 3), "D.a"),'));
     });
 

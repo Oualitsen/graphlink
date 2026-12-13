@@ -16,7 +16,6 @@ import 'package:graphlink/src/model/gl_directive.dart';
 import 'package:graphlink/src/model/gl_enum_definition.dart';
 import 'package:graphlink/src/model/gl_error.dart';
 import 'package:graphlink/src/model/gl_field.dart';
-import 'package:graphlink/src/parser_extensions/gl_grammar_rest_extension.dart';
 import 'package:graphlink/src/model/gl_input_definition.dart';
 import 'package:graphlink/src/model/gl_interface_definition.dart';
 import 'package:graphlink/src/model/gl_token.dart';
@@ -491,7 +490,6 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
 
   List<String> _requiredFieldChecks(List<GLField> fields, GLToken context) {
     final token = context.token;
-    if (!storing && !grammar.restReachableTypeNames.contains(token)) return const [];
     return [
       for (final field in fields)
         if (!field.type.nullable && field.initialValue == null && !storesColumns(field))

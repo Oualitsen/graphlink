@@ -15,7 +15,6 @@ import 'package:graphlink/src/model/gl_input_definition.dart';
 import 'package:graphlink/src/model/gl_interface_definition.dart';
 import 'package:graphlink/src/model/gl_rest_discriminator.dart';
 import 'package:graphlink/src/model/gl_token.dart';
-import 'package:graphlink/src/parser_extensions/gl_grammar_rest_extension.dart';
 import 'package:graphlink/src/model/gl_type.dart';
 import 'package:graphlink/src/model/gl_type_definition.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
@@ -640,7 +639,6 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
 
   List<String> _requiredFieldChecks(List<GLField> fields, GLToken context) {
     final token = context.token;
-    if (!storing && !grammar.restReachableTypeNames.contains(token)) return const [];
     return [
       for (final field in fields)
         if (!field.type.nullable && field.initialValue == null && !storesColumns(field))

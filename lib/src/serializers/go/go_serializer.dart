@@ -561,6 +561,19 @@ class GoSerializer extends GLSerializer {
     ].join('\n\n'));
   }
 
+  List<String> _requiredFieldChecks(String owner, String name, List<GLField> fields) {
+    return [
+      for (final field in fields)
+        if (!field.type.nullable && field.initialValue == null && !_storesColumns(field))
+          codeGenUtils.ifStatement(
+            condition: 'm[${stringLiteral(_wireKeyOf(field))}] == nil',
+            ifBlockStatements: [
+              'return $name{}, ${_storing ? 'glStoreFieldError' : 'glFieldError'}(${stringLiteral(owner)}, ${stringLiteral(_wireKeyOf(field))}, glErrNull)',
+            ],
+          ),
+    ];
+  }
+
   String _fromJsonFunction(String owner, String name, List<GLField> fields) {
     final statements = <String>[];
     for (final f in fields) {
@@ -578,6 +591,7 @@ class GoSerializer extends GLSerializer {
       arguments: ['m map[string]any'],
       returnType: '($name, error)',
       statements: [
+        ..._requiredFieldChecks(owner, name, fields),
         'var v $name',
         if (fields.isNotEmpty) 'var err error',
         ...statements,

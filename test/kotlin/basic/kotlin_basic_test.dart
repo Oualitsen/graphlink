@@ -121,7 +121,10 @@ void main() {
     test('fromJson in companion object', () {
       expect(lines(out), containsAllInOrder([
         'companion object {',
-        'fun fromJson(map: Map<String, Any?>): CreateUserInput = CreateUserInput(',
+        'fun fromJson(map: Map<String, Any?>): CreateUserInput {',
+        'if (map["name"] == null) {',
+        'throw IllegalArgumentException("CreateUserInput.name is missing or null in the response")',
+        'return CreateUserInput(',
         'id = map["id"] as String?,',
         'name = map["name"] as String,',
         'age = (map["age"] as Number).let { BigDecimal(it.toString()).intValueExact() },',
@@ -234,7 +237,10 @@ void main() {
 
     test('fromJson parses all fields', () {
       expect(lines(out), containsAllInOrder([
-        'fun fromJson(map: Map<String, Any?>): User = User(',
+        'fun fromJson(map: Map<String, Any?>): User {',
+        'if (map["id"] == null) {',
+        'throw IllegalArgumentException("User.id is missing or null in the response")',
+        'return User(',
         'id = map["id"] as String,',
         'name = map["name"] as String,',
         'email = map["email"] as String?,',

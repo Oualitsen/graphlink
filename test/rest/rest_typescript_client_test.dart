@@ -213,9 +213,9 @@ void main() {
       expect(types, isNot(contains("Cat.lives is missing")));
     });
 
-    test('types no REST operation reaches carry no checks', () {
+    test('types no REST operation reaches carry the checks too', () {
       final out = _types_('$_graphql');
-      expect(out, isNot(contains('is missing or null in the response')));
+      expect(out, contains('is missing or null in the response'));
     });
   });
 
