@@ -104,6 +104,11 @@
     "a small Long is stored as a 64-bit integer",
     "a Long written in a native command is stored as a 64-bit integer",
     "a Long literal in a native command is stored as a 64-bit integer",
+    "a whole-number Float is stored as a double",
+    "an Int is stored as a 32-bit integer",
+    "an Int beyond 32 bits is refused",
+    "a Long written from an Int argument is stored as a 64-bit integer",
+    "an upserted Long from the filter is stored as a 64-bit integer",
     "an int beyond 32 bits reads exactly or names the field",
     "a decimal stored as a double reads or names the field",
     "a string argument of a pipeline update is a literal",
@@ -217,6 +222,9 @@
     "a duplicate key is DUPLICATE_KEY with the driver error as cause",
     "a refused argument is INVALID_ARGUMENT",
     "an undecodable stored document is DECODE",
-    "a failure of the database is DATABASE with the driver error as cause"
+    "a failure of the database is DATABASE with the driver error as cause",
+    "every refusal is a GLDbException",
+    "a Long beyond 64 bits is refused",
+    "a failed native write is DATABASE"
   ]
 }

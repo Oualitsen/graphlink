@@ -34,9 +34,11 @@ final models = <String, Model>{
   'Counter': Model<Counter>(Counter.fromStore, (v) => v.toStore(), Counter.fromJson, (v) => v.toJson()),
 };
 
-/// Through JSON text, as an adapter or an API would see the map; a Long tag reads as its number, as the driver returns it.
+/// Through JSON text, as an adapter or an API would see the map; a number tag reads as its number, as the driver returns it.
 Doc wire(Doc value) => jsonDecode(jsonEncode(value), reviver: (key, inner) {
       if (inner is Map && inner.length == 1 && inner[r'$numberLong'] is String) return int.parse(inner[r'$numberLong'] as String);
+      if (inner is Map && inner.length == 1 && inner[r'$numberInt'] is String) return int.parse(inner[r'$numberInt'] as String);
+      if (inner is Map && inner.length == 1 && inner[r'$numberDouble'] is String) return double.parse(inner[r'$numberDouble'] as String);
       return inner;
     }) as Doc;
 

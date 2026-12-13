@@ -27,12 +27,15 @@ const table: { cases: Case[]; invalid: Case[]; unwritable: Case[] } = JSON.parse
   readFileSync(process.env.FIXTURES ?? '../fixtures/store_cases.json', 'utf8'),
 );
 
-/** Through JSON text, as an adapter or an API would see the map; a Long tag reads as its number, as the driver returns it. */
+const numberTags = ['$numberLong', '$numberInt', '$numberDouble'];
+
+/** Through JSON text, as an adapter or an API would see the map; a number tag reads as its number, as the driver returns it. */
 const wire = (value: Doc): Doc =>
   JSON.parse(
-    JSON.stringify(value, (_key, inner) =>
-      inner !== null && typeof inner === 'object' && typeof inner.$numberLong === 'string' ? Number(inner.$numberLong) : inner,
-    ),
+    JSON.stringify(value, (_key, inner) => {
+      const tag = inner !== null && typeof inner === 'object' ? numberTags.find((name) => typeof inner[name] === 'string') : undefined;
+      return tag === undefined ? inner : Number(inner[tag]);
+    }),
   );
 
 /** A missing key equals a null one. */

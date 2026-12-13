@@ -7,11 +7,16 @@ import { GLStore } from '../lib/clients/users/client/graph-link-store.js';
 import { GLMongoAdapter as ComplexAdapter } from '../lib/clients/complex/adapters/gl-mongo-adapter.js';
 import { GraphLinkDataClient as ComplexClient } from '../lib/clients/complex/client/graph-link-data-client.js';
 import { GLDbException as ComplexException } from '../lib/clients/complex/client/graph-link-data.js';
+import { GLMongoAdapter as NativeAdapter } from '../lib/clients/nativew/adapters/gl-mongo-adapter.js';
+import { GraphLinkDataClient as NativeClient } from '../lib/clients/nativew/client/graph-link-data-client.js';
+import { GLDbException as NativeException } from '../lib/clients/nativew/client/graph-link-data.js';
+import { OrderState } from '../lib/clients/complex/enums/order-state.js';
 import { connect } from './mongo.js';
 
 const { mongo, database } = connect('graphlink_ts_errors');
 const users = new GraphLinkDataClient(new GLMongoAdapter(database));
 const complex = new ComplexClient(new ComplexAdapter(database));
+const natives = new NativeClient(new NativeAdapter(database));
 beforeEach(() => database.dropDatabase());
 afterAll(() => mongo.close());
 
@@ -59,5 +64,44 @@ describe('errors', () => {
     } finally {
       await unreachable.close();
     }
+  });
+
+  test('every refusal is a GLDbException', async () => {
+    const emptyFilter = await failure(natives.mutations.purgeBefore(null));
+    expect(emptyFilter).toBeInstanceOf(NativeException);
+    expect((emptyFilter as GLDbException).kind).toBe(GLDbErrorKind.INVALID_ARGUMENT);
+
+    const id = await complex.mutations.createOrder({
+      customerId: '65f100000000000000000001', createdAt: '2026-01-01T10:00:00Z', state: OrderState.Draft,
+      lines: [{ sku: 'A1', qty: 1, price: '10.00' }],
+    });
+    const emptyPatch = await failure(complex.mutations.updateOrders({ id }, { lines: { update: { filter: { sku: 'A1' }, patch: {} } } }));
+    expect(emptyPatch).toBeInstanceOf(ComplexException);
+    expect((emptyPatch as GLDbException).kind).toBe(GLDbErrorKind.INVALID_ARGUMENT);
+
+    await database.collection('users').insertMany([{}, {}]);
+    const twoResults = await failure(users.queries.findUser({}));
+    expect(twoResults).toBeInstanceOf(GLDbException);
+    expect((twoResults as GLDbException).kind).toBe(GLDbErrorKind.DECODE);
+  });
+
+  test('a Long beyond 64 bits is refused', () => {
+    for (const value of [2n ** 63n, -(2n ** 63n) - 1n]) {
+      try {
+        GLStore.wide(value);
+        expect.unreachable();
+      } catch (error) {
+        expect(error).toBeInstanceOf(GLDbException);
+        expect((error as GLDbException).kind).toBe(GLDbErrorKind.INVALID_ARGUMENT);
+      }
+    }
+  });
+
+  test('a failed native write is DATABASE', async () => {
+    await database.collection('counters').insertOne({ _id: 1 as never, hits: 'many' });
+    const error = await failure(complex.mutations.incCounterHitsLiteral(1));
+    expect(error).toBeInstanceOf(ComplexException);
+    expect((error as GLDbException).kind).toBe(GLDbErrorKind.DATABASE);
+    expect((error as GLDbException).cause).toBeInstanceOf(MongoServerError);
   });
 });

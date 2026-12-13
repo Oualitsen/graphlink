@@ -88,9 +88,9 @@ extend type Mutation @glData(entity: "Order") {
   """)
 
   setFirstItem(id: ID!, item: OrderItemInput!): GLUpdateResult! @glData(native: """
-    { "update": "orders", "updates": [ { "q": { "_id": {"$gl": "id"} },
-        "u": { "$set": { "items.0.s": {"$gl": "item.sku"}, "items.0.qty": {"$gl": "item.qty"},
-                         "items.0.addedAt": {"$gl": "item.addedAt"}, "items.0.note.t": {"$gl": "item.note.text"} } } } ] }
+    { "update": "orders", "updates": [ { "q": { "_id": {"$gl": "id"}, "items.s": {"$exists": true} },
+        "u": { "$set": { "items.$.s": {"$gl": "item.sku"}, "items.$.qty": {"$gl": "item.qty"},
+                         "items.$.addedAt": {"$gl": "item.addedAt"}, "items.$.note.t": {"$gl": "item.note.text"} } } } ] }
   """)
 
   saveTotals(id: ID!, total: Float): GLUpsertResult! @glData(native: """

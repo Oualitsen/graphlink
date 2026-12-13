@@ -95,7 +95,7 @@ class StoreSerializationTest {
         return MAPPER.convertValue(node, Map.class);
     }
 
-    /** Through JSON text, as an adapter or an API would see the map; a Long tag reads as its number, as the driver returns it. */
+    /** Through JSON text, as an adapter or an API would see the map; a number tag reads as its number, as the driver returns it. */
     @SuppressWarnings("unchecked")
     private static Map<String, Object> wire(Map<String, Object> map) {
         try {
@@ -117,6 +117,12 @@ class StoreSerializationTest {
             Map<?, ?> map = (Map<?, ?>) value;
             if (map.size() == 1 && map.get("$numberLong") instanceof String) {
                 return Long.parseLong((String) map.get("$numberLong"));
+            }
+            if (map.size() == 1 && map.get("$numberInt") instanceof String) {
+                return Long.parseLong((String) map.get("$numberInt"));
+            }
+            if (map.size() == 1 && map.get("$numberDouble") instanceof String) {
+                return Double.parseDouble((String) map.get("$numberDouble"));
             }
             Map<Object, Object> result = new LinkedHashMap<>();
             for (Map.Entry<?, ?> entry : map.entrySet()) {

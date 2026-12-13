@@ -373,8 +373,8 @@ void main() {
     });
 
     test('an Extended JSON tag it cannot write', () {
-      rejected(r'a: [Order!]! @glData(native: """{ "find": "orders", "filter": { "x": {"$numberInt": "1"} } }""")',
-          "'\$numberInt' is not supported");
+      rejected(r'a: [Order!]! @glData(native: """{ "find": "orders", "filter": { "x": {"$binary": "1"} } }""")',
+          "'\$binary' is not supported");
     });
 
     test('a \$numberLong takes a 64-bit whole number written as a string', () {
@@ -382,6 +382,35 @@ void main() {
       for (final bad in ['"x"', '"1.5"', '"9223372036854775808"', '5']) {
         rejected('a: [Order!]! @glData(native: """{ "find": "orders", "filter": { "x": {"\$numberLong": $bad} } }""")',
             '\$numberLong takes a whole number');
+      }
+    });
+
+    test('the content of every tag is checked', () {
+      String filter(String tag, String value) =>
+          'a: [Order!]! @glData(native: """{ "find": "orders", "filter": { "x": {"\$$tag": $value} } }""")';
+      const good = {
+        'oid': ['"65f100000000000000000001"'],
+        'date': ['"2026-01-01T10:00:00Z"', '"2026-01-01T10:00:00.123+02:00"', '{"\$numberLong": "1767261600000"}'],
+        'numberDecimal': ['"1.50"', '"-2e3"'],
+        'numberInt': ['"-2147483648"', '"2147483647"'],
+        'numberDouble': ['"2"', '"-2.5e10"'],
+      };
+      const bad = {
+        'oid': ['"xyz"', '"65f10000000000000000000"', '5'],
+        'date': ['"yesterday"', '"2026-01-01"', '"2026-01-01T10:00:00"', '5', '{"\$numberLong": "x"}'],
+        'numberDecimal': ['"abc"', '5', '""'],
+        'numberInt': ['"2147483648"', '"1.5"', '5'],
+        'numberDouble': ['"abc"', '"Infinity"', '"NaN"', '5'],
+      };
+      for (final entry in good.entries) {
+        for (final value in entry.value) {
+          parse(filter(entry.key, value));
+        }
+      }
+      for (final entry in bad.entries) {
+        for (final value in entry.value) {
+          expect(() => parse(filter(entry.key, value)), throwsA(isA<ParseException>()), reason: '\$${entry.key} $value');
+        }
       }
     });
 

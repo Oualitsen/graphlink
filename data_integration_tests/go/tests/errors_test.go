@@ -2,6 +2,7 @@ package tests
 
 import (
 	"errors"
+	"math/big"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	complexdb "graphlink.dev/storetests/clients/complex"
+	nativedb "graphlink.dev/storetests/clients/nativew"
 	db "graphlink.dev/storetests/clients/users"
 )
 
@@ -62,6 +64,49 @@ func TestErrorsAFailureOfTheDatabaseIsDatabaseWithTheDriverErrorAsCause(t *testi
 	users := db.NewGraphLinkDataClient(db.NewGLMongoAdapter(client.Database("x")))
 	_, err = users.Queries.FindUsers(ctx, nil, nil)
 	equal(t, db.GLDbDatabase, kindOf(t, err))
+	if errors.Unwrap(err) == nil {
+		t.Fatal("the driver error is lost")
+	}
+}
+
+func TestErrorsEveryRefusalIsAGLDbException(t *testing.T) {
+	natives := nativedb.NewGraphLinkDataClient(nativedb.NewGLMongoAdapter(connect(t, "graphlink_go_errors")))
+	_, err := natives.Mutations.PurgeBefore(ctx, nil)
+	var emptyFilter *nativedb.GLDbError
+	if !errors.As(err, &emptyFilter) || emptyFilter.Kind != nativedb.GLDbInvalidArgument {
+		t.Fatalf("expected INVALID_ARGUMENT, got %v", err)
+	}
+
+	e := editsClient(t)
+	_, err = e.client.Mutations.UpdateOrders(ctx, complexdb.OrderFilter{Id: p(e.id)}, editing(complexdb.LineFilter{Sku: p("A1")}, complexdb.LinePatch{}))
+	var emptyPatch *complexdb.GLDbError
+	if !errors.As(err, &emptyPatch) || emptyPatch.Kind != complexdb.GLDbInvalidArgument {
+		t.Fatalf("expected INVALID_ARGUMENT, got %v", err)
+	}
+
+	users, database := usersClient(t, "graphlink_go_errors")
+	must[any](t)(database.Collection("users").InsertMany(ctx, []any{bson.M{}, bson.M{}}))
+	_, err = users.Queries.FindUser(ctx, db.UserFilter{}, nil)
+	equal(t, db.GLDbDecode, kindOf(t, err))
+}
+
+func TestErrorsALongBeyond64BitsIsRefused(t *testing.T) {
+	beyond := new(big.Int).Lsh(big.NewInt(1), 63)
+	_, err := db.GLStoreWide(beyond)
+	equal(t, db.GLDbInvalidArgument, kindOf(t, err))
+	_, err = db.GLStoreWide(new(big.Int).Sub(new(big.Int).Neg(beyond), big.NewInt(1)))
+	equal(t, db.GLDbInvalidArgument, kindOf(t, err))
+}
+
+func TestErrorsAFailedNativeWriteIsDatabase(t *testing.T) {
+	database := connect(t, "graphlink_go_errors")
+	counters := complexdb.NewGraphLinkDataClient(complexdb.NewGLMongoAdapter(database))
+	must[any](t)(database.Collection("counters").InsertOne(ctx, bson.M{"_id": 1, "hits": "many"}))
+	_, err := counters.Mutations.IncCounterHitsLiteral(ctx, 1)
+	var failure *complexdb.GLDbError
+	if !errors.As(err, &failure) || failure.Kind != complexdb.GLDbDatabase {
+		t.Fatalf("expected DATABASE, got %v", err)
+	}
 	if errors.Unwrap(err) == nil {
 		t.Fatal("the driver error is lost")
 	}

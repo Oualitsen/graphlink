@@ -91,7 +91,7 @@ class GLDbBinder {
         }
       } else if (!entry.key.startsWith(r'$')) {
         final value = entry.value;
-        final tag = value is Map && value.length == 1 && const {r'$oid', r'$date', r'$numberDecimal', r'$numberLong'}.contains(value.keys.first);
+        final tag = value is Map && value.length == 1 && const {r'$oid', r'$date', r'$numberDecimal', r'$numberLong', r'$numberInt', r'$numberDouble'}.contains(value.keys.first);
         final operators = value is Map && !tag && value.isNotEmpty && value.keys.every((key) => (key as String).startsWith(r'$'));
         if (!operators || value.containsKey(r'$eq') && value[r'$eq'] != null) yield entry.key;
       }
@@ -737,6 +737,8 @@ Object? _toBson(Object? value) {
     if (tag == r'$date') return DateTime.parse(content as String).toUtc();
     if (tag == r'$numberDecimal') return Decimal.parse(content as String);
     if (tag == r'$numberLong') return Int64.parseInt(content as String);
+    if (tag == r'$numberInt') return int.parse(content as String);
+    if (tag == r'$numberDouble') return double.parse(content as String);
   }
   return <String, dynamic>{for (final entry in value.entries) entry.key as String: _toBson(entry.value)};
 }

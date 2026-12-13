@@ -96,7 +96,7 @@ class GeneratedClientTest {
     fun findsOne() = io {
         assertEquals("bob", client.queries.findUser(UserFilter(name = "bob"))?.name)
         assertNull(client.queries.findUser(UserFilter(name = "nobody")))
-        assertThrows<IllegalStateException> { runBlocking { client.queries.findUser(UserFilter()) } }
+        assertThrows<dev.graphlink.data.users.client.GLDbException> { runBlocking { client.queries.findUser(UserFilter()) } }
         assertEquals("joe", client.queries.findUser(UserFilter(), GLFindUserOptions().sort(GlUserSortField.AGE, GlSortDirection.ASC))?.name)
     }
 

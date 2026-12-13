@@ -24,7 +24,12 @@ type Order @glEntity(name: "orders") {
   hits: Long
   scores: [Long!]
   nick: String
+  stats: Stats
+  ostats: [Stats!]
+  wrap: Wrap
 }
+type Wrap { stats: Stats! }
+type Stats { hits: Long! label: String! n: Int }
 type OrderItem { sku: String! @glField(name: "s") qty: Int! big: Long }
 type Job @glEntity(name: "jobs") { id: ID! @glId status: String! worker: String }
 type JobState { status: String! }
@@ -94,6 +99,91 @@ void main() {
     });
   });
 
+  group('dotted paths', () {
+    String write(String update) => '''a(id: ID!): GLUpdateResult! @glData(native: """{ "update": "orders", "updates": [ { "q": { "_id": {"\$gl": "id"} },
+      "u": $update } ] }""")''';
+
+    test('an index step is refused', () {
+      rejected(write(r'{"$set": {"items.3": {"s": "d", "qty": 4}}}'), 'writes by index');
+      rejected(write(r'{"$set": {"items.2.s": "x"}}'), "'items.2.s' writes by index");
+      rejected(write(r'{"$set": {"ostats.0.hits": 5}}'), 'writes by index');
+      rejected(write(r'[{"$set": {"items.0.s": "x"}}]'), 'writes by index');
+    });
+
+    test('positional steps reach existing elements and are accepted', () {
+      parse(write(r'{"$set": {"items.$.s": "x"}}'));
+      parse(write(r'{"$set": {"items.$[].s": "x"}}'));
+      parse(write(r'{"$set": {"ostats.$[e].hits": 5}}'));
+    });
+
+    test('a step through a nullable embedded object needs its required fields', () {
+      const refusal = 'without Stats.label when stats is missing';
+      rejected(write(r'{"$set": {"stats.hits": 5}}'), refusal);
+      rejected(write(r'{"$inc": {"stats.hits": 1}}'), refusal);
+      rejected(write(r'[{"$set": {"stats.hits": 5}}]'), refusal);
+      rejected(write(r'{"$rename": {"nick": "stats.label"}}'), 'without Stats.hits when stats is missing');
+    });
+
+    test('writes under one parent count together, and a required embedded field is always there', () {
+      parse(write(r'{"$set": {"stats.hits": 5, "stats.label": "x"}}'));
+      parse(write(r'{"$set": {"stats.hits": 5}, "$setOnInsert": {"stats.label": "x"}}'));
+      parse(write(r'{"$set": {"wrap.stats.hits": 5}}'));
+      parse(write(r'{"$set": {"stats": {"hits": 5, "label": "x"}}}'));
+    });
+  });
+
+  group('number types across slots and filters', () {
+    String write(String arguments, String filter, String update, {bool upsert = false}) =>
+        'a($arguments): ${upsert ? 'GLUpsertResult!' : 'GLUpdateResult!'} @glData(native: """{ "update": "orders", "updates": [ { "q": $filter, "u": $update'
+        '${upsert ? ', "upsert": true' : ''} } ] }""")';
+
+    Object? statement(String declaration, String key) => operation(parse(declaration), 'a').native!.statement[key];
+
+    test('an Int argument written to a Long or Float field is bound with the tag of the field', () {
+      final native = operation(parse(write('id: ID!, n: Int!, f: Int!', r'{"_id": {"$gl": "id"}}',
+          r'{"$inc": {"hits": {"$gl": "n"}, "total": {"$gl": "f"}}}')), 'a').native!;
+      expect(native.slotTags, {'n': GLStoreTag.wide, 'f': GLStoreTag.real});
+    });
+
+    test('an argument of the number type of its field has no tag of its own', () {
+      final native = operation(parse(write('id: ID!, n: Long!, a: Int!', r'{"_id": {"$gl": "id"}}',
+          r'{"$set": {"hits": {"$gl": "n"}, "age": {"$gl": "a"}}}')), 'a').native!;
+      expect(native.slotTags, isEmpty);
+    });
+
+    test('one argument cannot be written to fields of two number types', () {
+      rejected(write('id: ID!, n: Int!', r'{"_id": {"$gl": "id"}}', r'{"$set": {"hits": {"$gl": "n"}, "age": {"$gl": "n"}}}'),
+          'use one argument per field type');
+    });
+
+    test('an input member of another number type than the field is refused', () {
+      const inputs = 'input Wide { hits: Int }';
+      rejected(write('id: ID!, w: Wide!', r'{"_id": {"$gl": "id"}}', r'{"$set": {"$gl": "w"}}'), 'writes', inputs: inputs);
+      rejected(write('id: ID!, w: Wide!', r'{"_id": {"$gl": "id"}}', r'{"$set": {"hits": {"$gl": "w.hits"}}}'),
+          "the slot 'w.hits' is Int and is written to a Long field",
+          inputs: inputs);
+    });
+
+    test('the equalities of an upsert filter are tagged like the update', () {
+      final filter = statement(
+          write('id: ID!', r'{"_id": {"$gl": "id"}, "hits": 5, "age": 3, "total": {"$eq": 2}, "note": "x", "status": "NEW"}',
+              r'{"$set": {"note": "y", "items": []}}', upsert: true),
+          'q');
+      expect(filter, {
+        '_id': {r'$gl': 'id'},
+        'hits': {r'$numberLong': '5'},
+        'age': {r'$numberInt': '3'},
+        'total': {r'$eq': {r'$numberDouble': '2'}},
+        'note': 'x',
+        'status': 'NEW',
+      });
+    });
+
+    test('the filter of an update that does not upsert keeps its literals', () {
+      expect(statement(write('id: ID!', r'{"hits": 5, "_id": {"$gl": "id"}}', r'{"$set": {"note": "y"}}'), 'q'), {'hits': 5, '_id': {r'$gl': 'id'}});
+    });
+  });
+
   group('null in expression lists', () {
     const nullable = 'is nullable and sits inside a list of an expression, where null would remove it and move the values after it';
 
@@ -132,14 +222,14 @@ void main() {
       refusedUpdate(r'[ { "$unset": "status" } ]', 'Order.status is required');
       refusedUpdate(r'[ { "$unset": ["note", "status"] } ]', 'Order.status is required');
       refusedUpdate(r'[ { "$set": { "status": null } } ]', 'Order.status');
-      refusedUpdate(r'{ "$unset": { "items.0.s": "" } }', 'OrderItem.sku is required');
+      refusedUpdate(r'{ "$unset": { "items.$.s": "" } }', 'OrderItem.sku is required');
       refusedUpdate(r'{ "$unset": { "items": "" } }', 'Order.items is required');
     });
 
     test('a value of another type is refused', () {
       refusedUpdate(r'{ "$set": { "status": 5 } }', 'a string is expected');
       refusedUpdate(r'{ "$set": { "total": "x" } }', 'a number is expected');
-      refusedUpdate(r'{ "$set": { "items.0.qty": 1.5 } }', 'a whole number is expected');
+      refusedUpdate(r'{ "$set": { "items.$.qty": 1.5 } }', 'a whole number is expected');
       refusedUpdate(r'{ "$set": { "total": {"$gl": "s"} } }', "the slot 's' (String) does not fit");
       refusedUpdate(r'{ "$set": { "items.$[e].qty": {"$gl": "f"} } }', "the slot 'f' (Float) does not fit");
       refusedUpdate(r'{ "$inc": { "status": 1 } }', 'not a number');
@@ -207,14 +297,16 @@ void main() {
       parse(change(r'{ "$inc": { "total": 1 } }'));
       parse(change(r'{ "$inc": { "total": {"$gl": "f"} } }'));
       parse(change(r'[ { "$set": { "total": { "$add": ["$total", 1] }, "status": "$note" } }, { "$unset": "note" } ]'));
-      parse(change(r'{ "$set": { "items.0.s": "a", "items.$[e].qty": 2 }, "$push": { "items": { "s": "a", "qty": 1 } } }'));
+      parse(change(r'{ "$set": { "items.$.s": "a", "items.$[e].qty": 2 }, "$push": { "items": { "s": "a", "qty": 1 } } }'));
     });
 
-    group('a whole number written to a Long is tagged', () {
+    group('a number literal is tagged as the type of its field', () {
       Object? written(String update) => operation(parse(change(update)), 'a').native!.statement['u'];
       Map<String, Object?> long(String n) => {r'$numberLong': n};
+      Map<String, Object?> int32(String n) => {r'$numberInt': n};
+      Map<String, Object?> real(String n) => {r'$numberDouble': n};
 
-      test(r'by $set, $setOnInsert, $min and $max, but not on an Int, a Float, null, a slot or a tag', () {
+      test(r'by $set, $setOnInsert, $min and $max, not null, a slot or a tag', () {
         expect(written(r'{ "$set": { "hits": 5 }, "$setOnInsert": { "hits": 6 }, "$min": { "hits": 7 }, "$max": { "hits": -8 } }'), {
           r'$set': {'hits': long('5')},
           r'$setOnInsert': {'hits': long('6')},
@@ -222,16 +314,19 @@ void main() {
           r'$max': {'hits': long('-8')},
         });
         expect(written(r'{ "$set": { "age": 5, "total": 5, "hits": null, "note": null } }'), {
-          r'$set': {'age': 5, 'total': 5, 'hits': null, 'note': null}
+          r'$set': {'age': int32('5'), 'total': real('5'), 'hits': null, 'note': null}
         });
-        expect(written(r'{ "$set": { "hits": {"$numberLong": "5"}, "legacy": 5 } }'), {
-          r'$set': {'hits': long('5'), 'legacy': 5}
+        expect(written(r'{ "$set": { "hits": {"$numberLong": "5"}, "legacy": 5, "total": 2.5 } }'), {
+          r'$set': {'hits': long('5'), 'legacy': 5, 'total': real('2.5')}
+        });
+        expect(written(r'{ "$set": { "age": {"$numberInt": "5"}, "total": {"$numberDouble": "1e3"} } }'), {
+          r'$set': {'age': int32('5'), 'total': real('1e3')}
         });
       });
 
-      test(r'by $inc and $mul on a Long, not on an Int or a Float', () {
+      test(r'by $inc and $mul', () {
         expect(written(r'{ "$inc": { "hits": 2, "age": 2, "total": 2 }, "$mul": { "hits": 3 } }'), {
-          r'$inc': {'hits': long('2'), 'age': 2, 'total': 2},
+          r'$inc': {'hits': long('2'), 'age': int32('2'), 'total': real('2')},
           r'$mul': {'hits': long('3')},
         });
       });
@@ -248,9 +343,9 @@ void main() {
       });
 
       test('in an embedded document and in one of its elements', () {
-        expect(written(r'{ "$set": { "items.0.big": 5 }, "$push": { "items": { "s": "a", "qty": 1, "big": 9 } } }'), {
-          r'$set': {'items.0.big': long('5')},
-          r'$push': {'items': {'s': 'a', 'qty': 1, 'big': long('9')}},
+        expect(written(r'{ "$set": { "items.$.big": 5 }, "$push": { "items": { "s": "a", "qty": 1, "big": 9 } } }'), {
+          r'$set': {r'items.$.big': long('5')},
+          r'$push': {'items': {'s': 'a', 'qty': int32('1'), 'big': long('9')}},
         });
       });
 
@@ -260,7 +355,7 @@ void main() {
             r'$set': {
               'hits': long('5'),
               'scores': [long('1')],
-              'age': 5,
+              'age': int32('5'),
               'note': r'$status',
               'total': {r'$add': [r'$total', 1]},
             }
@@ -271,6 +366,17 @@ void main() {
       test('a findAndModify that removes has no update to tag', () {
         final parser = parse('take: Order @glData(native: """{ "findAndModify": "orders", "query": { "status": "NEW" }, "remove": true }""")');
         expect(operation(parser, 'take').native!.template.containsKey('update'), isFalse);
+      });
+
+      test('a number beyond 32 bits is refused on an Int, beyond 64 bits on a Long', () {
+        refusedUpdate(r'{ "$set": { "age": 3000000000 } }', 'does not fit 32 bits');
+        refusedUpdate(r'{ "$inc": { "age": -2147483649 } }', 'does not fit 32 bits');
+        refusedUpdate(r'{ "$set": { "age": {"$numberLong": "5"} } }', 'a whole number is expected');
+        refusedUpdate(r'{ "$set": { "hits": {"$numberInt": "5"} } }', 'a whole number is expected');
+        refusedUpdate(r'{ "$set": { "age": {"$numberDouble": "5"} } }', 'a whole number is expected');
+        expect(written(r'{ "$set": { "age": 2147483647 } }'), {
+          r'$set': {'age': int32('2147483647')}
+        });
       });
 
       test('a number beyond 64 bits is refused, a number past 2^53 is kept whole', () {

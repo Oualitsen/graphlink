@@ -9,6 +9,8 @@ from pymongo.errors import PyMongoError
 
 from clients.complex.adapters.gl_mongo_adapter import GLMongoAdapter as ComplexAdapter
 from clients.complex.client.graph_link_data_client import GraphLinkDataClient as ComplexClient
+from clients.complex.client.graph_link_data import GLDbErrorKind as ComplexKind, GLDbException as ComplexException
+from clients.complex.client.graph_link_store import GLStore as ComplexStore
 from clients.complex.inputs.counter_filter import CounterFilter
 from clients.complex.inputs.counter_input import CounterInput
 from clients.complex.inputs.counter_patch import CounterPatch
@@ -213,6 +215,29 @@ class EdgeCasesTest(unittest.TestCase):
         self.complex.mutations.upsert_counter_hits_literal(6)
         for id, hits in ((3, 5), (4, 6), (5, 2), (6, 7)):
             self.assertEqual(1, counters.count_documents({"_id": id, "hits": {"$type": "long", "$eq": hits}}), id)
+
+    def test_a_whole_number_float_is_stored_as_a_double(self):
+        self.complex.mutations.create_customer(CustomerInput.model_validate({**customer("ann").model_dump(by_alias=True), "ratio": 2}))
+        self.assertEqual(1, self.database["customers"].count_documents({"ratio": {"$type": "double"}}))
+
+    def test_an_int_is_stored_as_a_32_bit_integer(self):
+        self.complex.mutations.create_counter(CounterInput(id=7, hits=1))
+        self.assertEqual(1, self.database["counters"].count_documents({"_id": {"$type": "int"}}))
+
+    def test_an_int_beyond_32_bits_is_refused(self):
+        for value in (3000000000, -2147483649):
+            with self.assertRaises(ComplexException) as raised:
+                ComplexStore.whole(value)
+            self.assertEqual(ComplexKind.INVALID_ARGUMENT, raised.exception.kind)
+
+    def test_a_long_written_from_an_int_argument_is_stored_as_a_64_bit_integer(self):
+        self.complex.mutations.create_counter(CounterInput(id=3, hits=1))
+        self.complex.mutations.add_counter_hits(3, 4)
+        self.assertEqual(1, self.database["counters"].count_documents({"_id": 3, "hits": {"$type": "long", "$eq": 5}}))
+
+    def test_an_upserted_long_from_the_filter_is_stored_as_a_64_bit_integer(self):
+        self.complex.mutations.upsert_counter_by_hits(8)
+        self.assertEqual(1, self.database["counters"].count_documents({"_id": 8, "hits": {"$type": "long", "$eq": 5}}))
 
     def test_an_int_beyond_32_bits_reads_exactly_or_names_the_field(self):
         self.database["Product"].insert_one({"_id": "p", "title": "t", "price": Decimal128("1.00"), "stock": Int64(3000000000)})

@@ -637,8 +637,9 @@ class PythonDataSerializer {
     ];
   }
 
-  String _raiseIf(String condition, String message) =>
-      _utils.ifStatement(condition: condition, ifBlockStatements: ['raise GLDbException(${_literal(message)})']);
+  String _raiseIf(String condition, String message, {bool decode = false}) => _utils.ifStatement(
+      condition: condition,
+      ifBlockStatements: ['raise GLDbException(${_literal(message)}${decode ? ', kind=GLDbErrorKind.DECODE' : ''})']);
 
   List<String> _bindFilter(GLDataProjection projection) {
     final operation = projection.operation;
@@ -663,7 +664,8 @@ class PythonDataSerializer {
     final field = argument.type.firstType.token == 'ID'
         ? grammar.idFieldOf(projection.operation.entity)
         : GLField(name: argument.tokenInfo, type: argument.type, arguments: [], directives: []);
-    return serializer.inStoreForm(() => serializer.forField(field, () => serializer.toJsonExpr(argument.type, name, context: null)));
+    return serializer.inStoreForm(() => serializer.forField(field, () => serializer.toJsonExpr(argument.type, name, context: null),
+            tag: projection.operation.native?.tagOf(argument)));
   }
 
   List<String> _bindNative(GLDataProjection projection) => [
@@ -730,7 +732,7 @@ class PythonDataSerializer {
 
   List<String> _decodeFirst(GLDataProjection projection, String type, String documents, String tooMany) => [
         'documents = GLDbBinder.documents(result)',
-        _raiseIf('len(documents) > 1', '${methodName(projection)}: $tooMany'),
+        _raiseIf('len(documents) > 1', '${methodName(projection)}: $tooMany', decode: true),
         'return ${_utils.ternaryOp(condition: 'not documents', positiveStatement: 'None', negativeStatement: '$type.from_store($documents[0])')}',
       ];
 

@@ -143,7 +143,7 @@ func glDbEqualities(filter any, out map[string]bool) {
 		onlyOperators := isDocument && len(operators) > 0
 		if isDocument && len(operators) == 1 {
 			for name := range operators {
-				if name == "$oid" || name == "$date" || name == "$numberDecimal" || name == "$numberLong" {
+				if name == "$oid" || name == "$date" || name == "$numberDecimal" || name == "$numberLong" || name == "$numberInt" || name == "$numberDouble" {
 					onlyOperators = false
 				}
 			}
@@ -371,7 +371,7 @@ func GLDbDecodeAll[T any](documents []map[string]any, decode func(map[string]any
 // GLDbDecodeOne decodes the only document; nil when there is none, an error with tooMany when there are several.
 func GLDbDecodeOne[T any](documents []map[string]any, decode func(map[string]any) (T, error), tooMany string) (*T, error) {
 	if len(documents) > 1 {
-		return nil, glInvalid("%s", tooMany)
+		return nil, glDecode("%s", tooMany)
 	}
 	if len(documents) == 0 {
 		return nil, nil
@@ -1196,6 +1196,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
 	"sort"
 	"strconv"
@@ -1648,6 +1649,16 @@ func glMongoCheck(value any) error {
 						return &GLDbError{Kind: GLDbInvalidArgument, Message: fmt.Sprintf("expected a 64-bit integer, got %v", content)}
 					}
 					return nil
+				case "$numberInt":
+					if _, err := strconv.ParseInt(fmt.Sprint(content), 10, 32); err != nil {
+						return &GLDbError{Kind: GLDbInvalidArgument, Message: fmt.Sprintf("expected a 32-bit integer, got %v", content)}
+					}
+					return nil
+				case "$numberDouble":
+					if number, err := strconv.ParseFloat(fmt.Sprint(content), 64); err != nil || math.IsInf(number, 0) || math.IsNaN(number) {
+						return &GLDbError{Kind: GLDbInvalidArgument, Message: fmt.Sprintf("expected a finite number, got %v", content)}
+					}
+					return nil
 				}
 			}
 		}
@@ -1698,6 +1709,14 @@ func glMongoBson(value any) any {
 					case "$numberLong":
 						if long, err := strconv.ParseInt(text, 10, 64); err == nil {
 							return long
+						}
+					case "$numberInt":
+						if integer, err := strconv.ParseInt(text, 10, 32); err == nil {
+							return int32(integer)
+						}
+					case "$numberDouble":
+						if number, err := strconv.ParseFloat(text, 64); err == nil {
+							return number
 						}
 					}
 				}

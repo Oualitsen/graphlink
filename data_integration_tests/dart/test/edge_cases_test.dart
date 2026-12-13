@@ -221,6 +221,35 @@ void main() {
       }
     });
 
+    test('a whole-number Float is stored as a double', () async {
+      await complexClient.mutations.createCustomer(
+          document: complex.CustomerInput.fromJson({...customer('ann').toJson(), 'ratio': 2}));
+      expect(await db.collection('customers').count({'ratio': {'\$type': 'double'}}), 1);
+    });
+
+    test('an Int is stored as a 32-bit integer', () async {
+      await complexClient.mutations.createCounter(document: const complex.CounterInput(id: 7, hits: 1));
+      expect(await db.collection('counters').count({'_id': {'\$type': 'int'}}), 1);
+    });
+
+    test('an Int beyond 32 bits is refused', () {
+      for (final value in [3000000000, -2147483649]) {
+        expect(() => complex.GLStore.whole(value),
+            throwsA(isA<complex.GLDbException>().having((e) => e.kind, 'kind', complex.GLDbErrorKind.invalidArgument)));
+      }
+    });
+
+    test('a Long written from an Int argument is stored as a 64-bit integer', () async {
+      await complexClient.mutations.createCounter(document: const complex.CounterInput(id: 3, hits: 1));
+      await complexClient.mutations.addCounterHits(id: 3, n: 4);
+      expect(await db.collection('counters').count({'_id': 3, 'hits': {'\$type': 'long', '\$eq': 5}}), 1);
+    });
+
+    test('an upserted Long from the filter is stored as a 64-bit integer', () async {
+      await complexClient.mutations.upsertCounterByHits(id: 8);
+      expect(await db.collection('counters').count({'_id': 8, 'hits': {'\$type': 'long', '\$eq': 5}}), 1);
+    });
+
     test('an int beyond 32 bits reads exactly or names the field', () async {
       await insert(db, 'Product', [
         {'_id': 'p', 'title': 't', 'price': {'\$numberDecimal': '1.00'}, 'stock': {'\$numberLong': '3000000000'}}

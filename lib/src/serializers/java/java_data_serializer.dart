@@ -660,7 +660,7 @@ class JavaDataSerializer {
   }
 
   String _throwIf(String condition, String exception, String message) => serializer.codeGenUtils
-      .ifStatement(condition: condition, ifBlockStatements: ['throw new $exception("$message");']);
+      .ifStatement(condition: condition, ifBlockStatements: ['throw ${exception.contains('.') ? '' : 'new '}$exception("$message");']);
 
   List<String> _bindFilter(GLDataProjection projection) {
     final operation = projection.operation;
@@ -691,7 +691,8 @@ class JavaDataSerializer {
         ? entityId
         : GLField(name: argument.tokenInfo, type: argument.type, arguments: [], directives: []);
     return serializer.inStoreForm(
-        () => serializer.forField(field, () => serializer.toJsonExpr(argument.type, name, context: null)));
+        () => serializer.forField(field, () => serializer.toJsonExpr(argument.type, name, context: null),
+            tag: projection.operation.native?.tagOf(argument)));
   }
 
   List<String> _bindNative(GLDataProjection projection) => [
@@ -749,7 +750,7 @@ class JavaDataSerializer {
     }
     return [
       'List<$_map> documents = GLDbBinder.documents(result);',
-      _throwIf('documents.size() > 1', 'IllegalStateException', '${methodName(projection)}: more than one result'),
+      _throwIf('documents.size() > 1', 'GLDbException.decode', '${methodName(projection)}: more than one result'),
       'return ${_either('documents.isEmpty()', 'null', '$type.fromStore(${resolved('documents')}.get(0))')};',
     ];
   }
@@ -837,7 +838,7 @@ class JavaDataSerializer {
       case GLOperationKind.findOne:
         return [
           'List<$_map> documents = GLDbBinder.documents(result);',
-          _throwIf('documents.size() > 1', 'IllegalStateException', '${methodName(projection)}: more than one match'),
+          _throwIf('documents.size() > 1', 'GLDbException.decode', '${methodName(projection)}: more than one match'),
           'return ${_either('documents.isEmpty()', 'null', '$returnType.fromStore(${resolved('documents')}.get(0))')};',
         ];
       case GLOperationKind.updateOne:

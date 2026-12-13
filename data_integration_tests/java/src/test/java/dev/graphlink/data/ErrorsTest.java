@@ -4,7 +4,16 @@ import com.mongodb.MongoException;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoClients;
 import com.mongodb.client.MongoDatabase;
+import dev.graphlink.data.complex.enums.OrderState;
 import dev.graphlink.data.complex.inputs.CounterInput;
+import dev.graphlink.data.complex.inputs.GlLineEdit;
+import dev.graphlink.data.complex.inputs.GlLineInputListRequiredUpdate;
+import dev.graphlink.data.complex.inputs.LineFilter;
+import dev.graphlink.data.complex.inputs.LineInput;
+import dev.graphlink.data.complex.inputs.LinePatch;
+import dev.graphlink.data.complex.inputs.OrderFilter;
+import dev.graphlink.data.complex.inputs.OrderInput;
+import dev.graphlink.data.complex.inputs.OrderPatch;
 import dev.graphlink.data.users.client.GLDbErrorKind;
 import dev.graphlink.data.users.client.GLDbException;
 import dev.graphlink.data.users.client.GLStore;
@@ -16,6 +25,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigInteger;
 import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -28,6 +38,7 @@ class ErrorsTest {
     private static MongoDatabase database;
     private static dev.graphlink.data.users.client.GraphLinkDataClient users;
     private static dev.graphlink.data.complex.client.GraphLinkDataClient complex;
+    private static dev.graphlink.data.nativew.client.GraphLinkDataClient natives;
 
     @BeforeAll
     static void connect() {
@@ -37,6 +48,8 @@ class ErrorsTest {
                 new dev.graphlink.data.users.adapters.GLMongoAdapter(database));
         complex = new dev.graphlink.data.complex.client.GraphLinkDataClient(
                 new dev.graphlink.data.complex.adapters.GLMongoAdapter(database));
+        natives = new dev.graphlink.data.nativew.client.GraphLinkDataClient(
+                new dev.graphlink.data.nativew.adapters.GLMongoAdapter(database));
     }
 
     @AfterAll
@@ -86,5 +99,43 @@ class ErrorsTest {
             assertEquals(GLDbErrorKind.DATABASE, error.getKind());
             assertTrue(error.getCause() instanceof MongoException);
         }
+    }
+
+    @Test
+    void everyRefusalIsAGLDbException() {
+        dev.graphlink.data.nativew.client.GLDbException emptyFilter = assertThrows(
+                dev.graphlink.data.nativew.client.GLDbException.class, () -> natives.mutations.purgeBefore(null));
+        assertEquals(dev.graphlink.data.nativew.client.GLDbErrorKind.INVALID_ARGUMENT, emptyFilter.getKind());
+
+        String id = complex.mutations.createOrder(OrderInput.builder().customerId("65f100000000000000000001")
+                .createdAt("2026-01-01T10:00:00Z").state(OrderState.DRAFT)
+                .lines(Collections.singletonList(LineInput.builder().sku("A1").qty(1).price("10.00").build())).build());
+        OrderPatch emptyElementPatch = new OrderPatch().linesUpdate(
+                new GlLineInputListRequiredUpdate().update(new GlLineEdit(new LineFilter().sku("A1"), new LinePatch())));
+        dev.graphlink.data.complex.client.GLDbException emptyPatch = assertThrows(
+                dev.graphlink.data.complex.client.GLDbException.class,
+                () -> complex.mutations.updateOrders(new OrderFilter().id(id), emptyElementPatch));
+        assertEquals(dev.graphlink.data.complex.client.GLDbErrorKind.INVALID_ARGUMENT, emptyPatch.getKind());
+
+        database.getCollection("users").insertMany(java.util.Arrays.asList(new Document(), new Document()));
+        GLDbException twoResults = assertThrows(GLDbException.class, () -> users.queries.findUser(new UserFilter()));
+        assertEquals(GLDbErrorKind.DECODE, twoResults.getKind());
+    }
+
+    @Test
+    void aLongBeyond64BitsIsRefused() {
+        BigInteger beyond = BigInteger.ONE.shiftLeft(63);
+        assertEquals(GLDbErrorKind.INVALID_ARGUMENT, assertThrows(GLDbException.class, () -> GLStore.wide(beyond)).getKind());
+        assertEquals(GLDbErrorKind.INVALID_ARGUMENT,
+                assertThrows(GLDbException.class, () -> GLStore.wide(beyond.negate().subtract(BigInteger.ONE))).getKind());
+    }
+
+    @Test
+    void aFailedNativeWriteIsDatabase() {
+        database.getCollection("counters").insertOne(new Document("_id", 1).append("hits", "many"));
+        dev.graphlink.data.complex.client.GLDbException error = assertThrows(
+                dev.graphlink.data.complex.client.GLDbException.class, () -> complex.mutations.incCounterHitsLiteral(1));
+        assertEquals(dev.graphlink.data.complex.client.GLDbErrorKind.DATABASE, error.getKind());
+        assertTrue(error.getCause() instanceof MongoException);
     }
 }

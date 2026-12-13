@@ -1,4 +1,5 @@
 import 'package:data_store_tests/clients/complex.dart' as complex;
+import 'package:data_store_tests/clients/nativew.dart' as nativew;
 import 'package:data_store_tests/clients/users.dart';
 import 'package:mongo_dart/mongo_dart.dart' hide State;
 import 'package:test/test.dart';
@@ -19,11 +20,13 @@ void main() {
   late Db db;
   late GraphLinkDataClient users;
   late complex.GraphLinkDataClient counters;
+  late nativew.GraphLinkDataClient natives;
 
   setUp(() async {
     db = await connect('graphlink_dart_errors');
     users = GraphLinkDataClient(GLMongoAdapter(db));
     counters = complex.GraphLinkDataClient(complex.GLMongoAdapter(db));
+    natives = nativew.GraphLinkDataClient(nativew.GLMongoAdapter(db));
   });
 
   test('a duplicate key is DUPLICATE_KEY with the driver error as cause', () async {
@@ -51,6 +54,41 @@ void main() {
     final client = GraphLinkDataClient(GLMongoAdapter(closed));
     final error = await failure(() => client.queries.findUsers());
     expect(error.kind, GLDbErrorKind.database);
+    expect(error.cause, isNotNull);
+  });
+
+  test('every refusal is a GLDbException', () async {
+    final emptyFilter = await failure(() => natives.mutations.purgeBefore());
+    expect(emptyFilter.kind, nativew.GLDbErrorKind.invalidArgument);
+
+    final id = await counters.mutations.createOrder(
+        document: complex.OrderInput(
+            customerId: '65f100000000000000000001',
+            createdAt: '2026-01-01T10:00:00Z',
+            state: complex.OrderState.draft,
+            lines: const [complex.LineInput(sku: 'A1', qty: 1, price: '10.00')]));
+    final emptyPatch = await failure(() => counters.mutations.updateOrders(
+        filter: complex.OrderFilter(id: id),
+        patch: const complex.OrderPatch(
+            linesUpdate: complex.GlLineInputListRequiredUpdate(
+                update: complex.GlLineEdit(filter: complex.LineFilter(sku: 'A1'), patch: complex.LinePatch())))));
+    expect(emptyPatch.kind, complex.GLDbErrorKind.invalidArgument);
+
+    await db.collection('users').insertMany([<String, dynamic>{}, <String, dynamic>{}]);
+    final twoResults = await failure(() => users.queries.findUser(filter: const UserFilter()));
+    expect(twoResults.kind, GLDbErrorKind.decode);
+  });
+
+  test('a Long beyond 64 bits is refused', () {
+    for (final value in ['9223372036854775808', '-9223372036854775809']) {
+      expect(() => GLStore.wide(value), throwsA(isA<GLDbException>().having((e) => e.kind, 'kind', GLDbErrorKind.invalidArgument)));
+    }
+  });
+
+  test('a failed native write is DATABASE', () async {
+    await db.collection('counters').insertOne({'_id': 1, 'hits': 'many'});
+    final error = await failure(() => counters.mutations.incCounterHitsLiteral(id: 1));
+    expect(error.kind, complex.GLDbErrorKind.database);
     expect(error.cause, isNotNull);
   });
 }

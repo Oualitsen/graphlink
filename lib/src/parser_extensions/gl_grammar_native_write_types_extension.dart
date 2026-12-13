@@ -7,11 +7,19 @@ import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 
 const _numbers = {'Int', 'Long', 'Float'};
-const _taggedValues = {r'$oid', r'$date', r'$numberDecimal', r'$numberLong'};
+const _taggedValues = {r'$oid', r'$date', r'$numberDecimal', r'$numberLong', r'$numberInt', r'$numberDouble'};
 const _strings = {'String', 'ID'};
 final _positionalStep = RegExp(r'^(\d+|\$|\$\[[A-Za-z0-9]*\])$');
+
+class _Reach {
+  final String path;
+  final GLTypeDefinition type;
+
+  const _Reach(this.path, this.type);
+}
 
 class _Target {
   final GLTypeDefinition owner;
@@ -30,14 +38,23 @@ class _Target {
 extension GLGrammarNativeWriteTypesExtension on GLParser {
   /// A native write must leave documents every read can decode: it may not remove or null a required stored field,
   /// nor store a value of another type than the field declares.
-  void requireReadableNativeWrite(GLField field, GLTypeDefinition entity, Object? update, Never Function(String) fail) {
-    _NativeWriteTypes(this, field, entity, fail).update(update);
+  ///
+  /// Returns the store tag each argument slot is written with when it is not the tag of the argument's own type: an `Int`
+  /// argument written to a `Long` field is stored as `wide`.
+  Map<String, GLStoreTag> requireReadableNativeWrite(
+      GLField field, GLTypeDefinition entity, Object? update, Never Function(String) fail) {
+    final check = _NativeWriteTypes(this, field, entity, fail)..update(update);
+    return check.slotTags;
   }
 
-  /// The update with every whole number written to a `Long` field as `{"$numberLong": "<n>"}`, so that every language
-  /// stores 64 bits, whatever integer width its driver picks for a bare number.
-  Object? tagLongLiterals(GLField field, GLTypeDefinition entity, Object? update) =>
+  /// The update with every number literal written as the tag of its field (`$numberInt`, `$numberLong`, `$numberDouble`),
+  /// so that every language stores the same BSON type, whatever a driver picks for a bare number.
+  Object? tagNumberLiterals(GLField field, GLTypeDefinition entity, Object? update) =>
       _NativeWriteTypes(this, field, entity, (message) => throw StateError(message)).tagged(update);
+
+  /// The filter of an upsert with its bare equalities tagged like the update: an upsert copies them into the new document.
+  Object? tagUpsertFilter(GLField field, GLTypeDefinition entity, Object? filter) =>
+      _NativeWriteTypes(this, field, entity, (message) => throw StateError(message)).taggedFilter(filter);
 }
 
 class _NativeWriteTypes {
@@ -47,6 +64,10 @@ class _NativeWriteTypes {
   final Never Function(String) fail;
 
   _NativeWriteTypes(this.grammar, this.field, this.entity, this.fail);
+
+  final _written = <String>[];
+  final slotTags = <String, GLStoreTag>{};
+  final _slotTargets = <String, String>{};
 
   void update(Object? update) {
     if (update is Map && !_isSlot(update)) {
@@ -62,7 +83,64 @@ class _NativeWriteTypes {
         }
       }
     }
+    _requireReachablePaths();
   }
+
+  void _requireReachablePaths() {
+    final siblings = <String, Set<String>>{};
+    final checks = <String, _Reach>{};
+    for (final path in _written) {
+      final steps = path.split('.');
+      var owner = entity;
+      GLField? current;
+      var element = false;
+      for (var i = 0; i < steps.length; i++) {
+        final step = steps[i];
+        if (RegExp(r'^\d+$').hasMatch(step)) {
+          fail("'$path' writes by index, which pads the list with null or makes an object of a missing list: "
+              'use \$[e] with arrayFilters, or \$');
+        }
+        if (_positionalStep.hasMatch(step)) {
+          if (current == null || !current.type.isList) break;
+          element = true;
+          continue;
+        }
+        if (current != null) {
+          if (current.type.isList && !element) break;
+          final next = grammar.types[current.type.firstType.token];
+          if (next == null) break;
+          if (!element && !current.type.isList) {
+            final parent = steps.take(i).join('.');
+            if (current.type.nullable) {
+              siblings.putIfAbsent(parent, () => {}).add(step);
+              checks.putIfAbsent(parent, () => _Reach(path, next));
+            }
+          }
+          owner = next;
+        }
+        final found = grammar
+            .storedFieldsOf(owner)
+            .where((f) => grammar.columnsPrefixOf(f) == null && grammar.storedNameOf(f) == step);
+        if (found.isEmpty) break;
+        current = found.first;
+        element = false;
+      }
+    }
+    for (final entry in checks.entries) {
+      final path = entry.value.path;
+      final type = entry.value.type;
+      for (final stored in grammar.storedFieldsOf(type)) {
+        if (grammar.columnsPrefixOf(stored) != null || stored.type.nullable) continue;
+        if (!siblings[entry.key]!.contains(grammar.storedNameOf(stored))) {
+          final name = entry.key.split('.').last;
+          fail("'$path' would create ${entry.key} without ${type.token}.${stored.name.token} when $name is missing: "
+              'write the whole object {"$name": {...}}');
+        }
+      }
+    }
+  }
+
+  void _write(String path) => _written.add(path);
 
   Object? tagged(Object? update) {
     if (update is Map && !_isSlot(update)) {
@@ -81,6 +159,25 @@ class _NativeWriteTypes {
       ];
     }
     return update;
+  }
+
+  Object? taggedFilter(Object? filter) {
+    if (filter is! Map || _isSlot(filter)) return filter;
+    return {
+      for (final entry in filter.entries)
+        entry.key as String: _taggedEquality(entry.key as String, entry.value)
+    };
+  }
+
+  Object? _taggedEquality(String key, Object? value) {
+    if (key == r'$and' && value is List) return [for (final part in value) taggedFilter(part)];
+    if (key.startsWith(r'$')) return value;
+    final target = _resolve(key);
+    if (target == null) return value;
+    if (value is Map && !_isSlot(value) && value.keys.any((k) => (k as String).startsWith(r'$'))) {
+      return value.containsKey(r'$eq') ? {...value, r'$eq': _tag(value[r'$eq'], target.type)} : value;
+    }
+    return _tag(value, target.type);
   }
 
   Object? _taggedOperator(String name, Object? value) {
@@ -117,6 +214,8 @@ class _NativeWriteTypes {
     if (type.isList) return value is List ? [for (final element in value) _tag(element, type.inlineType)] : value;
     final token = type.firstType.token;
     if (value is int && token == 'Long') return {r'$numberLong': value.toString()};
+    if (value is int && token == 'Int') return {r'$numberInt': value.toString()};
+    if (value is num && token == 'Float') return {r'$numberDouble': value.toString()};
     final embedded = grammar.types[token];
     if (value is Map && embedded != null && !_isExpression(value)) {
       return {
@@ -144,7 +243,12 @@ class _NativeWriteTypes {
         }
         return;
       case r'$rename':
-        _eachKey(value, (path, target, destination) {
+        if (value is Map && !_isSlot(value)) {
+          for (final destination in value.values) {
+            if (destination is String) _write(destination);
+          }
+        }
+        _eachKey(value, writes: false, (path, target, destination) {
           _remove(path);
           final moved = destination is String ? _resolve(destination) : null;
           if (moved != null && !target.element && !moved.element && !_fits(target.field.type, moved.field.type, <String>{})) {
@@ -163,7 +267,7 @@ class _NativeWriteTypes {
       case r'$pull':
       case r'$pullAll':
       case r'$pop':
-        _eachKey(value, (path, target, one) {
+        _eachKey(value, writes: false, (path, target, one) {
           if (target.element || !target.field.type.isList) {
             fail("'$path' is ${target.label}, which is not a list: $name needs a list field");
           }
@@ -220,10 +324,11 @@ class _NativeWriteTypes {
     }
   }
 
-  void _eachKey(Object? keys, void Function(String path, _Target target, Object? value) check) {
+  void _eachKey(Object? keys, void Function(String path, _Target target, Object? value) check, {bool writes = true}) {
     if (keys is! Map || _isSlot(keys)) return;
     for (final entry in keys.entries) {
       final target = _resolve(entry.key as String);
+      if (writes) _write(entry.key as String);
       if (target != null) check(entry.key as String, target, entry.value);
     }
   }
@@ -275,9 +380,13 @@ class _NativeWriteTypes {
   String? _misfit(Object? value, GLType type, bool expression) {
     if (value == null) return type.nullable ? null : 'null would leave a required field null, which no read can decode';
     if (_isSlot(value)) {
-      final slot = _slotType((value as Map)[glSlotKey]);
-      if (slot == null || _fits(slot, type, <String>{})) return null;
-      return "the slot '${value[glSlotKey]}' (${_describe(slot)}) does not fit";
+      final name = (value as Map)[glSlotKey];
+      final slot = _slotType(name);
+      if (slot == null || _fits(slot, type, <String>{})) {
+        _noteSlot(name, slot, type);
+        return null;
+      }
+      return "the slot '$name' (${_describe(slot)}) does not fit";
     }
     if (type.isList) {
       if (value is! List) return expression && _isExpression(value) ? null : 'a list is expected';
@@ -295,7 +404,15 @@ class _NativeWriteTypes {
           : 'a string is expected, got ${_kind(value)}';
     }
     if (token == 'Long' && value is Map && value.containsKey(r'$numberLong')) return null;
-    if (token == 'Int' || token == 'Long') return value is int ? null : 'a whole number is expected, got ${_kind(value)}';
+    if (token == 'Int' && value is Map && value.containsKey(r'$numberInt')) return null;
+    if (token == 'Float' && value is Map && value.containsKey(r'$numberDouble')) return null;
+    if (token == 'Int') {
+      if (value is! int) return 'a whole number is expected, got ${_kind(value)}';
+      return value >= -2147483648 && value <= 2147483647
+          ? null
+          : '$value does not fit 32 bits: declare the field as Long, or write a number between -2147483648 and 2147483647';
+    }
+    if (token == 'Long') return value is int ? null : 'a whole number is expected, got ${_kind(value)}';
     if (token == 'Float') return value is num ? null : 'a number is expected, got ${_kind(value)}';
     if (token == 'Boolean') return value is bool ? null : 'a boolean is expected, got ${_kind(value)}';
     final enumeration = grammar.enums[token];
@@ -343,24 +460,49 @@ class _NativeWriteTypes {
     for (final inputField in input.fields) {
       final name = grammar.storedNameOf(inputField);
       final stored = grammar.storedFieldsOf(entity).where((f) => grammar.columnsPrefixOf(f) == null && grammar.storedNameOf(f) == name);
-      if (stored.isNotEmpty && !_fits(inputField.type, stored.first.type, <String>{})) {
+      if (stored.isNotEmpty && !_fits(inputField.type, stored.first.type, <String>{}, strict: true)) {
         fail("the input ${input.token} writes '$name' as ${_describe(inputField.type)}, and "
             '${entity.token}.${stored.first.name.token} is ${_describe(stored.first.type)}');
       }
     }
   }
 
-  /// Whether a value of type [from] can be stored in a field of type [to].
-  bool _fits(GLType from, GLType to, Set<String> visiting) {
+  void _noteSlot(Object? name, GLType? from, GLType to) {
+    if (name is! String || from == null) return;
+    final target = to.firstType.token;
+    final source = from.firstType.token;
+    if (!_numbers.contains(target) || !_numbers.contains(source)) return;
+    final previous = _slotTargets[name];
+    if (previous != null && previous != target) {
+      fail("the slot '$name' is written to a $previous and to a $target field, which store different number types: "
+          'use one argument per field type');
+    }
+    _slotTargets[name] = target;
+    if (source == target) return;
+    if (name.contains('.')) {
+      fail("the slot '$name' is $source and is written to a $target field, which would store another number type: "
+          'declare it as $target');
+    }
+    slotTags[name] = target == 'Long'
+        ? GLStoreTag.wide
+        : target == 'Float'
+            ? GLStoreTag.real
+            : GLStoreTag.whole;
+  }
+
+  /// Whether a value of type [from] can be stored in a field of type [to]. A [strict] fit keeps the number type, for the
+  /// values of an input, which are stored as they are declared.
+  bool _fits(GLType from, GLType to, Set<String> visiting, {bool strict = false}) {
     if (from.isList != to.isList) return false;
     if (from.isList) {
       if (from.inlineType.nullable && !to.inlineType.nullable) return false;
-      return _fits(from.inlineType, to.inlineType, visiting);
+      return _fits(from.inlineType, to.inlineType, visiting, strict: strict);
     }
     final a = from.firstType.token;
     final b = to.firstType.token;
     if (a == b) return true;
     if (_strings.contains(a) && _strings.contains(b)) return true;
+    if (strict && _numbers.contains(a) && _numbers.contains(b)) return false;
     if (a == 'Int' && (b == 'Long' || b == 'Float')) return true;
     if (a == 'Long' && b == 'Float') return true;
     final input = grammar.inputs[a];
@@ -373,7 +515,7 @@ class _NativeWriteTypes {
       if (stored.isEmpty) continue;
       given.add(name);
       if (inputField.type.nullable && !stored.first.type.nullable) return false;
-      if (!_fits(inputField.type, stored.first.type, visiting)) return false;
+      if (!_fits(inputField.type, stored.first.type, visiting, strict: true)) return false;
     }
     return grammar.storedFieldsOf(embedded).every(
         (f) => grammar.columnsPrefixOf(f) != null || f.type.nullable || given.contains(grammar.storedNameOf(f)));

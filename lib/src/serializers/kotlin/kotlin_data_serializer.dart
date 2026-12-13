@@ -551,7 +551,8 @@ class KotlinDataSerializer {
         ? grammar.idFieldOf(projection.operation.entity)
         : GLField(name: argument.tokenInfo, type: argument.type, arguments: [], directives: []);
     return serializer.inStoreForm(
-        () => serializer.forField(field, () => serializer.toJsonExpr(argument.type, name, context: null)));
+        () => serializer.forField(field, () => serializer.toJsonExpr(argument.type, name, context: null),
+            tag: projection.operation.native?.tagOf(argument)));
   }
 
   List<String> _bindNative(GLDataProjection projection) => [
@@ -632,7 +633,7 @@ class KotlinDataSerializer {
 
   List<String> _decodeFirst(GLDataProjection projection, String type, String documents, String tooMany) => [
         _utils.constDecl('documents', 'GLDbBinder.documents(result)'),
-        _throwIf('documents.size > 1', 'IllegalStateException', '${methodName(projection)}: $tooMany'),
+        _throwIf('documents.size > 1', 'GLDbException.decode', '${methodName(projection)}: $tooMany'),
         'return ${_utils.ternaryOp(condition: 'documents.isEmpty()', positiveStatement: 'null', negativeStatement: '$type.fromStore($documents[0])')}',
       ];
 

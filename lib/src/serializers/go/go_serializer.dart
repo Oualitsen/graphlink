@@ -464,8 +464,8 @@ class GoSerializer extends GLSerializer {
     }
   }
 
-  T _forField<T>(GLField field, T Function() build) {
-    _tag = _storing ? grammar.storeTagOf(field) : null;
+  T _forField<T>(GLField field, T Function() build, {GLStoreTag? tag}) {
+    _tag = _storing ? tag ?? grammar.storeTagOf(field) : null;
     try {
       return build();
     } finally {
@@ -650,15 +650,15 @@ class GoSerializer extends GLSerializer {
   String fromJsonExpr(GLType type, String json, {int depth = 0, GLImportSink? context}) => '${_decoder(type)}($json)';
 
   /// The encoder of [type] in store form, with the tag of [field]; null when the value is stored as it is.
-  String? storeEncoder(GLType type, {GLField? field}) => _inStore(field, () => _encoder(type));
+  String? storeEncoder(GLType type, {GLField? field, GLStoreTag? tag}) => _inStore(field, () => _encoder(type), tag: tag);
 
   /// The decoder of [type] in store form, with the tag of [field].
   String storeDecoder(GLType type, {GLField? field}) => _inStore(field, () => _decoder(type));
 
-  T _inStore<T>(GLField? field, T Function() build) {
+  T _inStore<T>(GLField? field, T Function() build, {GLStoreTag? tag}) {
     _storing = true;
     try {
-      return field == null ? build() : _forField(field, build);
+      return field == null ? build() : _forField(field, build, tag: tag);
     } finally {
       _storing = false;
     }

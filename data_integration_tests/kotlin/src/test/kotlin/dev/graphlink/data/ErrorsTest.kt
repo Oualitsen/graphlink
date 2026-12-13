@@ -2,7 +2,16 @@ package dev.graphlink.data
 
 import com.mongodb.MongoException
 import com.mongodb.kotlin.client.coroutine.MongoClient
+import dev.graphlink.data.complex.enums.OrderState
 import dev.graphlink.data.complex.inputs.CounterInput
+import dev.graphlink.data.complex.inputs.GlLineEdit
+import dev.graphlink.data.complex.inputs.GlLineInputListRequiredUpdate
+import dev.graphlink.data.complex.inputs.LineFilter
+import dev.graphlink.data.complex.inputs.LineInput
+import dev.graphlink.data.complex.inputs.LinePatch
+import dev.graphlink.data.complex.inputs.OrderFilter
+import dev.graphlink.data.complex.inputs.OrderInput
+import dev.graphlink.data.complex.inputs.OrderPatch
 import dev.graphlink.data.users.client.GLDbErrorKind
 import dev.graphlink.data.users.client.GLDbException
 import dev.graphlink.data.users.client.GLStore
@@ -13,6 +22,7 @@ import org.bson.Document
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import java.math.BigInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -21,6 +31,7 @@ class ErrorsTest {
     private val database = Mongo.database("graphlink_kotlin_errors")
     private val users = dev.graphlink.data.users.client.GraphLinkDataClient(dev.graphlink.data.users.adapters.GLMongoAdapter(database))
     private val complex = dev.graphlink.data.complex.client.GraphLinkDataClient(dev.graphlink.data.complex.adapters.GLMongoAdapter(database))
+    private val natives = dev.graphlink.data.nativew.client.GraphLinkDataClient(dev.graphlink.data.nativew.adapters.GLMongoAdapter(database))
 
     @BeforeEach
     fun empty() = io { database.drop() }
@@ -63,5 +74,41 @@ class ErrorsTest {
         } finally {
             unreachable.close()
         }
+    }
+
+    @Test
+    fun everyRefusalIsAGLDbException() = io {
+        val emptyFilter = assertThrows<dev.graphlink.data.nativew.client.GLDbException> { runBlocking { natives.mutations.purgeBefore(null) } }
+        assertEquals(dev.graphlink.data.nativew.client.GLDbErrorKind.INVALID_ARGUMENT, emptyFilter.kind)
+
+        val id = complex.mutations.createOrder(
+            OrderInput(
+                customerId = "65f100000000000000000001", createdAt = "2026-01-01T10:00:00Z", state = OrderState.DRAFT,
+                lines = listOf(LineInput(sku = "A1", qty = 1, price = "10.00"))))
+        val emptyElementPatch = OrderPatch(
+            linesUpdate = GlLineInputListRequiredUpdate(update = GlLineEdit(filter = LineFilter(sku = "A1"), patch = LinePatch())))
+        val emptyPatch = assertThrows<dev.graphlink.data.complex.client.GLDbException> {
+            runBlocking { complex.mutations.updateOrders(OrderFilter(id = id), emptyElementPatch) }
+        }
+        assertEquals(dev.graphlink.data.complex.client.GLDbErrorKind.INVALID_ARGUMENT, emptyPatch.kind)
+
+        database.getCollection("users", Document::class.java).insertMany(listOf(Document(), Document()))
+        val twoResults = assertThrows<GLDbException> { runBlocking { users.queries.findUser(UserFilter()) } }
+        assertEquals(GLDbErrorKind.DECODE, twoResults.kind)
+    }
+
+    @Test
+    fun aLongBeyond64BitsIsRefused() {
+        val beyond = BigInteger.ONE.shiftLeft(63)
+        assertEquals(GLDbErrorKind.INVALID_ARGUMENT, assertThrows<GLDbException> { GLStore.wide(beyond) }.kind)
+        assertEquals(GLDbErrorKind.INVALID_ARGUMENT, assertThrows<GLDbException> { GLStore.wide(beyond.negate() - BigInteger.ONE) }.kind)
+    }
+
+    @Test
+    fun aFailedNativeWriteIsDatabase() = io {
+        database.getCollection("counters", Document::class.java).insertOne(Document("_id", 1).append("hits", "many"))
+        val error = assertThrows<dev.graphlink.data.complex.client.GLDbException> { runBlocking { complex.mutations.incCounterHitsLiteral(1) } }
+        assertEquals(dev.graphlink.data.complex.client.GLDbErrorKind.DATABASE, error.kind)
+        assertTrue(error.cause is MongoException)
     }
 }

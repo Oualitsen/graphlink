@@ -153,6 +153,9 @@ void main() {
     };
     final cases = jsonDecode(File('data_integration_tests/cases/binder_cases.json').readAsStringSync()) as Map;
     for (final testCase in cases['commands'] as List) {
+      if ((testCase['plan'] as Map).containsKey('native')) {
+        continue;
+      }
       expect(generated, contains(jsonEncode(_sorted(testCase['plan']))), reason: testCase['name'] as String);
     }
   });

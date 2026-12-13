@@ -189,13 +189,14 @@ Each of these fails in the generated code, before the database is called.
 - **Batch inserts.** `createX([...])` inserts in order and cannot be undone without a transaction. When one document fails, the
   error (`GLDbException` with `written`, `getWritten()` in Java, `GLDbError.Written` in Go) holds the ids already written.
 - **Errors.** Every refusal and failure of the data layer is one type, `GLDbException` (`GLDbError` in Go), with a kind:
-  `INVALID_ARGUMENT` (refused before the database: empty filter, a bad value, in `toStore` too), `DECODE` (a stored
+  `INVALID_ARGUMENT` (refused before the database: empty filter, a bad value, in `toStore` too; an `Int` beyond 32 bits and a `Long` beyond 64 bits), `DECODE` (a stored
   document or value cannot be read, in `fromStore` too), `DUPLICATE_KEY` (a unique key refused the write) and `DATABASE`
   (any other driver error). The driver's own error is the cause, so you can handle a duplicate without importing the
   driver: `e.kind == DUPLICATE_KEY` (`e.getKind()` in Java, `e.kind` in Dart as `GLDbErrorKind.duplicateKey`, `errors.As`
   and `Kind` in Go). The type keeps its old parent (`IllegalArgumentException` in Java and Kotlin, `ValueError` in Python,
-  `Error` in TypeScript, `FormatException` in Dart), so existing `catch` blocks still work. Swift's store is not
-  changed: it throws `GraphLinkDecodeError`.
+  `Error` in TypeScript, `FormatException` in Dart), so existing `catch` blocks still work. A query that returns one document
+  and matches more than one is `DECODE`: the stored data does not fit the declared result. Swift's store is not
+  changed: it throws `GraphLinkDecodeError`, and it does not check the range of an `Int`.
 - **Stored values.** A field stored with the wrong type fails with the entity and field (`User.name is a Integer in the stored
   document ...`). A whole number stored as a double (`2.0`) reads as an integer; one with a fraction does not. Every
   read error names the entity and the field, a date stored as text and an `Int` beyond 32 bits included. A decimal
@@ -304,10 +305,29 @@ written to an embedded field needs the embedded type's required fields). A null 
 `[String]` argument does not fit `[String!]`, and an input field `sku: String` does not fit a required `Item.sku`. A key
 that names no stored field stays allowed.
 
-A whole number written to a `Long` field is stored as a 64-bit integer in every language: `glink` rewrites `"hits": 5` to
-`{"$numberLong": "5"}` in `$set`, `$setOnInsert`, `$min`, `$max`, `$inc`, `$mul`, `$push`, `$addToSet`, `$pullAll`, in an
-embedded document and in the literals of a pipeline update. Write the tag yourself when you prefer; both are the same.
-An expression, a filter and a field of another type are left as written. An argument of type `Long` is already 64-bit.
+A number written in a native command is stored as the BSON type of its field in every language: `glink` rewrites a literal on
+an `Int` field to `{"$numberInt": "5"}`, on a `Long` field to `{"$numberLong": "5"}` and on a `Float` field to
+`{"$numberDouble": "5"}`, in `$set`, `$setOnInsert`, `$min`, `$max`, `$inc`, `$mul`, `$push`, `$addToSet`, `$pullAll`, in an
+embedded document and in the literals of a pipeline update. A literal beyond 32 bits on an `Int` field is refused. Write the
+tag yourself when you prefer; both are the same. An expression, a filter and a field of another type are left as written.
+The bare equalities of an upsert filter are tagged the same way, because an upsert copies them into the inserted document.
+
+An argument is stored by the type of the field it is written to: an `Int` argument written to a `Long` field is a 64-bit
+integer. An argument written to fields of two number types (`{"$set": {"hits": n, "age": n}}`) is refused: use one argument per
+field type. An input (or a dotted argument) whose number member has another type than the field is refused too: declare it
+with the type of the field.
+
+A write through a dotted path must leave a document every read can decode, so `glink` refuses:
+
+- a path with an index step (`items.3`, `items.2.sku`): it pads the list with `null`, or makes an object of a missing list. Use
+  `$[e]` with `arrayFilters`, or `$`; they reach only existing elements.
+- a path through a nullable embedded object (`stats.hits` when `stats: Stats` is nullable) when the same update does not
+  write every required field of `Stats` under it: the object would be created without them. Write `stats.hits` and
+  `stats.label` together, or write the whole object. A required embedded field is always there, so it is not refused.
+
+Inside a native command, every tag is checked when `glink` runs: `$date` is RFC 3339 with an offset (or a `$numberLong` of
+milliseconds), `$oid` is 24 hexadecimal digits, `$numberDecimal` a decimal number, `$numberInt` a whole number in 32 bits,
+`$numberLong` in 64 bits and `$numberDouble` a finite number. An argument is checked when the call runs.
 
 A pipeline update cannot use `$project` (it removes the fields it leaves out), and `$unset` of a list element (`items.0`)
 is refused when the elements are non-null, because MongoDB leaves `null` there: use `$pull`. A literal must be a value of

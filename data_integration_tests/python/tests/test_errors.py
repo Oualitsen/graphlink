@@ -7,12 +7,18 @@ from clients.complex.adapters.gl_mongo_adapter import GLMongoAdapter as ComplexA
 from clients.complex.client.graph_link_data import GLDbException as ComplexException
 from clients.complex.client.graph_link_data_client import GraphLinkDataClient as ComplexClient
 from clients.complex.inputs.counter_input import CounterInput
+from clients.complex.inputs.order_filter import OrderFilter
+from clients.complex.inputs.order_input import OrderInput
+from clients.complex.inputs.order_patch import OrderPatch
 from clients.users.adapters.gl_mongo_adapter import GLMongoAdapter
 from clients.users.client.graph_link_data import GLDbErrorKind, GLDbException
 from clients.users.client.graph_link_data_client import GraphLinkDataClient
 from clients.users.client.graph_link_store import GLStore
 from clients.users.inputs.user_filter import UserFilter
 from clients.users.inputs.user_patch import UserPatch
+from clients.nativew.adapters.gl_mongo_adapter import GLMongoAdapter as NativeAdapter
+from clients.nativew.client.graph_link_data import GLDbException as NativeException
+from clients.nativew.client.graph_link_data_client import GraphLinkDataClient as NativeClient
 from tests.mongo import connect
 
 
@@ -24,6 +30,7 @@ class ErrorsTest(unittest.TestCase):
         cls.mongo, cls.database = connect("graphlink_py_errors")
         cls.users = GraphLinkDataClient(GLMongoAdapter(cls.database))
         cls.complex = ComplexClient(ComplexAdapter(cls.database))
+        cls.natives = NativeClient(NativeAdapter(cls.database))
 
     @classmethod
     def tearDownClass(cls):
@@ -64,5 +71,36 @@ class ErrorsTest(unittest.TestCase):
                 users.queries.find_users(None)
         finally:
             unreachable.close()
+        self.assertEqual(GLDbErrorKind.DATABASE, raised.exception.kind)
+        self.assertIsInstance(raised.exception.__cause__, PyMongoError)
+
+    def test_every_refusal_is_a_gl_db_exception(self):
+        with self.assertRaises(NativeException) as empty_filter:
+            self.natives.mutations.purge_before(None)
+        self.assertEqual(GLDbErrorKind.INVALID_ARGUMENT, empty_filter.exception.kind)
+
+        order = self.complex.mutations.create_order(OrderInput.model_validate({
+            "customerId": "65f100000000000000000001", "createdAt": "2026-01-01T10:00:00Z", "state": "DRAFT",
+            "lines": [{"sku": "A1", "qty": 1, "price": "10.00"}]}))
+        with self.assertRaises(ComplexException) as empty_patch:
+            self.complex.mutations.update_orders(OrderFilter(id=order), OrderPatch.model_validate(
+                {"lines": {"update": {"filter": {"sku": "A1"}, "patch": {}}}}))
+        self.assertEqual(GLDbErrorKind.INVALID_ARGUMENT, empty_patch.exception.kind)
+
+        self.database["users"].insert_many([{}, {}])
+        with self.assertRaises(GLDbException) as two_results:
+            self.users.queries.find_user(UserFilter())
+        self.assertEqual(GLDbErrorKind.DECODE, two_results.exception.kind)
+
+    def test_a_long_beyond_64_bits_is_refused(self):
+        for value in (2**63, -(2**63) - 1):
+            with self.assertRaises(GLDbException) as raised:
+                GLStore.wide(value)
+            self.assertEqual(GLDbErrorKind.INVALID_ARGUMENT, raised.exception.kind)
+
+    def test_a_failed_native_write_is_database(self):
+        self.database["counters"].insert_one({"_id": 1, "hits": "many"})
+        with self.assertRaises(ComplexException) as raised:
+            self.complex.mutations.inc_counter_hits_literal(1)
         self.assertEqual(GLDbErrorKind.DATABASE, raised.exception.kind)
         self.assertIsInstance(raised.exception.__cause__, PyMongoError)

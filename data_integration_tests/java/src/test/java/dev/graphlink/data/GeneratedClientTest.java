@@ -123,7 +123,7 @@ class GeneratedClientTest {
     void findsOne() {
         assertEquals("bob", client.queries.findUser(new UserFilter().name("bob")).getName());
         assertNull(client.queries.findUser(new UserFilter().name("nobody")));
-        assertThrows(IllegalStateException.class, () -> client.queries.findUser(new UserFilter()));
+        assertThrows(dev.graphlink.data.users.client.GLDbException.class, () -> client.queries.findUser(new UserFilter()));
         assertEquals("joe", client.queries.findUser(new UserFilter(),
                 new GLFindUserOptions().sort(GlUserSortField.AGE, GlSortDirection.ASC)).getName());
     }

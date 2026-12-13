@@ -118,7 +118,7 @@ def _equalities(filter: Optional[Doc]) -> Any:
             for part in value:
                 yield from _equalities(part)
         elif not key.startswith("$"):
-            tag = isinstance(value, dict) and len(value) == 1 and next(iter(value)) in ("$oid", "$date", "$numberDecimal", "$numberLong")
+            tag = isinstance(value, dict) and len(value) == 1 and next(iter(value)) in ("$oid", "$date", "$numberDecimal", "$numberLong", "$numberInt", "$numberDouble")
             operators = isinstance(value, dict) and not tag and len(value) > 0 and all(name.startswith("$") for name in value)
             if not operators or value.get("$eq") is not None:
                 yield key
@@ -693,6 +693,10 @@ def _to_bson(value: Any) -> Any:
             return Decimal128(content)
         if tag == "$numberLong":
             return Int64(int(content))
+        if tag == "$numberInt":
+            return int(content)
+        if tag == "$numberDouble":
+            return float(content)
     return {key: _to_bson(item) for key, item in value.items()}
 
 

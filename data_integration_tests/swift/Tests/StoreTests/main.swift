@@ -68,10 +68,12 @@ private func wire(_ value: Doc) throws -> Doc {
     untagLong(try GraphLinkJson.decode(GraphLinkJson.encode(value))) as! Doc
 }
 
-/// A Long tag reads as its number, as the driver returns it.
+/// A number tag reads as its number, as the driver returns it.
 private func untagLong(_ value: Any?) -> Any? {
     if let map = value as? [String: Any?] {
         if map.count == 1, let text = map["$numberLong"] as? String, let number = Int64(text) { return number }
+        if map.count == 1, let text = map["$numberInt"] as? String, let number = Int64(text) { return number }
+        if map.count == 1, let text = map["$numberDouble"] as? String, let number = Double(text) { return number }
         return map.mapValues { untagLong($0) }
     }
     if let list = value as? [Any?] { return list.map { untagLong($0) } }

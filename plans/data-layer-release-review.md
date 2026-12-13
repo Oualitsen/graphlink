@@ -4,7 +4,46 @@ Goal: one release strong enough for production. The same probes were written for
 MongoDB (Swift has no MongoDB suite). Each failing test is a bug or a missing guard. Fix the generator and the test turns
 green. Do not change the test, except where a decision below says so.
 
-Round 1 (below "Round 1") is fixed: every language's full suite passed before round 2 started. Rounds 2, 3 and 4 are fixed too.
+Round 1 (below "Round 1") is fixed: every language's full suite passed before round 2 started. Rounds 2, 3, 4 and 5 are fixed too.
+
+# Round 6 (hardening)
+
+Implementation plan: `plans/data-layer-round6.md`. Round 5 (#659), the Long tag (#660, #661) and the unification
+U1 to U3 (#663, #664) are merged. This round probes what came after round 5.
+
+## What was done
+
+- Probes by generation (scratch schemas), reading the generated TypeScript, `mongosh` on MongoDB 7, and short
+  throwaway runs of the generated TypeScript and Python clients (removed afterwards). No test was added to the repo:
+  the plan names each test.
+- `make parity` passes.
+
+## Findings
+
+| # | Finding | Severity |
+|---|---|---|
+| R6-1 | A native write on a dotted path (`stats.hits`, `items.3`, `items.2.sku`, `$rename` into `stats.label`) creates a partial embedded object, a list padded with null, or an object in place of a list: no read can decode the document | High |
+| R6-2 | TypeScript stores a whole-number `Float` (`ratio: 2`) as int32 (measured); a native whole literal or `Int` argument on a `Float` field does the same in every language | Medium |
+| R6-3 | An `Int` argument written to a `Long` field is bound as int32; a `Long` literal in an upsert filter is copied untagged into the inserted document | Medium |
+| R6-4 | Kotlin's `require(...)` (native write guards, `GLUpdate`), Java/Kotlin "more than one result" (`IllegalStateException`) and Python's Long beyond 64 bits (`OverflowError`) escape `GLDbException` | Medium |
+| R6-5 | `$date`, `$oid`, `$numberDecimal` contents in a native command are not checked; TypeScript stores a bad `$date` as 1970-01-01 | Low |
+
+Missed tests: the command contract has no native command (T1); each error kind is tested through one path only (T2);
+no test writes a whole-number Float (T3).
+
+R6-2 decided: every Int, Long and Float is tagged (`$numberInt`, `$numberLong`, `$numberDouble`) in every language;
+the store refuses an Int outside 32 bits. R6-5 decided: check tag formats of hand-written literals at generation.
+Decisions: D12 decided (a): refuse a dotted write through a nullable embedded object, D13 decided (a): bind a slot with the target field's tag, D14 decided (a): "more than one result" is `DECODE`. Q1 decided: the Long overflow test calls `GLStore.wide` with 2^63 in all six languages.
+
+## Checked, no problem
+
+- `$numberLong` text out of range or not a number: refused at generation.
+- `$unset` of a required embedded member (`stats.label`), in an update and in a pipeline: refused.
+- `$push` with `$position` beyond the end: MongoDB appends, no padding.
+- Native update and findAndModify write errors are mapped to a kind in every adapter (Dart checks `hasWriteErrors` and
+  the findAndModify response).
+- Python stores a whole-number `Float` as double.
+- `make parity`: ok.
 
 # Round 5 (hardening)
 

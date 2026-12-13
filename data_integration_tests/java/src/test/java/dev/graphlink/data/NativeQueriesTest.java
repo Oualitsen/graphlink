@@ -108,7 +108,7 @@ class NativeQueriesTest {
 
     @Test
     void aSingleResultThrowsWhenThereAreMany() {
-        assertThrows(IllegalStateException.class, () -> client.queries.anyOrderOf("c1"));
+        assertThrows(dev.graphlink.data.nativeq.client.GLDbException.class, () -> client.queries.anyOrderOf("c1"));
         assertEquals(1, Collections.singletonList(client.queries.anyOrderOf("c2")).size());
     }
 

@@ -361,6 +361,12 @@ extend type Mutation {
   upsertCounterHitsLiteral(id: Int!): GLUpsertResult! @glData(entity: "Counter", native: """
     { "update": "counters", "updates": [ { "q": { "_id": {"$gl": "id"} }, "u": { "$setOnInsert": { "hits": 7 } }, "upsert": true } ] }
   """)
+  addCounterHits(id: Int!, n: Int!): GLUpdateResult! @glData(entity: "Counter", native: """
+    { "update": "counters", "updates": [ { "q": { "_id": {"$gl": "id"} }, "u": { "$inc": { "hits": {"$gl": "n"} } } } ] }
+  """)
+  upsertCounterByHits(id: Int!): GLUpsertResult! @glData(entity: "Counter", native: """
+    { "update": "counters", "updates": [ { "q": { "_id": {"$gl": "id"}, "hits": 5 }, "u": { "$set": { "note": "up" } }, "upsert": true } ] }
+  """)
   createDocument(document: DocumentInput!): ID! @glData(entity: "Document")
   updateDocument(filter: DocumentFilter!, patch: DocumentPatch!): Document @glData(entity: "Document")
   deleteDocuments(filter: DocumentFilter!): GLDeleteResult! @glData(entity: "Document")
