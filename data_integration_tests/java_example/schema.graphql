@@ -6,7 +6,7 @@ type User @glEntity(name: "users") @glJson(toJson: true, fromJson: true) {
   id: ID! @glId
   name: String!
   email: String!
-  orders: [Order!] @glResolved(infer: false)
+  orders: [Order!] @glResolved(infer: true, byType: "Order")
 }
 
 type Order @glEntity(name: "orders") @glJson(toJson: true, fromJson: true) {
@@ -15,7 +15,7 @@ type Order @glEntity(name: "orders") @glJson(toJson: true, fromJson: true) {
   total: Float!
   status: OrderStatus!
   createdAt: DateTime!
-  user: User @glResolved(by: ["userId"], infer: false)
+  user: User @glResolved(by: ["userId"], infer: true)
 }
 
 input UserFilter @glFilter(entity: "User") { id: ID name: String email: String }

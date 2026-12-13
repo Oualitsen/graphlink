@@ -94,6 +94,10 @@ class ResolutionEngineTest(unittest.TestCase):
         self.assertEqual(2, len(self.client.queries.order_totals()))
         self.assertEqual(["orders"], self.adapter.commands)
 
+    def test_sends_no_read_for_no_documents(self):
+        self.assertEqual([], self.client.queries.find_users(UserFilter(name="nobody")))
+        self.assertEqual(["users"], self.adapter.commands)
+
     def test_fails_on_a_second_value_for_a_single_field(self):
         users = self.client.queries.user_profiles()
         self.assertEqual("hi", users[0].profile.bio)

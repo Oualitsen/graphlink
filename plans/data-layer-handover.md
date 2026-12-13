@@ -83,6 +83,7 @@ Never put values from that database in the repo, logs or answers.
 - Vision updated 2026-12-06: principle 11 (shared core, native extensions per store; SQL designed around SQL, never emulated) and principle 12 (schema-driven development: explicit declarations, errors that state the fix, predictable names), with a table of shape-based rules to review.
 - Copies, decided 2026-12-06: a stored copy of another document is its own embedded type (a snapshot), never the entity itself; entity-typed fields must be `@glResolved`. Stage 1 of `data-layer-storage-layout.md` dropped.
 - Target entity, decided 2026-12-06: every data operation names its entity with `@glData(entity:)` on the root block or the field (field wins, as `@glServiceName`); insert inputs are plain inputs shaped like the entity; `@glMapsTo` has no data-layer role. See "Target entity" in `data-layer-mongo.md`. IR built; see the plan.
+- Aggregations: planned 2026-12-13 in `data-layer-aggregations.md` (supersedes the proposal below).
 - Aggregations: discussed 2026-12-05, not decided. Proposal: an `@glAggregate(entity:)` result type with group-by and count/sum/avg/min/max field directives, the existing filter as `$match`, sort and limit; `HAVING`, date grouping, `$unwind` and `$lookup` left to native queries. Concern: more directives.
 - Batches (several data fields in one operation) are skipped with a warning; other left-out cases should become errors.
 - Inferred (directive-generated) resolvers: not designed.

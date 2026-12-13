@@ -107,6 +107,12 @@ class ResolutionEngineTest {
     }
 
     @Test
+    fun sendsNoReadForNoDocuments() = io {
+        assertTrue(client.queries.findUsers(UserFilter(name = "nobody")).isEmpty())
+        assertEquals(listOf<Any?>("users"), commands)
+    }
+
+    @Test
     fun failsOnASecondValueForASingleField() {
         io {
             val users = client.queries.userProfiles()

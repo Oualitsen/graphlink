@@ -16,6 +16,8 @@ A data operation whose MongoDB command is written by hand in the schema. GraphLi
 
 This is also the answer to aggregations for now: a native `aggregate` with a declared result type.
 
+> Changed 2026-12-13: declared aggregations are planned in `data-layer-aggregations.md`; native `aggregate` stays for what that plan leaves out.
+
 ```graphql
 type CustomerRevenue {
   customerId: ID! @glField(name: "_id")

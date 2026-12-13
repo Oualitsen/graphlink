@@ -39,7 +39,7 @@ public class Main {
         try (MongoClient mongo = MongoClients.create(settings)) {
             MongoDatabase database = mongo.getDatabase("graphlink_example");
             database.drop();
-            run(new GraphLinkDataClient(new GLMongoAdapter(database), new Resolvers(), new OrderUserResolver()));
+            run(new GraphLinkDataClient(new GLMongoAdapter(database)));
         }
     }
 

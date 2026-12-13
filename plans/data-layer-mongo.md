@@ -790,7 +790,7 @@ extend type Query @glData(entity: "User") {
 - Checked against the target: filter and patch inputs are of that entity; insert inputs are shaped like it; the return
   type is the entity or a projection of it, `Int` / `Long`, `Boolean` or a `GL*Result`.
 - Since the target is declared, the return type no longer has to name the entity, which leaves room for aggregations
-  (a result type of their own on an `Order` operation, no `@glAggregate(entity:)`).
+  (a result type of their own on an `Order` operation, no `@glAggregate(entity:)`). Planned 2026-12-13 in `data-layer-aggregations.md`.
 - `@glMapsTo` has no role in the data layer: it only builds in-memory mappers.
 - Built: the IR check and the schemas of `data_integration_tests`. Not yet: projection returns, and `@glMapField(to:)` on a document input still needs `@glMapsTo` (the only place the data layer reads it).
 

@@ -97,6 +97,11 @@ describe('one engine for generated and hand-written resolvers', () => {
     expect(commands).toEqual(['orders']);
   });
 
+  test('sends no read for no documents', async () => {
+    expect(await client.queries.findUsers({ name: 'nobody' })).toHaveLength(0);
+    expect(commands).toEqual(['users']);
+  });
+
   test('fails on a second value for a single field', async () => {
     const users = await client.queries.userProfiles();
     expect(users[0].profile?.bio).toBe('hi');

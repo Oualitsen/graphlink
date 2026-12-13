@@ -97,6 +97,11 @@ void main() {
     expect(recording.commands, ['orders']);
   });
 
+  test('sends no read for no documents', () async {
+    expect(await client.queries.findUsers(filter: const UserFilter(name: 'nobody')), isEmpty);
+    expect(recording.commands, ['users']);
+  });
+
   test('fails on a second value for a single field', () async {
     final users = await client.queries.userProfiles();
     expect(users[0].profile?.bio, 'hi');
