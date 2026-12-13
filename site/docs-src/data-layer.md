@@ -173,6 +173,8 @@ Each of these fails in the generated code, before the database is called.
   month 13, hour 24 or minute 60 throw, in every language the same way. A birthday (a date with no time) is `YYYY-MM-DD`
   and exists in the calendar too. A decimal is digits with an optional sign, fraction and exponent (`1.5`, `-2e3`); `abc`
   throws.
+- **Numbers.** `NaN` and the infinities are refused in a `Float`, and a fraction in an `Int` (TypeScript included),
+  on writes, filters and patches; a stored one fails the read naming the field.
 - **Upserts.** An upsert that could insert a document without a required field throws (`saveUser: an inserted document would
   miss status, tags`). The patch must write the field (`set`, `setOnInsert`, `push`, ...), or the filter must say it equals a value.
 - **Batch inserts.** `createX([...])` inserts in order and cannot be undone without a transaction. When one document fails, the
@@ -265,8 +267,17 @@ When the declared operations can't express something, write the MongoDB command 
 generation time and fills each `{"$gl": "argument"}` slot with an argument. A slot bound to null removes its key.
 
 An argument is always a value, never a field path: `"$status"` or `"$$ROOT"` passed as an argument is stored as that
-text, even in a pipeline update or an aggregation stage (`$set`, `$group`, `$project`, ...) or under `$expr`, where MongoDB
-would read it as a path. To compute something from a field, write the field path in the command itself.
+text, in any aggregation stage (`$set`, `$group`, `$facet`, `$lookup`, `$sortByCount`, ...), in a pipeline update or under
+`$expr`, where MongoDB would read it as a path. Keys that MongoDB reads as plain values (`$bucket` boundaries, `$sort`,
+`$unset`, `$limit`, ...) keep the argument as it is. An argument in a stage `glink` does not know (`$geoNear`, ...) is
+refused: write the value in the command. To compute something from a field, write the field path in the command itself.
+
+Inside a list of an expression (`$concat`, `$subtract`, `$cond`, ...), a null argument would remove its element and move
+the values after it, so an argument there must be non-null (`String!`); `glink` refuses a nullable one. A filter list
+(`$in`) still drops a null value.
+
+A native upsert (`"upsert": true`) is checked like a declared one: every required field must be written by the update with
+a non-null value, or be an equality of the query. A pipeline update can only be read through `$set` and `$addFields`.
 
 ```graphql
 type CustomerRevenue {

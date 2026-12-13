@@ -435,5 +435,7 @@ func TestEdgeCasesNanAndInfinitiesAreRefusedBeforeTheDatabase(t *testing.T) {
 			hRefused(t, err)
 		})
 	}
-	equal(t, bsonText(before), bsonText(e.stored(t, "customers", oid)))
+	if after := e.stored(t, "customers", oid); !reflect.DeepEqual(before, after) {
+		t.Fatalf("a refused patch changed the document: %s, then %s", bsonText(before), bsonText(after))
+	}
 }

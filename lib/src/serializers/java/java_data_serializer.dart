@@ -229,8 +229,11 @@ class JavaDataSerializer {
   }
 
   /// [value], of type [type], as [entityField] stores it.
-  String _stored(GLInputDefinition context, GLField entityField, GLType type, String value) => serializer.inStoreForm(
-      () => serializer.forField(entityField, () => serializer.toJsonExpr(type, value, context: context)));
+  String _stored(GLInputDefinition context, GLField entityField, GLType type, String value) {
+    if (grammar.storeTagOf(entityField) != null) context.addImport('$_package.client.GLStore');
+    return serializer.inStoreForm(
+        () => serializer.forField(entityField, () => serializer.toJsonExpr(type, value, context: context)));
+  }
 
   String _tagger(GLInputDefinition input, GLField entityField) {
     final tag = grammar.storeTagOf(entityField);

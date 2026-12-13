@@ -59,7 +59,7 @@ void main() {
   const markPaid = r'''{ "update": "orders", "updates": [ { "q": { "_id": {"$gl": "id"} },
       "u": { "$set": { "status": "PAID" } } } ] }''';
   const saveTotals = r'''{ "update": "orders", "updates": [ { "q": { "_id": {"$gl": "id"} },
-      "u": [ { "$set": { "total": {"$gl": "total"}, "updatedAt": "$$NOW" } } ], "upsert": true } ] }''';
+      "u": [ { "$set": { "total": {"$gl": "total"}, "status": "NEW", "items": [], "updatedAt": "$$NOW" } } ], "upsert": true } ] }''';
   const purge = r'''{ "delete": "orders", "deletes": [ { "q": { "status": "CANCELLED" }, "limit": 0 } ] }''';
   const claim = r'''{ "findAndModify": "jobs", "query": { "status": "PENDING" }, "sort": { "status": 1 },
       "update": { "$set": { "worker": {"$gl": "worker"} } }, "new": true }''';
@@ -76,6 +76,93 @@ void main() {
 ''');
       expect(operation(parser, 'a').native!.expressionSlots, {'total'});
       expect(operation(parser, 'b').native!.expressionSlots, isEmpty);
+    });
+
+    test('a pipeline update wraps set and leaves unset alone', () {
+      final parser = parse(r'''
+  a(id: ID!, s: String!): GLUpdateResult! @glData(native: """{ "update": "orders", "updates": [ { "q": { "_id": {"$gl": "id"} },
+      "u": [ { "$set": { "note": {"$gl": "s"} } }, { "$unset": {"$gl": "s"} } ] } ] }""")
+''');
+      expect(operation(parser, 'a').native!.statement['u'], [
+        {r'$set': {'note': {r'$gl': 's', r'$glLiteral': true}}},
+        {r'$unset': {r'$gl': 's'}},
+      ]);
+    });
+  });
+
+  group('null in expression lists', () {
+    const nullable = 'is nullable and sits inside a list of an expression, where null would remove it and move the values after it';
+
+    String update(String arguments, String slot) => '''a($arguments): GLUpdateResult! @glData(native: """{ "update": "orders", "updates": [ { "q": { "status": "x" },
+      "u": [ { "\$set": { "note": { "\$concat": ["a", {"\$gl": "$slot"}] } } } ] } ] }""")''';
+
+    test('a pipeline update refuses a nullable slot in a list', () {
+      rejected(update('sep: String', 'sep'), 'sep $nullable');
+      parse(update('sep: String!', 'sep'));
+    });
+
+    test('a dotted slot is checked at every step', () {
+      const inputs = 'input SepInput { sep: String }';
+      expect(() => parse(update('input: SepInput!', 'input.sep'), inputs: inputs), rejects('input.sep $nullable'));
+      expect(() => parse(update('input: SepInput', 'input.sep'), inputs: inputs), rejects('input $nullable'));
+    });
+  });
+
+  group('a native upsert', () {
+    String upsert(String arguments, String query, String update, {String command = 'update'}) => command == 'update'
+        ? 'a${arguments.isEmpty ? "" : "($arguments)"}: GLUpsertResult! @glData(native: """{ "update": "orders", "updates": [ { "q": $query, "u": $update, "upsert": true } ] }""")'
+        : 'a${arguments.isEmpty ? "" : "($arguments)"}: Order @glData(native: """{ "findAndModify": "orders", "query": $query, "update": $update, "upsert": true, "new": true }""")';
+
+    const required = 'an upsert can insert, and Order';
+
+    test('counts a non-null argument or a value in the command, in each operator', () {
+      const cases = {
+        r'{ "$set": { "status": {"$gl": "s"}, "total": 1, "items": [] } }': 's: String!',
+        r'{ "$setOnInsert": { "status": "NEW", "total": 0, "items": [] } }': '',
+        r'{ "$set": { "status": "NEW" }, "$inc": { "total": {"$gl": "t"} }, "$push": { "items": {"$gl": "i"} } }':
+            't: Float!, i: String!',
+        r'[ { "$set": { "status": "NEW", "total": {"$gl": "t"} } }, { "$addFields": { "items": [] } } ]': 't: Float!',
+      };
+      for (final entry in cases.entries) {
+        parse(upsert(entry.value, r'{ "_id": "x" }', entry.key));
+      }
+    });
+
+    test('counts an equality of the query', () {
+      parse(upsert('s: String!', r'{ "status": {"$gl": "s"} }', r'{ "$set": { "total": 1, "items": [] } }'));
+      parse(upsert('', r'{ "status": { "$eq": "NEW" } }', r'{ "$set": { "total": 1, "items": [] } }'));
+    });
+
+    test('a findAndModify is checked like an update', () {
+      const update = r'{ "$set": { "total": 1, "items": [] } }';
+      parse(upsert('', r'{ "status": "NEW" }', update, command: 'findAndModify'));
+      expect(() => parse(upsert('', r'{ "total": 1 }', update, command: 'findAndModify')),
+          rejects('$required.status'));
+    });
+
+    test('refuses a required field nothing writes', () {
+      expect(() => parse(upsert('t: Float!', r'{ "_id": "x" }', r'{ "$set": { "total": {"$gl": "t"} } }')),
+          rejects('$required.status (stored as status) is required'));
+    });
+
+    test('refuses a nullable argument, a null, an operator that is not an equality and an operator that does not insert', () {
+      const cases = {
+        r'{ "$set": { "status": {"$gl": "s"}, "total": 1, "items": [] } }': 's: String',
+        r'{ "$set": { "status": null, "total": 1, "items": [] } }': '',
+        r'{ "$unset": { "status": "" }, "$set": { "total": 1, "items": [] } }': '',
+      };
+      for (final entry in cases.entries) {
+        expect(() => parse(upsert(entry.value, r'{ "_id": "x" }', entry.key)), rejects('$required.status'));
+      }
+      expect(() => parse(upsert('', r'{ "status": { "$gt": "A" } }', r'{ "$set": { "total": 1, "items": [] } }')),
+          rejects('$required.status'));
+    });
+
+    test('refuses a pipeline stage it cannot read', () {
+      for (final stage in [r'$project', r'$unset']) {
+        expect(() => parse(upsert('', r'{ "_id": "x" }', '[ { "$stage": {} } ]')),
+            rejects("cannot tell what an upsert inserts: '$stage' in a pipeline update; use \$set"));
+      }
     });
   });
 
@@ -257,7 +344,7 @@ void main() {
       final parser = parse(add, inputs: itemInput);
       expect(keys(parser, 'OrderItemInput'), ['s', 'qty', 'addedAt']);
       final members = parser.documentShapes[parser.inputs['OrderItemInput']!]!.members;
-      expect([for (final m in members) parser.storeTagOf(m.target)], [null, null, GLStoreTag.dateTime]);
+      expect([for (final m in members) parser.storeTagOf(m.target)], [null, GLStoreTag.whole, GLStoreTag.dateTime]);
     });
 
     test('nest, come in lists, and encode each field by its own type', () {

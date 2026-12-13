@@ -100,6 +100,164 @@ void main() {
     });
   });
 
+  group('expression places', () {
+    List<Object?> stagesOf(GLParser parser, String name) => operation(parser, name).template['pipeline'] as List;
+    const lit = {r'$gl': 's', r'$glLiteral': true};
+    const slot = {r'$gl': 's'};
+
+    test('every stage that reads an expression wraps its slot', () {
+      final parser = parse(r'''
+  a(s: String!): [Revenue!]! @glData(native: """{ "aggregate": "orders", "pipeline": [
+      { "$set": { "x": {"$gl": "s"} } }, { "$sortByCount": {"$gl": "s"} } ] }""")
+''');
+      expect(stagesOf(parser, 'a'), [
+        {r'$set': {'x': lit}},
+        {r'$sortByCount': lit},
+      ]);
+    });
+
+    test('bucket stages wrap groupBy and output, not boundaries, default, buckets or granularity', () {
+      final parser = parse(r'''
+  a(s: String!, b: [Float!]!, d: String!): [Revenue!]! @glData(native: """{ "aggregate": "orders", "pipeline": [
+      { "$bucket": { "groupBy": {"$gl": "s"}, "boundaries": {"$gl": "b"}, "default": {"$gl": "d"}, "output": { "n": { "$first": {"$gl": "s"} } } } },
+      { "$bucketAuto": { "groupBy": {"$gl": "s"}, "buckets": 3, "granularity": {"$gl": "d"} } } ] }""")
+''');
+      final stages = stagesOf(parser, 'a');
+      expect((stages[0] as Map)[r'$bucket'], {
+        'groupBy': lit,
+        'boundaries': {r'$gl': 'b'},
+        'default': {r'$gl': 'd'},
+        'output': {'n': {r'$first': lit}},
+      });
+      expect((stages[1] as Map)[r'$bucketAuto'],
+          {'groupBy': lit, 'buckets': 3, 'granularity': {r'$gl': 'd'}});
+    });
+
+    test('a facet, a lookup and a union walk their sub-pipelines', () {
+      final parser = parse(r'''
+  a(s: String!): [Revenue!]! @glData(native: """{ "aggregate": "orders", "pipeline": [
+      { "$facet": { "x": [ { "$match": { "status": {"$gl": "s"} } }, { "$project": { "y": {"$gl": "s"} } } ] } },
+      { "$lookup": { "from": "users", "let": { "v": {"$gl": "s"} }, "as": "o", "pipeline": [ { "$project": { "z": {"$gl": "s"} } } ] } },
+      { "$unionWith": { "coll": "orders", "pipeline": [ { "$project": { "w": {"$gl": "s"} } } ] } } ] }""")
+''');
+      final stages = stagesOf(parser, 'a');
+      expect((stages[0] as Map)[r'$facet'], {
+        'x': [
+          {r'$match': {'status': slot}},
+          {r'$project': {'y': lit}},
+        ]
+      });
+      expect((stages[1] as Map)[r'$lookup'], {
+        'from': 'users',
+        'let': {'v': lit},
+        'as': 'o',
+        'pipeline': [
+          {r'$project': {'z': lit}}
+        ]
+      });
+      expect((stages[2] as Map)[r'$unionWith'], {
+        'coll': 'orders',
+        'pipeline': [
+          {r'$project': {'w': lit}}
+        ]
+      });
+    });
+
+    test('window fields, graph lookup and fill wrap their expressions only', () {
+      final parser = parse(r'''
+  a(s: String!, lo: Int!): [Revenue!]! @glData(native: """{ "aggregate": "orders", "pipeline": [
+      { "$setWindowFields": { "partitionBy": {"$gl": "s"}, "sortBy": { "_id": 1 },
+          "output": { "n": { "$sum": {"$gl": "s"}, "window": { "documents": [ {"$gl": "lo"}, 0 ] } } } } },
+      { "$graphLookup": { "from": "orders", "startWith": {"$gl": "s"}, "connectFromField": "a", "connectToField": "b", "as": "g" } },
+      { "$fill": { "sortBy": { "_id": 1 }, "output": { "x": { "value": {"$gl": "s"} } } } } ] }""")
+''');
+      final stages = stagesOf(parser, 'a');
+      expect((stages[0] as Map)[r'$setWindowFields'], {
+        'partitionBy': lit,
+        'sortBy': {'_id': 1},
+        'output': {
+          'n': {
+            r'$sum': lit,
+            'window': {
+              'documents': [
+                {r'$gl': 'lo'},
+                0
+              ]
+            }
+          }
+        },
+      });
+      expect(((stages[1] as Map)[r'$graphLookup'] as Map)['startWith'], lit);
+      expect((stages[2] as Map)[r'$fill'], {
+        'sortBy': {'_id': 1},
+        'output': {'x': {'value': lit}}
+      });
+    });
+
+    test('a match is a value place, except under an expr', () {
+      final parser = parse(r'''
+  a(s: String!): [Revenue!]! @glData(native: """{ "aggregate": "orders", "pipeline": [
+      { "$match": { "status": {"$gl": "s"}, "$expr": { "$eq": ["$status", {"$gl": "s"}] } } },
+      { "$sort": { "_id": {"$gl": "s"} } }, { "$unset": {"$gl": "s"} } ] }""")
+''');
+      final stages = stagesOf(parser, 'a');
+      expect((stages[0] as Map)[r'$match'], {
+        'status': slot,
+        r'$expr': {
+          r'$eq': [r'$status', lit]
+        }
+      });
+      expect(stages[1], {r'$sort': {'_id': slot}});
+      expect(stages[2], {r'$unset': slot});
+    });
+
+    test('a slot in a stage that is not known is refused', () {
+      rejected(r'''a(s: String!): [Revenue!]! @glData(native: """{ "aggregate": "orders", "pipeline": [
+          { "$geoNear": { "near": {"$gl": "s"}, "distanceField": "d" } } ] }""")''',
+          r'an argument in $geoNear is not supported, write the value in the command');
+    });
+
+  });
+
+  group('null in expression lists', () {
+    const concat = r'''{ "aggregate": "orders", "pipeline": [ { "$project": { "label": { "$concat": ["$customerId", {"$gl": "sep"}, "$status"] } } } ] }''';
+
+    String refusal(String argument) =>
+        'sep is nullable and sits inside a list of an expression, where null would remove it and move the values after it';
+
+    test('a nullable slot directly in the list is refused, a non-null one accepted', () {
+      rejected('a(sep: String): [Revenue!]! @glData(native: """$concat""")', refusal('sep'));
+      rejected('a(sep: String): [Revenue!]! @glData(native: """$concat""")', 'declare it non-null (String!)');
+      parse('a(sep: String!): [Revenue!]! @glData(native: """$concat""")');
+    });
+
+    test('a nullable slot nested in an element is refused', () {
+      rejected(r'''a(sep: String): [Revenue!]! @glData(native: """{ "aggregate": "orders", "pipeline": [
+          { "$project": { "label": { "$concat": ["$customerId", { "$toUpper": {"$gl": "sep"} }] } } } ] }""")''',
+          refusal('sep'));
+      parse(r'''a(sep: String!): [Revenue!]! @glData(native: """{ "aggregate": "orders", "pipeline": [
+          { "$project": { "label": { "$concat": ["$customerId", { "$toUpper": {"$gl": "sep"} }] } } } ] }""")''');
+    });
+
+    test('a sub-pipeline is checked', () {
+      rejected(r'''a(sep: String): [Revenue!]! @glData(native: """{ "aggregate": "orders", "pipeline": [
+          { "$lookup": { "from": "users", "as": "o", "pipeline": [ { "$project": { "x": { "$concat": ["a", {"$gl": "sep"}] } } } ] } } ] }""")''',
+          refusal('sep'));
+    });
+
+    test('a slot that is a whole value, in a filter list or a whole list stays nullable', () {
+      parse(r'''
+  a(x: String): [Revenue!]! @glData(native: """{ "aggregate": "orders", "pipeline": [ { "$set": { "note": {"$gl": "x"} } } ] }""")
+  b(a: String, c: String): [Order!]! @glData(native: """{ "find": "orders", "filter": { "customerId": { "$in": [ {"$gl": "a"}, {"$gl": "c"} ] } } }""")
+  c(statuses: [String!]): [Order!]! @glData(native: """{ "find": "orders", "filter": { "customerId": { "$in": {"$gl": "statuses"} } } }""")
+''');
+    });
+
+    test('the message names the operation', () {
+      rejected('labels(sep: String): [Revenue!]! @glData(native: """$concat""")', 'labels');
+    });
+  });
+
   group('rejects', () {
     test('both forms', () {
       rejected('a: [Order!]! @glData(native: """{ "find": "orders" }""", nativeFile: "x.json")', 'not both');

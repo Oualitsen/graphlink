@@ -22,6 +22,8 @@ type User @glEntity {
   created: [DateTime!]
   balance: BigDecimal
   born: Date
+  ratio: [Float!]
+  score: Int
   birthday: Birthday
   ref: Ref
   tags: Tags
@@ -92,12 +94,14 @@ void main() {
       'created': GLStoreTag.dateTime,
       'balance': GLStoreTag.decimal,
       'born': null,
+      'ratio': GLStoreTag.real,
+      'score': GLStoreTag.whole,
       'birthday': GLStoreTag.date,
       'ref': GLStoreTag.objectId,
       'tags': null,
       'address': null,
     });
-    expect(parser.storeTagOf(parser.types['Counter']!.fields.single), isNull);
+    expect(parser.storeTagOf(parser.types['Counter']!.fields.single), GLStoreTag.whole);
   });
 
   test('db.ordered is read', () {
