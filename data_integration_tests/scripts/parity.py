@@ -39,7 +39,7 @@ def names(lang, suite):
         return None
     src = path.read_text()
     if lang == "java":
-        return re.findall(r"@Test[^\n]*\n(?:\s*@\w+[^\n]*\n)*\s*(?:public\s+)?void\s+(\w+)\s*\(", src)
+        return re.findall(r"@Test[^\n]*\n(?:\s*@\w+[^\n]*\n)*\s*(?:public\s+)?(?:void|Stream<DynamicTest>)\s+(\w+)\s*\(", src)
     if lang == "kotlin":
         return re.findall(r"@Test[^\n]*\n(?:\s*@\w+[^\n]*\n)*\s*fun\s+(\w+)\s*\(", src)
     if lang == "typescript":

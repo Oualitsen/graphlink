@@ -33,6 +33,11 @@ extension GLGrammarNativeWriteTypesExtension on GLParser {
   void requireReadableNativeWrite(GLField field, GLTypeDefinition entity, Object? update, Never Function(String) fail) {
     _NativeWriteTypes(this, field, entity, fail).update(update);
   }
+
+  /// The update with every whole number written to a `Long` field as `{"$numberLong": "<n>"}`, so that every language
+  /// stores 64 bits, whatever integer width its driver picks for a bare number.
+  Object? tagLongLiterals(GLField field, GLTypeDefinition entity, Object? update) =>
+      _NativeWriteTypes(this, field, entity, (message) => throw StateError(message)).tagged(update);
 }
 
 class _NativeWriteTypes {
@@ -57,6 +62,76 @@ class _NativeWriteTypes {
         }
       }
     }
+  }
+
+  Object? tagged(Object? update) {
+    if (update is Map && !_isSlot(update)) {
+      return {for (final entry in update.entries) entry.key as String: _taggedOperator(entry.key as String, entry.value)};
+    }
+    if (update is List) {
+      return [
+        for (final stage in update)
+          stage is Map && !_isSlot(stage)
+              ? {
+                  for (final entry in stage.entries)
+                    entry.key as String:
+                        entry.key == r'$set' || entry.key == r'$addFields' ? _taggedKeys(entry.value, (target, one) => _tag(one, target.type)) : entry.value
+                }
+              : stage
+      ];
+    }
+    return update;
+  }
+
+  Object? _taggedOperator(String name, Object? value) {
+    switch (name) {
+      case r'$set':
+      case r'$setOnInsert':
+      case r'$min':
+      case r'$max':
+      case r'$inc':
+      case r'$mul':
+      case r'$pullAll':
+        return _taggedKeys(value, (target, one) => _tag(one, target.type));
+      case r'$push':
+      case r'$addToSet':
+        return _taggedKeys(value, (target, one) {
+          final each = one is Map && !_isSlot(one) ? one[r'$each'] : null;
+          if (each is List) return {...one as Map, r'$each': _tag(each, target.type)};
+          return each != null ? one : _tag(one, target.type.inlineType);
+        });
+    }
+    return value;
+  }
+
+  Object? _taggedKeys(Object? keys, Object? Function(_Target target, Object? value) tag) {
+    if (keys is! Map || _isSlot(keys)) return keys;
+    return {
+      for (final entry in keys.entries)
+        entry.key as String: _resolve(entry.key as String) == null ? entry.value : tag(_resolve(entry.key as String)!, entry.value)
+    };
+  }
+
+  Object? _tag(Object? value, GLType type) {
+    if (value == null || _isSlot(value)) return value;
+    if (type.isList) return value is List ? [for (final element in value) _tag(element, type.inlineType)] : value;
+    final token = type.firstType.token;
+    if (value is int && token == 'Long') return {r'$numberLong': value.toString()};
+    final embedded = grammar.types[token];
+    if (value is Map && embedded != null && !_isExpression(value)) {
+      return {
+        for (final entry in value.entries)
+          entry.key as String: _tagMember(embedded, entry.key as String, entry.value)
+      };
+    }
+    return value;
+  }
+
+  Object? _tagMember(GLTypeDefinition type, String name, Object? value) {
+    final stored = grammar
+        .storedFieldsOf(type)
+        .where((f) => grammar.columnsPrefixOf(f) == null && grammar.storedNameOf(f) == name);
+    return stored.isEmpty ? value : _tag(value, stored.first.type);
   }
 
   void _operator(String name, Object? value) {

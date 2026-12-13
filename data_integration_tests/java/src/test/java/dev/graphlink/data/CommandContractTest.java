@@ -1,5 +1,6 @@
 package dev.graphlink.data;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoClients;
 import com.mongodb.client.MongoDatabase;
@@ -8,6 +9,9 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
+
+import dev.graphlink.data.users.adapters.GLMongoAdapter;
+import dev.graphlink.data.users.client.GLDbBinder;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -43,13 +47,70 @@ class CommandContractTest {
         }
     }
 
+    private static String casesText() throws IOException {
+        return new String(Files.readAllBytes(Paths.get("../cases/binder_cases.json")), StandardCharsets.UTF_8);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> plainCommands() throws IOException {
+        return (List<Map<String, Object>>) new ObjectMapper().readValue(casesText(), Map.class).get("commands");
+    }
+
     @TestFactory
     Stream<DynamicTest> expectedCommandsBehaveOnARealDatabase() throws IOException {
-        Document cases = Document.parse(new String(
-                Files.readAllBytes(Paths.get("../cases/binder_cases.json")), StandardCharsets.UTF_8));
+        Document cases = Document.parse(casesText());
         Document seed = cases.get("seed", Document.class);
-        return cases.getList("commands", Document.class).stream()
-                .map(c -> DynamicTest.dynamicTest(c.getString("name"), () -> run(seed, c)));
+        List<Map<String, Object>> plain = plainCommands();
+        List<Document> commands = cases.getList("commands", Document.class);
+        List<DynamicTest> tests = new ArrayList<>();
+        for (int i = 0; i < commands.size(); i++) {
+            Document c = commands.get(i);
+            Map<String, Object> p = plain.get(i);
+            tests.add(DynamicTest.dynamicTest(c.getString("name") + " (oracle)", () -> run(seed, c)));
+            tests.add(DynamicTest.dynamicTest(c.getString("name") + " (generated)", () -> runGenerated(seed, p)));
+        }
+        return tests.stream();
+    }
+
+    @TestFactory
+    Stream<DynamicTest> planAndVarsBindToTheCommand() throws IOException {
+        return plainCommands().stream().map(c -> DynamicTest.dynamicTest((String) c.get("name"), () -> {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> bound = GLDbBinder.bind((Map<String, Object>) c.get("plan"), (Map<String, Object>) c.get("vars"));
+            assertEquals(comparable(c.get("command")), comparable(bound));
+        }));
+    }
+
+    @SuppressWarnings("unchecked")
+    private void runGenerated(Document seed, Map<String, Object> testCase) {
+        database.drop();
+        for (String collection : seed.keySet()) {
+            database.getCollection(collection).insertMany(seed.getList(collection, Document.class));
+        }
+        GLMongoAdapter adapter = new GLMongoAdapter(database);
+        Map<String, Object> expected = (Map<String, Object>) testCase.get("result");
+        Map<String, Object> actual = new LinkedHashMap<>(adapter.execute((Map<String, Object>) testCase.get("command")));
+        for (String key : new String[] {"upsertedId", "insertedId"}) {
+            if (ANY.equals(expected.get(key))) {
+                assertNotNull(actual.get(key));
+                actual.put(key, ANY);
+            }
+        }
+        assertEquals(comparable(expected), comparable(actual));
+        String collection = (String) testCase.getOrDefault("collection", "users");
+        if (testCase.containsKey("after")) {
+            Map<String, Object> find = new LinkedHashMap<>();
+            find.put("find", collection);
+            find.put("sort", java.util.Collections.singletonList(java.util.Arrays.<Object>asList("_id", 1)));
+            assertEquals(comparable(testCase.get("after")), comparable(adapter.execute(find).get("documents")));
+        }
+        Map<String, Object> types = (Map<String, Object>) ((Map<String, Object>) testCase.getOrDefault("types", java.util.Collections.emptyMap()))
+                .getOrDefault(collection, java.util.Collections.emptyMap());
+        for (Map.Entry<String, Object> type : types.entrySet()) {
+            long wrong = database.getCollection(collection).countDocuments(new Document(type.getKey(),
+                    new Document("$exists", true).append("$not", new Document("$type", type.getValue()))));
+            assertEquals(0, wrong, collection + "." + type.getKey() + " is not of type " + type.getValue());
+        }
     }
 
     private void run(Document seed, Document testCase) {
@@ -86,6 +147,9 @@ class CommandContractTest {
                 list.add(comparable(item));
             }
             return list;
+        }
+        if (value instanceof Map && ((Map<?, ?>) value).size() == 1 && ((Map<?, ?>) value).containsKey("$numberLong")) {
+            return comparable(Long.parseLong((String) ((Map<?, ?>) value).get("$numberLong")));
         }
         if (value instanceof Map) {
             Map<Object, Object> map = new LinkedHashMap<>();

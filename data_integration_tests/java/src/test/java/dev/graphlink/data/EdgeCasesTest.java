@@ -271,6 +271,22 @@ class EdgeCasesTest {
     }
 
     @Test
+    void aLongLiteralInANativeCommandIsStoredAsA64BitInteger() {
+        complex.mutations.createCounter(CounterInput.builder().id(3).hits(1L).build());
+        complex.mutations.createCounter(CounterInput.builder().id(4).hits(1L).build());
+        database.getCollection("counters").insertOne(new Document("_id", 5));
+        complex.mutations.setCounterHitsLiteral(3);
+        complex.mutations.setCounterHitsTo(4, 6L);
+        complex.mutations.incCounterHitsLiteral(5);
+        complex.mutations.upsertCounterHitsLiteral(6);
+        int[][] expected = {{3, 5}, {4, 6}, {5, 2}, {6, 7}};
+        for (int[] pair : expected) {
+            assertEquals(1, database.getCollection("counters").countDocuments(
+                    new Document("_id", pair[0]).append("hits", new Document("$type", "long").append("$eq", pair[1]))), "counter " + pair[0]);
+        }
+    }
+
+    @Test
     void anIntBeyond32BitsReadsExactlyOrNamesTheField() {
         database.getCollection("Product").insertOne(new Document("_id", "p").append("title", "t")
                 .append("price", Decimal128.parse("1.00")).append("stock", 3000000000L));

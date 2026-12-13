@@ -4,7 +4,7 @@ from pathlib import Path
 from bson import json_util
 from pymongo import MongoClient
 
-_CASES = Path(__file__).resolve().parents[2] / "cases" / "binder_cases.json"
+CASES = Path(__file__).resolve().parents[2] / "cases" / "binder_cases.json"
 
 
 def connect(name: str):
@@ -15,4 +15,4 @@ def connect(name: str):
 
 def seed():
     """The documents the command contract seeds, by collection."""
-    return json_util.loads(_CASES.read_text())["seed"]
+    return json_util.loads(CASES.read_text())["seed"]
