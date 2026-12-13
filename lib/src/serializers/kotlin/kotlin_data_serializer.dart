@@ -1,3 +1,4 @@
+import 'package:graphlink/src/code_gen_utils.dart';
 import 'package:graphlink/src/kotlin_code_gen_utils.dart';
 import 'package:graphlink/src/model/gl_argument.dart';
 import 'package:graphlink/src/model/gl_enum_definition.dart';
@@ -41,6 +42,16 @@ class KotlinDataSerializer {
 
   String _literal(String value) => serializer.stringLiteral(value);
 
+  /// The stored key `prefix` followed by [name], then by the value of [then] when it is given.
+  String _prefixed(String name, {String? then}) {
+    final quoted = _literal(name);
+    return _utils.interpolate([
+      const Interpolation('prefix', isText: true),
+      quoted.substring(1, quoted.length - 1),
+      if (then != null) Interpolation(then, isText: true),
+    ]);
+  }
+
   String _param(GLField field) {
     final type = serializer.serializeType(field.type);
     return field.type.nullable ? 'val ${field.codeName}: $type = null' : 'val ${field.codeName}: $type';
@@ -74,7 +85,7 @@ class KotlinDataSerializer {
     final member = grammar.filterMemberOf(field)!;
     final dialect = grammar.store.dialect;
     final name = _memberRef(field);
-    final key = 'prefix + ${_literal(member.storedName ?? '')}';
+    final key = _prefixed(member.storedName ?? '');
     switch (member.kind) {
       case GLFilterMemberKind.equality:
         final operators = input.fields
@@ -90,7 +101,7 @@ class KotlinDataSerializer {
       case GLFilterMemberKind.nested:
         final nested = member.elementMatch
             ? 'query.elementMatch($key, ${_literal(dialect.elementMatch)}, $name.toStore())'
-            : '$name.writeTo(query, prefix + ${_literal(grammar.nestedStoredPrefixOf(member.entityField!))})';
+            : '$name.writeTo(query, ${_prefixed(grammar.nestedStoredPrefixOf(member.entityField!))})';
         return _utils.ifStatement(condition: '$name != null', ifBlockStatements: [nested]);
       case GLFilterMemberKind.and:
       case GLFilterMemberKind.or:
@@ -216,9 +227,10 @@ class KotlinDataSerializer {
   String _patchMember(GLInputDefinition input, GLField field) {
     final member = grammar.patchMemberOf(field)!;
     final name = _memberRef(field);
-    final key = 'prefix + ${_literal(member.storedName)}';
+    final key = _prefixed(member.storedName);
     final set = _literal(grammar.store.dialect.setOperator);
-    final nested = 'prefix + ${_literal(grammar.nestedStoredPrefixOf(member.entityField))}';
+    final nestedName = grammar.nestedStoredPrefixOf(member.entityField);
+    final nested = _prefixed(nestedName);
     final String statement;
     switch (member.kind) {
       case GLPatchMemberKind.set:
@@ -241,7 +253,7 @@ class KotlinDataSerializer {
             : _utils.forEachLoop(
                 variable: 'column',
                 iterable: _keys(member),
-                statements: ['$name.writeTo(update, $nested + column, ${_tagger(input, member.entityField)})']);
+                statements: ['$name.writeTo(update, ${_prefixed(nestedName, then: 'column')}, ${_tagger(input, member.entityField)})']);
         break;
     }
     return _utils.ifStatement(condition: '$name != null', ifBlockStatements: [statement]);

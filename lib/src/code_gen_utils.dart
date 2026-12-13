@@ -58,7 +58,10 @@ abstract class CodeGenUtilsBase {
 class Interpolation {
   final String expression;
 
-  const Interpolation(this.expression);
+  /// [isText] says the expression is already a string, so a concatenation that starts with it needs no leading `""`.
+  final bool isText;
+
+  const Interpolation(this.expression, {this.isText = false});
 }
 
 bool _isIdentifier(String expression) => RegExp(r'^[A-Za-z_]\w*$').hasMatch(expression);
@@ -88,7 +91,7 @@ String concatenation(List<Object> parts, {bool numbersAdd = false}) {
       if (part is Interpolation) part.expression else if ((part as String).isNotEmpty) '"$part"',
   ];
   if (pieces.isEmpty) return '""';
-  if (numbersAdd && parts.first is Interpolation && pieces.length > 1) pieces.insert(0, '""');
+  if (numbersAdd && parts.first is Interpolation && !(parts.first as Interpolation).isText && pieces.length > 1) pieces.insert(0, '""');
   return pieces.join(' + ');
 }
 

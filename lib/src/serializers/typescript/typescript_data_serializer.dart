@@ -1,3 +1,4 @@
+import 'package:graphlink/src/code_gen_utils.dart';
 import 'dart:convert';
 
 import 'package:graphlink/src/extensions.dart';
@@ -44,6 +45,16 @@ class TypeScriptDataSerializer {
       _utils.ternaryOp(condition: condition, positiveStatement: yes, negativeStatement: no);
 
   String _literal(String value) => serializer.stringLiteral(value);
+
+  /// The stored key `prefix` followed by [name], then by the value of [then] when it is given.
+  String _prefixed(String name, {String? then}) {
+    final quoted = _literal(name);
+    return _utils.interpolate([
+      const Interpolation('prefix', isText: true),
+      quoted.substring(1, quoted.length - 1),
+      if (then != null) Interpolation(then, isText: true),
+    ]);
+  }
 
   static String fileName(String name) => '${name.toKebabCase()}.ts';
 
@@ -149,7 +160,7 @@ class TypeScriptDataSerializer {
   String _write(GLInputDefinition input, GLField field) {
     final member = grammar.filterMemberOf(field)!;
     final name = _member(field);
-    final key = 'prefix + ${_literal(member.storedName ?? '')}';
+    final key = _prefixed(member.storedName ?? '');
     switch (member.kind) {
       case GLFilterMemberKind.equality:
         final operators = input.fields.where((f) =>
@@ -170,7 +181,7 @@ class TypeScriptDataSerializer {
       case GLFilterMemberKind.nested:
         final nested = member.elementMatch
             ? 'query.elementMatch($key, ${_literal(grammar.store.dialect.elementMatch)}, ${_typeName(field.type)}.toStore($name));'
-            : '${_typeName(field.type)}.writeTo($name, query, prefix + ${_literal(grammar.nestedStoredPrefixOf(member.entityField!))});';
+            : '${_typeName(field.type)}.writeTo($name, query, ${_prefixed(grammar.nestedStoredPrefixOf(member.entityField!))});';
         return _utils.ifStatement(condition: '$name != null', ifBlockStatements: [nested]);
       case GLFilterMemberKind.and:
       case GLFilterMemberKind.or:
@@ -299,9 +310,10 @@ class TypeScriptDataSerializer {
   }
 
   String _patchStatement(GLInputDefinition input, GLPatchMember member, GLType type, String name) {
-    final key = 'prefix + ${_literal(member.storedName)}';
+    final key = _prefixed(member.storedName);
     final set = _literal(grammar.store.dialect.setOperator);
-    final nested = 'prefix + ${_literal(grammar.nestedStoredPrefixOf(member.entityField))}';
+    final nestedName = grammar.nestedStoredPrefixOf(member.entityField);
+    final nested = _prefixed(nestedName);
     final memberType = _typeName(type);
     final String statement;
     switch (member.kind) {
@@ -325,7 +337,7 @@ class TypeScriptDataSerializer {
             : _utils.forEachLoop(
                 variable: 'column',
                 iterable: _keys(member),
-                statements: ['$memberType.writeTo($name, update, $nested + column, ${_tagger(member.entityField)});']);
+                statements: ['$memberType.writeTo($name, update, ${_prefixed(nestedName, then: 'column')}, ${_tagger(member.entityField)});']);
         break;
     }
     return statement;

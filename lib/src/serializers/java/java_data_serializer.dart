@@ -1,3 +1,4 @@
+import 'package:graphlink/src/code_gen_utils.dart';
 import 'package:graphlink/src/serializers/java/java_data_resolver_serializer.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/model/gl_type_definition.dart';
@@ -85,6 +86,13 @@ class JavaDataSerializer {
           ]);
 
   /// Qualified, so a field named like a local of the generated method (`query`, `prefix`, `update`) is not shadowed.
+  /// The stored key `prefix` followed by [name], then by the value of [then] when it is given.
+  String _prefixed(String name, {String? then}) => serializer.codeGenUtils.interpolate([
+        const Interpolation('prefix', isText: true),
+        name,
+        if (then != null) Interpolation(then, isText: true),
+      ]);
+
   String _memberRef(GLField field) => 'this.${field.codeName}';
 
   String _declaration(GLField field) => 'private ${serializer.serializeType(field.type)} ${field.codeName};';
@@ -109,7 +117,7 @@ class JavaDataSerializer {
     final member = grammar.filterMemberOf(field)!;
     final dialect = grammar.store.dialect;
     final name = _memberRef(field);
-    final key = 'prefix + "${member.storedName}"';
+    final key = _prefixed(member.storedName ?? '');
     switch (member.kind) {
       case GLFilterMemberKind.equality:
         final operators = input.fields
@@ -125,7 +133,7 @@ class JavaDataSerializer {
       case GLFilterMemberKind.nested:
         final nested = member.elementMatch
             ? 'query.elementMatch($key, "${dialect.elementMatch}", $name.toStore());'
-            : '$name.writeTo(query, prefix + "${grammar.nestedStoredPrefixOf(member.entityField!)}");';
+            : '$name.writeTo(query, ${_prefixed(grammar.nestedStoredPrefixOf(member.entityField!))});';
         return utils.ifStatement(condition: '$name != null', ifBlockStatements: [nested]);
       case GLFilterMemberKind.and:
       case GLFilterMemberKind.or:
@@ -303,7 +311,7 @@ class JavaDataSerializer {
   String _patchMember(GLInputDefinition input, GLField field) {
     final member = grammar.patchMemberOf(field)!;
     final name = _memberRef(field);
-    final key = 'prefix + "${member.storedName}"';
+    final key = _prefixed(member.storedName);
     final String statement;
     switch (member.kind) {
       case GLPatchMemberKind.set:
@@ -314,18 +322,18 @@ class JavaDataSerializer {
         statement = '$name.writeTo(update, $key, ${_tagger(input, member.entityField)});';
         break;
       case GLPatchMemberKind.nested:
-        statement = '$name.writeTo(update, prefix + "${grammar.nestedStoredPrefixOf(member.entityField)}");';
+        statement = '$name.writeTo(update, ${_prefixed(grammar.nestedStoredPrefixOf(member.entityField))});';
         break;
       case GLPatchMemberKind.replace:
         statement = member.columnKeys.isEmpty
             ? 'update.add("${grammar.store.dialect.setOperator}", $key, ${_stored(input, member.entityField, field.type, name)});'
-            : 'update.replace("${grammar.store.dialect.setOperator}", "${_unsetOperator()}", prefix + "${grammar.nestedStoredPrefixOf(member.entityField)}", $name.toStore(), ${_keys(member)});';
+            : 'update.replace("${grammar.store.dialect.setOperator}", "${_unsetOperator()}", ${_prefixed(grammar.nestedStoredPrefixOf(member.entityField))}, $name.toStore(), ${_keys(member)});';
         break;
       case GLPatchMemberKind.unset:
         statement = member.columnKeys.isEmpty
             ? '$name.writeTo(update, $key, ${_tagger(input, member.entityField)});'
             : serializer.codeGenUtils.forEachLoop(type: 'String', variable: 'column', iterable: _keys(member), statements: [
-                '$name.writeTo(update, prefix + "${grammar.nestedStoredPrefixOf(member.entityField)}" + column, ${_tagger(input, member.entityField)});'
+                '$name.writeTo(update, ${_prefixed(grammar.nestedStoredPrefixOf(member.entityField), then: 'column')}, ${_tagger(input, member.entityField)});'
               ]);
         break;
     }

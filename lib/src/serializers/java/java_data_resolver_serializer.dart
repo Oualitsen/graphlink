@@ -1,3 +1,4 @@
+import 'package:graphlink/src/code_gen_utils.dart';
 import 'package:graphlink/src/extensions.dart';
 import 'package:graphlink/src/model/gl_field.dart';
 import 'package:graphlink/src/model/gl_store_dialect.dart';
@@ -95,7 +96,7 @@ class JavaDataResolverSerializer {
               returnType: 'public int', methodName: 'hashCode', statements: ['return Objects.hash($values);']),
           '@Override',
           utils.createMethod(returnType: 'public String', methodName: 'toString', statements: [
-            'return "$name(" + Arrays.asList($values) + ")";',
+            'return ${utils.interpolate(['$name(', Interpolation('Arrays.asList($values)'), ')'])};',
           ]),
         ]));
   }
