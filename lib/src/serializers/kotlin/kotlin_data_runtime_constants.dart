@@ -19,6 +19,7 @@ open class GLDbException(message: String, val written: List<Any?> = emptyList())
 /** Fills the slots of a command template. A slot bound to null removes its key, and a parent left empty with it. */
 object GLDbBinder {
     private const val SLOT = "\$gl"
+    private const val LITERAL = "\$glLiteral"
 
     fun bind(template: Map<String, Any?>, variables: Map<String, Any?>): Map<String, Any?> {
         val command = LinkedHashMap<String, Any?>()
@@ -32,7 +33,10 @@ object GLDbBinder {
     @Suppress("UNCHECKED_CAST")
     private fun resolve(value: Any?, variables: Map<String, Any?>): Any? {
         if (value is Map<*, *>) {
-            if (value.containsKey(SLOT)) return lookup(variables, value[SLOT] as String)
+            if (value.containsKey(SLOT)) {
+                val found = lookup(variables, value[SLOT] as String)
+                return if (found != null && value.containsKey(LITERAL)) mapOf("\$literal" to found) else found
+            }
             val bound = bind(value as Map<String, Any?>, variables)
             return if (bound.isEmpty() && value.isNotEmpty()) null else bound
         }

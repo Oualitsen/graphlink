@@ -182,6 +182,10 @@ func TestAggregateCountsAndCollectsWhatHasAValueWhetherMissingOrNull(t *testing.
 	equal(t, int64(2), stats.Notes)
 	equalSlices(t, []string{"a", "a", "b", "b"}, sorted(stats.All))
 	equalSlices(t, []string{"a", "b"}, sorted(stats.Distinct))
+}
+
+func TestAggregateKeepsMissingAndNullValuesInOneGroup(t *testing.T) {
+	queries := aggregateClient(t, true).Queries
 	notes := must[[]db.ByNote](t)(queries.ByNote(ctx, nil, nil))
 	sameMap(t, map[string]int64{"a": 2, "b": 2, "null": 2},
 		counted(notes, func(r db.ByNote) string { return text(r.Note) }, func(r db.ByNote) int64 { return r.Orders }))
@@ -196,7 +200,7 @@ func TestAggregateTotalsOfEveryDocumentAreOneRow(t *testing.T) {
 	equalSlices(t, []string{"c1", "c2"}, sorted(totals.Customers))
 }
 
-func TestAggregateNothingMatches(t *testing.T) {
+func TestAggregateASingleRowIsZerosEmptyListsAndNulls(t *testing.T) {
 	client := aggregateClient(t, false)
 	totals := must[db.Totals](t)(client.Queries.Totals(ctx, nil))
 	equal(t, int64(0), totals.Orders)
@@ -206,6 +210,10 @@ func TestAggregateNothingMatches(t *testing.T) {
 	}
 	stats := must[db.NoteStats](t)(client.Queries.NoteStats(ctx, nil))
 	equal(t, int64(0), stats.WithNote+stats.Notes)
+}
+
+func TestAggregateGroupedResultsAreEmptyLists(t *testing.T) {
+	client := aggregateClient(t, false)
 	equal(t, 0, len(must[[]db.ByCustomer](t)(client.Queries.ByCustomer(ctx, nil, nil, nil))))
 	seeded := aggregateClient(t, true)
 	equal(t, 0, len(must[[]db.ByCustomer](t)(seeded.Queries.ByCustomer(ctx, &db.SaleFilter{CustomerId: p("nobody")}, nil, nil))))

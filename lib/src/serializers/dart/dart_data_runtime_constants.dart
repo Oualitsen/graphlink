@@ -22,6 +22,7 @@ class GLDbException implements Exception {
 }
 
 const _slot = r'$gl';
+const _literal = r'$glLiteral';
 
 /// Fills the slots of a command template. A slot bound to null removes its key, and a parent left empty with it.
 class GLDbBinder {
@@ -123,7 +124,10 @@ class GLDbBinder {
 
   static Object? _resolve(Object? value, Map<String, dynamic> variables) {
     if (value is Map<String, dynamic>) {
-      if (value.containsKey(_slot)) return _lookup(variables, value[_slot] as String);
+      if (value.containsKey(_slot)) {
+        final found = _lookup(variables, value[_slot] as String);
+        return found != null && value.containsKey(_literal) ? {r'$literal': found} : found;
+      }
       final bound = bind(value, variables);
       return bound.isEmpty && value.isNotEmpty ? null : bound;
     }

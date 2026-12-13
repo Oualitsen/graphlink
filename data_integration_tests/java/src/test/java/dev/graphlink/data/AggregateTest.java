@@ -162,6 +162,11 @@ class AggregateTest {
         List<String> distinct = new ArrayList<>(stats.getDistinct());
         Collections.sort(distinct);
         assertEquals(Arrays.asList("a", "b"), distinct);
+    }
+
+    @Test
+    void keepsMissingAndNullValuesInOneGroup() {
+        seed();
         assertEquals(expected("a", 2, "b", 2, "null", 2), counted(queries.byNote(null), ByNote::getNote, ByNote::getOrders));
     }
 
@@ -179,7 +184,7 @@ class AggregateTest {
     }
 
     @Test
-    void nothingMatches() {
+    void aSingleRowIsZerosEmptyListsAndNulls() {
         Totals totals = queries.totals(null);
         assertEquals(0L, totals.getOrders());
         assertEquals(0.0, totals.getTotal());
@@ -189,6 +194,10 @@ class AggregateTest {
         NoteStats stats = queries.noteStats(null);
         assertEquals(0L, stats.getWithNote());
         assertTrue(stats.getAll().isEmpty());
+    }
+
+    @Test
+    void groupedResultsAreEmptyLists() {
         assertTrue(queries.byCustomer(null, null).isEmpty());
         seed();
         assertTrue(queries.byCustomer(new SaleFilter().customerId("nobody"), null).isEmpty());

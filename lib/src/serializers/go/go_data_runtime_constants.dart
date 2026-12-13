@@ -17,7 +17,24 @@ type GLDbAdapter interface {
 	Execute(ctx context.Context, command map[string]any) (map[string]any, error)
 }
 
+// GLRequireResolver panics when a resolver is nil, a typed nil pointer included, which a plain comparison misses.
+func GLRequireResolver(name string, resolver any) {
+	if resolver != nil {
+		v := reflect.ValueOf(resolver)
+		switch v.Kind() {
+		case reflect.Pointer, reflect.Map, reflect.Slice, reflect.Func, reflect.Interface, reflect.Chan:
+			if !v.IsNil() {
+				return
+			}
+		default:
+			return
+		}
+	}
+	panic("GraphLinkDataClient: " + name + " is missing")
+}
+
 const glDbSlot = "$gl"
+const glDbLiteral = "$glLiteral"
 
 // GLDbBind fills the slots of a command template. A slot bound to nil removes its key, and a parent left empty with it.
 func GLDbBind(template map[string]any, variables map[string]any) map[string]any {
@@ -204,6 +221,13 @@ func glDbUnordered(value any) any {
 func glDbResolveSlot(value any, variables map[string]any) any {
 	switch v := value.(type) {
 	case JsonObject:
+		if path, ok := v.Get(glDbSlot).(string); ok {
+			found := glDbLookup(variables, path)
+			if v.Get(glDbLiteral) != nil && found != nil {
+				return map[string]any{"$literal": found}
+			}
+			return found
+		}
 		bound := NewJsonObject()
 		for _, key := range v.Keys() {
 			if resolved := glDbResolveSlot(v.Get(key), variables); resolved != nil {
@@ -216,7 +240,11 @@ func glDbResolveSlot(value any, variables map[string]any) any {
 		return bound
 	case map[string]any:
 		if path, ok := v[glDbSlot].(string); ok {
-			return glDbLookup(variables, path)
+			found := glDbLookup(variables, path)
+			if _, literal := v[glDbLiteral]; literal && found != nil {
+				return map[string]any{"$literal": found}
+			}
+			return found
 		}
 		bound := GLDbBind(v, variables)
 		if len(bound) == 0 && len(v) > 0 {

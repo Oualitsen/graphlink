@@ -442,7 +442,10 @@ class GoDataSerializer {
         arguments: parameters,
         returnType: '*GraphLinkDataClient',
         statements: rows
-            ? ['return newGraphLinkDataClient(${[...names, 'GLResolutionPath{}'].join(', ')})']
+            ? [
+                for (final entity in entities) 'GLRequireResolver("${_resolverVariable(entity)}", ${_resolverVariable(entity)})',
+                'return newGraphLinkDataClient(${[...names, 'GLResolutionPath{}'].join(', ')})',
+              ]
             : ['client := &GraphLinkDataClient{}', ...assignments],
       ),
       if (rows) ...[

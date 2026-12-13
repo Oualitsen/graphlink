@@ -491,6 +491,10 @@ class TypeScriptDataSerializer {
           if (resolves && !rows) 'readonly path = GLResolutionPath.NONE;',
           '',
           'constructor(${parameters.join(', ')}) ${_utils.block([
+                for (final entity in entities)
+                  _utils.ifStatement(
+                      condition: '${_resolverVariable(entity)} == null',
+                      ifBlockStatements: ["throw new Error('GraphLinkDataClient: ${_resolverVariable(entity)} is missing');"]),
                 if (rows) 'this.rows = new GraphLinkDataRows(adapter);',
                 for (final entry in classes.entries) 'this.${entry.key} = ${construct(entry.value)};',
               ])}',

@@ -95,10 +95,10 @@ func TestElementEditsChangesTheParentAndItsElementsInOneWrite(t *testing.T) {
 	patch := editing(db.LineFilter{Sku: p("B2")}, db.LinePatch{Qty: p(2)})
 	patch.State = p(db.OrderStatePaid)
 	e.update(patch)
-	e.expect(1, 2, 3)
 	if stored := e.first("orders"); !strings.Contains(stored, `"PAID"`) {
 		t.Fatal(stored)
 	}
+	e.expect(1, 2, 3)
 }
 
 func TestElementEditsIncrementsAnElement(t *testing.T) {

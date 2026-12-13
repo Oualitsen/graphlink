@@ -108,6 +108,11 @@ class AggregateTest {
         assertEquals(listOf(4L, 2L), listOf(stats.withNote, stats.notes))
         assertEquals(listOf("a", "a", "b", "b"), stats.all.sorted())
         assertEquals(listOf("a", "b"), stats.distinct.sorted())
+    }
+
+    @Test
+    fun keepsMissingAndNullValuesInOneGroup() = io {
+        seed()
         assertEquals(expected("a" to 2, "b" to 2, "null" to 2), counted(queries.byNote(), { it.note }, { it.orders }))
     }
 
@@ -121,7 +126,7 @@ class AggregateTest {
     }
 
     @Test
-    fun nothingMatches() = io {
+    fun aSingleRowIsZerosEmptyListsAndNulls() = io {
         val totals = queries.totals()
         assertEquals(listOf(0L, 0.0), listOf(totals.orders, totals.total))
         assertNull(totals.average)
@@ -130,6 +135,10 @@ class AggregateTest {
         val stats = queries.noteStats()
         assertEquals(listOf(0L, 0L), listOf(stats.withNote, stats.notes))
         assertTrue(stats.all.isEmpty())
+    }
+
+    @Test
+    fun groupedResultsAreEmptyLists() = io {
         assertTrue(queries.byCustomer().isEmpty())
         seed()
         assertTrue(queries.byCustomer(SaleFilter(customerId = "nobody")).isEmpty())

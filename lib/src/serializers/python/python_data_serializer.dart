@@ -485,6 +485,10 @@ class PythonDataSerializer {
             ..._resolverParameters(entities),
             if (rows) 'path: GLResolutionPath = GLResolutionPath.NONE',
           ], 'None', [
+            for (final entity in entities)
+              _utils.ifStatement(
+                  condition: '${_resolverVariable(entity)} is None',
+                  ifBlockStatements: ["raise ValueError('GraphLinkDataClient: ${_resolverVariable(entity)} is missing')"]),
             if (rows) ...[
               for (final name in names) 'self._$name = $name',
               'self.path = path',

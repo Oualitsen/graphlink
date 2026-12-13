@@ -39,7 +39,10 @@ class GLNativeOperation {
   /// The built mutation whose result a write returns; null for a read.
   final GLOperationKind? writesAs;
 
-  const GLNativeOperation(this.command, this.template, {this.writesAs});
+  /// The arguments that sit where MongoDB reads an expression: the binder wraps their value in `$literal`.
+  final Set<String> expressionSlots;
+
+  const GLNativeOperation(this.command, this.template, {this.writesAs, this.expressionSlots = const {}});
 
   bool get returnsDocuments =>
       command == GLNativeCommand.find ||
@@ -70,6 +73,10 @@ const _statementAllowedKeys = {
 };
 
 const _booleanFlags = ['multi', 'upsert', 'remove', 'new'];
+
+const _expressionStages = {
+  r'$set', r'$addFields', r'$project', r'$group', r'$replaceRoot', r'$replaceWith', r'$redact', r'$bucket',
+};
 
 const _replacingStages = {r'$replaceRoot', r'$replaceWith'};
 
@@ -172,7 +179,63 @@ extension GLGrammarNativeExtension on GLParser {
     if ((command == GLNativeCommand.find || command == GLNativeCommand.findAndModify) && projection is Map) {
       _checkProjection(field, entity, projection, fail);
     }
-    return GLNativeOperation(command, template, writesAs: writesAs);
+    final expressionSlots = <String>{};
+    final marked = _markExpressions(template, command, expressionSlots) as Map<String, Object?>;
+    return GLNativeOperation(command, marked, writesAs: writesAs, expressionSlots: expressionSlots);
+  }
+
+  /// Marks the slots in an expression place, where a string starting with `$` would be read as a field path.
+  Object? _markExpressions(Object? node, GLNativeCommand command, Set<String> found) {
+    Object? walk(Object? node, bool expression) {
+      if (node is Map) {
+        if (node.length == 1 && node.containsKey(glSlotKey)) {
+          if (!expression) return node;
+          found.add(node[glSlotKey] as String);
+          return {...node, glLiteralKey: true};
+        }
+        return {
+          for (final entry in node.entries)
+            entry.key as String: walk(entry.value, expression || entry.key == r'$expr')
+        };
+      }
+      if (node is List) return [for (final element in node) walk(element, expression)];
+      return node;
+    }
+
+    final template = node as Map<String, Object?>;
+    final marked = {...template};
+    final statement = _statementKeys[command];
+    if (command == GLNativeCommand.aggregate && template['pipeline'] is List) {
+      marked['pipeline'] = [
+        for (final stage in template['pipeline'] as List)
+          if (stage is Map)
+            {
+              for (final entry in stage.entries)
+                entry.key as String: walk(entry.value, _expressionStages.contains(entry.key) || entry.key == r'$expr')
+            }
+          else
+            stage
+      ];
+      return marked;
+    }
+    if (command == GLNativeCommand.findAndModify && template['update'] is List) {
+      marked['update'] = walk(template['update'], true);
+    }
+    for (final key in template.keys) {
+      if (key == 'update' && command == GLNativeCommand.findAndModify && template['update'] is List) continue;
+      if (key == statement) {
+        marked[key] = [
+          for (final one in template[key] as List)
+            {
+              for (final entry in (one as Map).entries)
+                entry.key as String: walk(entry.value, entry.key == 'u' && entry.value is List)
+            }
+        ];
+      } else if (key != 'pipeline') {
+        marked[key] = walk(template[key], false);
+      }
+    }
+    return marked;
   }
 
   void _checkWrite(GLField field, GLNativeCommand command, Map<String, Object?> template, Never Function(String) fail) {

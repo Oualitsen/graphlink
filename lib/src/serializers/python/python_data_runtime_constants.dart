@@ -7,6 +7,7 @@ from typing import Any, Callable, Dict, List, Optional, Protocol, Set
 Doc = Dict[str, Any]
 
 _SLOT = "$gl"
+_LITERAL = "$glLiteral"
 
 
 class GLDbException(ValueError):
@@ -132,7 +133,8 @@ def _equalities(filter: Optional[Doc]) -> Any:
 def _resolve(value: Any, variables: Doc) -> Any:
     if isinstance(value, dict):
         if _SLOT in value:
-            return _lookup(variables, value[_SLOT])
+            found = _lookup(variables, value[_SLOT])
+            return {"$literal": found} if found is not None and _LITERAL in value else found
         bound = GLDbBinder.bind(value, variables)
         return None if not bound and value else bound
     if isinstance(value, list):

@@ -54,6 +54,7 @@ public final class GLDoc {
 ''',
   'GLDbBinder': r'''
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -61,6 +62,7 @@ import java.util.Map;
 /** Fills the slots of a command template. A slot bound to null removes its key, and a parent left empty with it. */
 public final class GLDbBinder {
     private static final String SLOT = "$gl";
+    private static final String LITERAL = "$glLiteral";
 
     private GLDbBinder() {
     }
@@ -81,7 +83,8 @@ public final class GLDbBinder {
         if (value instanceof Map) {
             Map<?, ?> node = (Map<?, ?>) value;
             if (node.containsKey(SLOT)) {
-                return lookup(variables, (String) node.get(SLOT));
+                Object found = lookup(variables, (String) node.get(SLOT));
+                return found != null && node.containsKey(LITERAL) ? Collections.singletonMap("$literal", found) : found;
             }
             Map<String, Object> bound = bind((Map<String, Object>) value, variables);
             return bound.isEmpty() && !node.isEmpty() ? null : bound;

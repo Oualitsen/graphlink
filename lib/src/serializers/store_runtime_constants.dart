@@ -29,7 +29,10 @@ class GLStore {
   }
 
   static final _oidText = RegExp(r'^[0-9a-fA-F]{24}$');
-  static final _dateText = RegExp(r'^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d{1,3}0*)?([Zz]|[+-]\d{2}:\d{2})$');
+  static final _dateText =
+      RegExp(r'^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(\.\d{1,3}0*)?([Zz]|[+-](\d{2}):(\d{2}))$');
+  static final _dayText = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$');
+  static final _decimalText = RegExp(r'^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$');
   static final _timeText = RegExp(r'^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$');
 
   static Map<String, dynamic>? oid(Object? value) {
@@ -40,7 +43,8 @@ class GLStore {
   }
 
   static Map<String, dynamic>? date(Object? value) {
-    if (value != null && !(value is String && _dateText.hasMatch(value))) {
+    final parts = value is String ? _dateText.firstMatch(value) : null;
+    if (value != null && !(parts != null && _inCalendar(parts, 3) && _inClock(parts))) {
       throw FormatException(value is String && _timeText.hasMatch(value)
           ? 'A date holds milliseconds at most, got "$value"'
           : 'Expected a date as RFC 3339 with an offset (Z or +hh:mm), got "$value"');
@@ -48,15 +52,55 @@ class GLStore {
     return _tag(r'$date', value);
   }
 
-  static Map<String, dynamic>? decimal(Object? value) => _tag(r'$numberDecimal', value);
+  static bool _inCalendar(Match parts, int count) {
+    final year = int.parse(parts[1]!), month = int.parse(parts[2]!), day = int.parse(parts[3]!);
+    if (month < 1 || month > 12 || day < 1) return false;
+    final leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    const lengths = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    return day <= (month == 2 && leap ? 29 : lengths[month - 1]);
+  }
 
-  static Map<String, dynamic>? day(Object? value) => _tag(r'$date', value == null ? null : '${value}T00:00:00Z');
+  static bool _inClock(Match parts) {
+    if (int.parse(parts[4]!) > 23 || int.parse(parts[5]!) > 59 || int.parse(parts[6]!) > 59) return false;
+    return parts[9] == null || (int.parse(parts[9]!) <= 23 && int.parse(parts[10]!) <= 59);
+  }
+
+  static Map<String, dynamic>? decimal(Object? value) {
+    if (value != null && !(value is String && _decimalText.hasMatch(value))) {
+      throw FormatException('Expected a decimal number, got "$value"');
+    }
+    return _tag(r'$numberDecimal', value);
+  }
+
+  static Map<String, dynamic>? day(Object? value) {
+    final parts = value is String ? _dayText.firstMatch(value) : null;
+    if (value != null && !(parts != null && _inCalendar(parts, 3))) {
+      throw FormatException('Expected a date as YYYY-MM-DD, got "$value"');
+    }
+    return _tag(r'$date', value == null ? null : '${value}T00:00:00Z');
+  }
 
   static dynamic readOid(Object? value) => _read(r'$oid', value);
 
   static dynamic readDate(Object? value) => _read(r'$date', value);
 
-  static dynamic readDecimal(Object? value) => _read(r'$numberDecimal', value);
+  static dynamic readDecimal(Object? value) {
+    if (value is double && value.isFinite) return _plain(value);
+    if (value is int) return value.toString();
+    return _read(r'$numberDecimal', value);
+  }
+
+  static String _plain(double value) {
+    final text = value.toString();
+    if (!text.contains('e')) return text.endsWith('.0') ? text.substring(0, text.length - 2) : text;
+    final digits = RegExp(r'^(-?)(\d)(?:\.(\d+))?e([+-]?\d+)$').firstMatch(text)!;
+    final fraction = digits[3] ?? '';
+    final exponent = int.parse(digits[4]!);
+    final all = '${digits[2]}$fraction';
+    final point = 1 + exponent;
+    if (point <= 0) return '${digits[1]}0.${'0' * -point}$all';
+    return '${digits[1]}${all.padRight(point, '0')}${all.length > point ? '.${all.substring(point)}' : ''}';
+  }
 
   static dynamic readDay(Object? value) {
     final date = _read(r'$date', value);
@@ -71,7 +115,7 @@ class GLStore {
       return read();
     } on TypeError {
       throw FormatException('$path is a ${value.runtimeType} in the stored document, which is not the type it declares');
-    } on _Mismatch catch (e) {
+    } on FormatException catch (e) {
       throw FormatException('$path: ${e.message}');
     }
   }
@@ -151,7 +195,10 @@ public final class GLStore {
 
     private static final java.util.regex.Pattern OID_TEXT = java.util.regex.Pattern.compile("^[0-9a-fA-F]{24}$");
     private static final java.util.regex.Pattern DATE_TEXT = java.util.regex.Pattern.compile(
-            "^\\d{4}-\\d{2}-\\d{2}[Tt]\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,3}0*)?([Zz]|[+-]\\d{2}:\\d{2})$");
+            "^(\\d{4})-(\\d{2})-(\\d{2})[Tt](\\d{2}):(\\d{2}):(\\d{2})(\\.\\d{1,3}0*)?([Zz]|[+-](\\d{2}):(\\d{2}))$");
+    private static final java.util.regex.Pattern DAY_TEXT = java.util.regex.Pattern.compile("^(\\d{4})-(\\d{2})-(\\d{2})$");
+    private static final java.util.regex.Pattern DECIMAL_TEXT = java.util.regex.Pattern.compile(
+            "^[+-]?(\\d+(\\.\\d*)?|\\.\\d+)([eE][+-]?\\d+)?$");
     private static final java.util.regex.Pattern TIME_TEXT = java.util.regex.Pattern.compile(
             "^\\d{4}-\\d{2}-\\d{2}[Tt]\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?([Zz]|[+-]\\d{2}:\\d{2})$");
 
@@ -163,7 +210,8 @@ public final class GLStore {
     }
 
     public static Map<String, Object> date(Object value) {
-        if (value != null && !(value instanceof String && DATE_TEXT.matcher((String) value).matches())) {
+        java.util.regex.Matcher parts = value instanceof String ? DATE_TEXT.matcher((String) value) : null;
+        if (value != null && !(parts.matches() && inCalendar(parts) && inClock(parts))) {
             if (value instanceof String && TIME_TEXT.matcher((String) value).matches()) {
                 throw new IllegalArgumentException("A date holds milliseconds at most, got \"" + value + "\"");
             }
@@ -172,11 +220,37 @@ public final class GLStore {
         return tag("$date", value);
     }
 
+    private static boolean inCalendar(java.util.regex.Matcher parts) {
+        int year = Integer.parseInt(parts.group(1));
+        int month = Integer.parseInt(parts.group(2));
+        int day = Integer.parseInt(parts.group(3));
+        if (month < 1 || month > 12 || day < 1) {
+            return false;
+        }
+        boolean leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+        int[] lengths = {31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+        return day <= lengths[month - 1];
+    }
+
+    private static boolean inClock(java.util.regex.Matcher parts) {
+        if (Integer.parseInt(parts.group(4)) > 23 || Integer.parseInt(parts.group(5)) > 59 || Integer.parseInt(parts.group(6)) > 59) {
+            return false;
+        }
+        return parts.group(9) == null || (Integer.parseInt(parts.group(9)) <= 23 && Integer.parseInt(parts.group(10)) <= 59);
+    }
+
     public static Map<String, Object> decimal(Object value) {
+        if (value != null && !(value instanceof String && DECIMAL_TEXT.matcher((String) value).matches())) {
+            throw new IllegalArgumentException("Expected a decimal number, got \"" + value + "\"");
+        }
         return tag("$numberDecimal", value);
     }
 
     public static Map<String, Object> day(Object value) {
+        java.util.regex.Matcher parts = value instanceof String ? DAY_TEXT.matcher((String) value) : null;
+        if (value != null && !(parts.matches() && inCalendar(parts))) {
+            throw new IllegalArgumentException("Expected a date as YYYY-MM-DD, got \"" + value + "\"");
+        }
         return tag("$date", value == null ? null : value + "T00:00:00Z");
     }
 
@@ -189,6 +263,12 @@ public final class GLStore {
     }
 
     public static Object readDecimal(Object value) {
+        if (value instanceof Double && !((Double) value).isNaN() && !((Double) value).isInfinite()) {
+            return new java.math.BigDecimal(Double.toString((Double) value)).stripTrailingZeros().toPlainString();
+        }
+        if (value instanceof Integer || value instanceof Long) {
+            return value.toString();
+        }
         return read("$numberDecimal", value);
     }
 
@@ -210,6 +290,8 @@ public final class GLStore {
         } catch (ClassCastException error) {
             throw new IllegalArgumentException(path + " is a " + (value == null ? "null" : value.getClass().getSimpleName())
                     + " in the stored document, which is not the type it declares", error);
+        } catch (RuntimeException error) {
+            throw new IllegalArgumentException(path + ": " + error.getMessage(), error);
         }
     }
 
@@ -259,7 +341,9 @@ object GLStore {
         columns(map, prefix).takeIf { found -> found.values.any { it != null } }
 
     private val oidText = Regex("^[0-9a-fA-F]{24}$")
-    private val dateText = Regex("^\\d{4}-\\d{2}-\\d{2}[Tt]\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,3}0*)?([Zz]|[+-]\\d{2}:\\d{2})$")
+    private val dateText = Regex("^(\\d{4})-(\\d{2})-(\\d{2})[Tt](\\d{2}):(\\d{2}):(\\d{2})(\\.\\d{1,3}0*)?([Zz]|[+-](\\d{2}):(\\d{2}))$")
+    private val dayText = Regex("^(\\d{4})-(\\d{2})-(\\d{2})$")
+    private val decimalText = Regex("^[+-]?(\\d+(\\.\\d*)?|\\.\\d+)([eE][+-]?\\d+)?$")
     private val timeText = Regex("^\\d{4}-\\d{2}-\\d{2}[Tt]\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?([Zz]|[+-]\\d{2}:\\d{2})$")
 
     fun oid(value: Any?): Map<String, Any?>? {
@@ -268,22 +352,48 @@ object GLStore {
     }
 
     fun date(value: Any?): Map<String, Any?>? {
-        if (value != null && !(value is String && dateText.matches(value))) {
+        val parts = (value as? String)?.let { dateText.matchEntire(it) }
+        if (value != null && !(parts != null && inCalendar(parts) && inClock(parts))) {
             require(!(value is String && timeText.matches(value))) { "A date holds milliseconds at most, got \"$value\"" }
             throw IllegalArgumentException("Expected a date as RFC 3339 with an offset (Z or +hh:mm), got \"$value\"")
         }
         return tag("\$date", value)
     }
 
-    fun decimal(value: Any?): Map<String, Any?>? = tag("\$numberDecimal", value)
+    private fun inCalendar(parts: MatchResult): Boolean {
+        val (year, month, day) = parts.groupValues.drop(1).take(3).map { it.toInt() }
+        if (month < 1 || month > 12 || day < 1) return false
+        val leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+        val lengths = intArrayOf(31, if (leap) 29 else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+        return day <= lengths[month - 1]
+    }
 
-    fun day(value: Any?): Map<String, Any?>? = tag("\$date", value?.let { "${it}T00:00:00Z" })
+    private fun inClock(parts: MatchResult): Boolean {
+        val g = parts.groupValues
+        if (g[4].toInt() > 23 || g[5].toInt() > 59 || g[6].toInt() > 59) return false
+        return g[9].isEmpty() || (g[9].toInt() <= 23 && g[10].toInt() <= 59)
+    }
+
+    fun decimal(value: Any?): Map<String, Any?>? {
+        require(value == null || value is String && decimalText.matches(value)) { "Expected a decimal number, got \"$value\"" }
+        return tag("\$numberDecimal", value)
+    }
+
+    fun day(value: Any?): Map<String, Any?>? {
+        val parts = (value as? String)?.let { dayText.matchEntire(it) }
+        require(value == null || parts != null && inCalendar(parts)) { "Expected a date as YYYY-MM-DD, got \"$value\"" }
+        return tag("\$date", value?.let { "${it}T00:00:00Z" })
+    }
 
     fun readOid(value: Any?): Any? = read("\$oid", value)
 
     fun readDate(value: Any?): Any? = read("\$date", value)
 
-    fun readDecimal(value: Any?): Any? = read("\$numberDecimal", value)
+    fun readDecimal(value: Any?): Any? = when {
+        value is Double && value.isFinite() -> java.math.BigDecimal(value.toString()).stripTrailingZeros().toPlainString()
+        value is Int || value is Long -> value.toString()
+        else -> read("\$numberDecimal", value)
+    }
 
     fun readDay(value: Any?): Any? {
         val date = read("\$date", value) ?: return null
@@ -298,6 +408,8 @@ object GLStore {
         } catch (error: ClassCastException) {
             throw IllegalArgumentException(
                 "$path is a ${value?.javaClass?.simpleName ?: "null"} in the stored document, which is not the type it declares", error)
+        } catch (error: RuntimeException) {
+            throw IllegalArgumentException("$path: ${error.message}", error)
         }
     }
 
@@ -319,13 +431,36 @@ function tag(name: string, value: unknown): Record<string, unknown> | null {
   return value === null || value === undefined ? null : { [name]: value };
 }
 
-function read(name: string, value: unknown): string | null {
+function inCalendar(parts: RegExpExecArray): boolean {
+  const [year, month, day] = [Number(parts[1]), Number(parts[2]), Number(parts[3])];
+  if (month < 1 || month > 12 || day < 1) return false;
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const lengths = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return day <= lengths[month - 1];
+}
+
+function inClock(parts: RegExpExecArray): boolean {
+  if (Number(parts[4]) > 23 || Number(parts[5]) > 59 || Number(parts[6]) > 59) return false;
+  return parts[9] === undefined || (Number(parts[9]) <= 23 && Number(parts[10]) <= 59);
+}
+
+function plainNumber(value: number): string {
+  const text = String(value);
+  const exponent = /^(-?)(\d)(?:\.(\d+))?e([+-]\d+)$/.exec(text);
+  if (!exponent) return text;
+  const digits = exponent[2] + (exponent[3] ?? '');
+  const point = 1 + Number(exponent[4]);
+  if (point <= 0) return `${exponent[1]}0.${'0'.repeat(-point)}${digits}`;
+  return `${exponent[1]}${digits.padEnd(point, '0')}${digits.length > point ? '.' + digits.slice(point) : ''}`;
+}
+
+function read(name: string, value: unknown, path?: string): string | null {
   if (value === null || value === undefined) return null;
   if (typeof value === 'object' && !Array.isArray(value) && Object.keys(value as object).length === 1) {
     const content = (value as Record<string, unknown>)[name];
     if (typeof content === 'string') return content;
   }
-  throw new Error(`Expected {"${name}": string} in the stored document, got ${JSON.stringify(value)}`);
+  throw new Error(`${path ? path + ': ' : ''}Expected {"${name}": string} in the stored document, got ${JSON.stringify(value)}`);
 }
 
 export const GLStore = {
@@ -359,28 +494,43 @@ export const GLStore = {
     return tag('$oid', value);
   },
   date: (value: unknown) => {
-    if (value != null && !(typeof value === 'string' && /^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d{1,3}0*)?([Zz]|[+-]\d{2}:\d{2})$/.test(value))) {
+    const parts = typeof value === 'string' ? /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(\.\d{1,3}0*)?([Zz]|[+-](\d{2}):(\d{2}))$/.exec(value) : null;
+    if (value != null && !(parts && inCalendar(parts) && inClock(parts))) {
       throw new Error(typeof value === 'string' && /^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$/.test(value)
         ? `A date holds milliseconds at most, got "${value}"`
         : `Expected a date as RFC 3339 with an offset (Z or +hh:mm), got "${value}"`);
     }
     return tag('$date', value);
   },
-  decimal: (value: unknown) => tag('$numberDecimal', value),
-  day: (value: unknown) => tag('$date', value === null || value === undefined ? value : `${value}T00:00:00Z`),
-  readOid: (value: unknown): unknown => read('$oid', value),
-  readDate: (value: unknown): unknown => read('$date', value),
-  readDecimal: (value: unknown): unknown => read('$numberDecimal', value),
-  readDay: (value: unknown): unknown => {
-    const date = read('$date', value);
+  decimal: (value: unknown) => {
+    if (value != null && !(typeof value === 'string' && /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(value))) {
+      throw new Error(`Expected a decimal number, got "${value}"`);
+    }
+    return tag('$numberDecimal', value);
+  },
+  day: (value: unknown) => {
+    const parts = typeof value === 'string' ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(value) : null;
+    if (value != null && !(parts && inCalendar(parts))) throw new Error(`Expected a date as YYYY-MM-DD, got "${value}"`);
+    return tag('$date', value === null || value === undefined ? value : `${value}T00:00:00Z`);
+  },
+  readOid: (value: unknown, path?: string): unknown => read('$oid', value, path),
+  readDate: (value: unknown, path?: string): unknown => read('$date', value, path),
+  readDecimal: (value: unknown, path?: string): unknown => {
+    if (typeof value === 'number' && Number.isFinite(value)) return plainNumber(value);
+    return read('$numberDecimal', value, path);
+  },
+  readDay: (value: unknown, path?: string): unknown => {
+    const date = read('$date', value, path);
     if (date === null) return null;
-    if (date.length < 10) throw new Error(`Expected a date in the stored document, got ${date}`);
+    if (date.length < 10) throw new Error(`${path ? path + ': ' : ''}Expected a date in the stored document, got ${date}`);
     return date.substring(0, 10);
   },
 };
 ''';
 
 String pythonStoreRuntime = r'''
+import decimal
+import math
 import re
 from typing import Any, Dict, Optional
 
@@ -408,7 +558,9 @@ class GLStore:
         return found if any(item is not None for item in found.values()) else None
 
     _OID_TEXT = re.compile(r"^[0-9a-fA-F]{24}$")
-    _DATE_TEXT = re.compile(r"^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d{1,3}0*)?([Zz]|[+-]\d{2}:\d{2})$")
+    _DATE_TEXT = re.compile(r"^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(\.\d{1,3}0*)?([Zz]|[+-](\d{2}):(\d{2}))$")
+    _DAY_TEXT = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
+    _DECIMAL_TEXT = re.compile(r"^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$")
     _TIME_TEXT = re.compile(r"^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$")
 
     @staticmethod
@@ -419,39 +571,65 @@ class GLStore:
 
     @staticmethod
     def date(value: Any) -> Optional[Dict[str, Any]]:
-        if value is not None and not (isinstance(value, str) and GLStore._DATE_TEXT.match(value)):
+        parts = GLStore._DATE_TEXT.match(value) if isinstance(value, str) else None
+        if value is not None and not (parts and GLStore._in_calendar(parts) and GLStore._in_clock(parts)):
             if isinstance(value, str) and GLStore._TIME_TEXT.match(value):
                 raise ValueError(f'A date holds milliseconds at most, got "{value}"')
             raise ValueError(f'Expected a date as RFC 3339 with an offset (Z or +hh:mm), got "{value}"')
         return GLStore._tag("$date", value)
 
     @staticmethod
+    def _in_calendar(parts: Any) -> bool:
+        year, month, day = int(parts.group(1)), int(parts.group(2)), int(parts.group(3))
+        if month < 1 or month > 12 or day < 1:
+            return False
+        leap = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+        lengths = [31, 29 if leap else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+        return day <= lengths[month - 1]
+
+    @staticmethod
+    def _in_clock(parts: Any) -> bool:
+        if int(parts.group(4)) > 23 or int(parts.group(5)) > 59 or int(parts.group(6)) > 59:
+            return False
+        return parts.group(9) is None or (int(parts.group(9)) <= 23 and int(parts.group(10)) <= 59)
+
+    @staticmethod
     def decimal(value: Any) -> Optional[Dict[str, Any]]:
+        if value is not None and not (isinstance(value, str) and GLStore._DECIMAL_TEXT.match(value)):
+            raise ValueError(f'Expected a decimal number, got "{value}"')
         return GLStore._tag("$numberDecimal", value)
 
     @staticmethod
     def day(value: Any) -> Optional[Dict[str, Any]]:
+        parts = GLStore._DAY_TEXT.match(value) if isinstance(value, str) else None
+        if value is not None and not (parts and GLStore._in_calendar(parts)):
+            raise ValueError(f'Expected a date as YYYY-MM-DD, got "{value}"')
         return GLStore._tag("$date", None if value is None else f"{value}T00:00:00Z")
 
     @staticmethod
-    def read_oid(value: Any) -> Any:
-        return GLStore._read("$oid", value)
+    def read_oid(value: Any, path: Optional[str] = None) -> Any:
+        return GLStore._read("$oid", value, path)
 
     @staticmethod
-    def read_date(value: Any) -> Any:
-        return GLStore._read("$date", value)
+    def read_date(value: Any, path: Optional[str] = None) -> Any:
+        return GLStore._read("$date", value, path)
 
     @staticmethod
-    def read_decimal(value: Any) -> Any:
-        return GLStore._read("$numberDecimal", value)
+    def read_decimal(value: Any, path: Optional[str] = None) -> Any:
+        if isinstance(value, float) and math.isfinite(value):
+            plain = format(decimal.Decimal(repr(value)), "f")
+            return plain.rstrip("0").rstrip(".") if "." in plain else plain
+        if isinstance(value, int) and not isinstance(value, bool):
+            return str(value)
+        return GLStore._read("$numberDecimal", value, path)
 
     @staticmethod
-    def read_day(value: Any) -> Any:
-        date = GLStore._read("$date", value)
+    def read_day(value: Any, path: Optional[str] = None) -> Any:
+        date = GLStore._read("$date", value, path)
         if date is None:
             return None
         if len(date) < 10:
-            raise ValueError(f"Expected a date in the stored document, got {date}")
+            raise ValueError(f"{path + ': ' if path else ''}Expected a date in the stored document, got {date}")
         return date[:10]
 
     @staticmethod
@@ -459,12 +637,12 @@ class GLStore:
         return None if value is None else {tag: value}
 
     @staticmethod
-    def _read(tag: str, value: Any) -> Optional[str]:
+    def _read(tag: str, value: Any, path: Optional[str] = None) -> Optional[str]:
         if value is None:
             return None
         if isinstance(value, dict) and len(value) == 1 and isinstance(value.get(tag), str):
             return value[tag]
-        raise ValueError(f'Expected {{"{tag}": string}} in the stored document, got {value!r}')
+        raise ValueError(f'{path + ": " if path else ""}Expected {{"{tag}": string}} in the stored document, got {value!r}')
 ''';
 
 String swiftStoreRuntime = r'''
@@ -563,7 +741,39 @@ func GLStoreColumnsOrNull(m map[string]any, prefix string) any {
 }
 
 var glOidText = regexp.MustCompile(`^[0-9a-fA-F]{24}$`)
-var glDateText = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d{1,3}0*)?([Zz]|[+-]\d{2}:\d{2})$`)
+var glDateText = regexp.MustCompile(`^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(\.\d{1,3}0*)?([Zz]|[+-](\d{2}):(\d{2}))$`)
+var glDayText = regexp.MustCompile(`^(\d{4})-(\d{2})-(\d{2})$`)
+var glDecimalText = regexp.MustCompile(`^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$`)
+
+func glInCalendar(parts []string) bool {
+	year, _ := strconv.Atoi(parts[1])
+	month, _ := strconv.Atoi(parts[2])
+	day, _ := strconv.Atoi(parts[3])
+	if month < 1 || month > 12 || day < 1 {
+		return false
+	}
+	leap := year%4 == 0 && (year%100 != 0 || year%400 == 0)
+	lengths := []int{31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
+	if leap {
+		lengths[1] = 29
+	}
+	return day <= lengths[month-1]
+}
+
+func glInClock(parts []string) bool {
+	hour, _ := strconv.Atoi(parts[4])
+	minute, _ := strconv.Atoi(parts[5])
+	second, _ := strconv.Atoi(parts[6])
+	if hour > 23 || minute > 59 || second > 59 {
+		return false
+	}
+	if parts[9] == "" {
+		return true
+	}
+	offsetHour, _ := strconv.Atoi(parts[9])
+	offsetMinute, _ := strconv.Atoi(parts[10])
+	return offsetHour <= 23 && offsetMinute <= 59
+}
 var glTimeText = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$`)
 
 func GLStoreOid(value any) (any, error) {
@@ -578,7 +788,11 @@ func GLStoreOid(value any) (any, error) {
 func GLStoreDate(value any) (any, error) {
 	if value != nil {
 		text, ok := value.(string)
-		if !ok || !glDateText.MatchString(text) {
+		var parts []string
+		if ok {
+			parts = glDateText.FindStringSubmatch(text)
+		}
+		if parts == nil || !glInCalendar(parts) || !glInClock(parts) {
 			if ok && glTimeText.MatchString(text) {
 				return nil, fmt.Errorf("a date holds milliseconds at most, got %q", text)
 			}
@@ -588,7 +802,14 @@ func GLStoreDate(value any) (any, error) {
 	return glTagValue("$date", value)
 }
 
-func GLStoreDecimal(value any) (any, error) { return glTagValue("$numberDecimal", value) }
+func GLStoreDecimal(value any) (any, error) {
+	if value != nil {
+		if text, ok := value.(string); !ok || !glDecimalText.MatchString(text) {
+			return nil, fmt.Errorf("expected a decimal number, got %q", value)
+		}
+	}
+	return glTagValue("$numberDecimal", value)
+}
 
 func GLStoreDay(value any) (any, error) {
 	if value == nil {
@@ -597,6 +818,9 @@ func GLStoreDay(value any) (any, error) {
 	date, ok := value.(string)
 	if !ok {
 		return nil, fmt.Errorf("expected a date string, got %T", value)
+	}
+	if parts := glDayText.FindStringSubmatch(date); parts == nil || !glInCalendar(parts) {
+		return nil, fmt.Errorf("expected a date as YYYY-MM-DD, got %q", date)
 	}
 	return glTagValue("$date", date+"T00:00:00Z")
 }
