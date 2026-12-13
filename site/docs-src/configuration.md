@@ -837,7 +837,9 @@ glink -c glink.json     # explicit config path
 glink -w                # watch mode — regenerate on schema change
 glink -w --debounce 1000  # watch mode, wait 1s after the last change
 glink --version         # print version and exit
-glink --help            # print usage
+glink -h                # help for people, with the list of topics
+glink -h client java    # every option of one target
+glink -aih              # the same reference, written for AI agents
 ```
 
 | Flag | Description |
@@ -847,4 +849,35 @@ glink --help            # print usage
 | `--debounce <ms>` | Watch mode only. Milliseconds to wait after the last detected schema change before regenerating, so a burst of saves triggers a single run. Default `500`. Must be a non-negative integer. |
 | `--print-directives` | Prints the declarations of every GraphLink directive for your IDE and exits. See [Directives](directives.md#declarations-for-your-ide). |
 | `--version` | Prints the GraphLink version and exits. |
-| `--help` | Prints usage information and exits. |
+| `-h`, `--help` | Prints the help and exits. Add a topic to narrow it, see [Built-in help](#built-in-help). |
+| `-aih`, `--ai-help` | Prints the same help in the compact form AI agents read best. Takes the same topics. |
+
+---
+
+## Built-in help
+
+`glink` documents itself, by mode, by target and for the data layer. The topic names are the config keys.
+
+```bash
+glink -h                      # flags, top-level options and the list of topics
+glink -h client               # client mode, with its seven languages
+glink -h client java          # every clientConfig.java option: type, choices, default
+glink -h server               # server mode, with its frameworks
+glink -h server express       # serverConfig.expressApollo
+glink -h server openapi       # serverConfig.openapi
+glink -h mongo                # the data layer: mongodbConfig, entities, filters, operations
+```
+
+| Mode | Topics |
+|---|---|
+| `client` | `dart`, `java`, `kotlin`, `typescript`, `swift`, `python`, `go` |
+| `server` | `spring`, `kotlinSpring`, `expressApollo`, `nestApollo`, `fastapiAriadne`, `djangoAriadne`, `openapi` |
+| `mongo` | the data layer |
+
+Topic names ignore case, dashes and underscores, and the usual short names work (`ts`, `express`, `nest`, `fastapi`,
+`django`, `kotlin-spring`). An unknown topic lists the valid ones and exits with status 1.
+
+**For AI agents:** `glink -aih` prints the same topics as `-h`, one line per option with its type, default and allowed
+values, an example `glink.json`, the rules to follow and the links to [`llms.txt`](https://graphlink.dev/llms.txt).
+Point your agent at `glink -aih client java` (or the topic of your project) instead of pasting the docs. See
+[GraphLink for AI Coding Agents](ai-agents.md).

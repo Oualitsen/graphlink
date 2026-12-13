@@ -45,6 +45,8 @@ A MongoDB adapter is generated with the client. It needs the driver of your lang
 
 Set `"generateAdapters": false` in `mongodbConfig` to write your own `GLDbAdapter`.
 
+`glink -h mongo` prints this configuration and the rules of the schema, and `glink -aih mongo` prints them for AI agents.
+
 ## Entities
 
 ```graphql
