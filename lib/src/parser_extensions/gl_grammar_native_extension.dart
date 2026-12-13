@@ -99,7 +99,7 @@ const _insertingOperators = {
   r'$set', r'$setOnInsert', r'$push', r'$addToSet', r'$inc', r'$min', r'$max', r'$mul', r'$currentDate',
 };
 
-const _replacingStages = {r'$replaceRoot', r'$replaceWith'};
+const _replacingStages = {r'$replaceRoot', r'$replaceWith', r'$project'};
 
 const _allowedKeys = {
   GLNativeCommand.find: {'find', 'filter', 'sort', 'projection', 'limit', 'skip'},

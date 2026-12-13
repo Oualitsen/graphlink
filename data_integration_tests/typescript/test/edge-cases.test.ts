@@ -162,6 +162,14 @@ describe('complex: dates, references and decimals in filters and patches', () =>
     expect(await database.collection('counters').countDocuments()).toBe(1);
   });
 
+  test('a small Long is stored as a 64-bit integer', async () => {
+    await complex.mutations.createCounter({ id: 3, hits: 5 });
+    await complex.mutations.saveCounter({ id: 4 }, { hits: 7 });
+    const counters = database.collection('counters');
+    expect(await counters.countDocuments({ _id: 3 as unknown as ObjectId, hits: { $type: 'long' } })).toBe(1);
+    expect(await counters.countDocuments({ _id: 4 as unknown as ObjectId, hits: { $type: 'long' } })).toBe(1);
+  });
+
   test('an int beyond 32 bits reads exactly or names the field', async () => {
     await database.collection('Product').insertOne({ _id: 'p' as unknown as ObjectId, title: 't', price: Decimal128.fromString('1.00'),
       stock: Long.fromNumber(3000000000) });

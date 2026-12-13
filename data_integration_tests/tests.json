@@ -101,6 +101,7 @@
     "bad birthdays are refused",
     "a long beyond the double precision reads exactly or names the field",
     "a Long is stored as a 64-bit integer",
+    "a small Long is stored as a 64-bit integer",
     "an int beyond 32 bits reads exactly or names the field",
     "a decimal stored as a double reads or names the field",
     "a string argument of a pipeline update is a literal",
@@ -189,7 +190,8 @@
     "an empty element patch is refused",
     "one operator per list",
     "setOnInsert cannot change an element",
-    "an element edit on an optional list skips a document without it"
+    "an element edit on an optional list skips a document without it",
+    "an upsert refuses an element edit"
   ],
   "aggregate": [
     "computes every function per customer, with a null group for missing and null keys",

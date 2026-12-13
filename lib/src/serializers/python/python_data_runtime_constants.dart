@@ -124,7 +124,7 @@ def _equalities(filter: Optional[Doc]) -> Any:
             for part in value:
                 yield from _equalities(part)
         elif not key.startswith("$"):
-            tag = isinstance(value, dict) and len(value) == 1 and next(iter(value)) in ("$oid", "$date", "$numberDecimal")
+            tag = isinstance(value, dict) and len(value) == 1 and next(iter(value)) in ("$oid", "$date", "$numberDecimal", "$numberLong")
             operators = isinstance(value, dict) and not tag and len(value) > 0 and all(name.startswith("$") for name in value)
             if not operators or value.get("$eq") is not None:
                 yield key
@@ -256,6 +256,7 @@ class GLUpdate:
         self._paths: Set[str] = set()
         self._filters: List[Doc] = []
         self._lists: List[str] = []
+        self._edited: Optional[str] = None
         self._elements = 0
         self._changes = 0
 
@@ -276,6 +277,7 @@ class GLUpdate:
         if GLQuery.matches_all(filter):
             raise ValueError(f"The element filter of '{path}' is empty or matches every element: use updateAll")
         self._claim(path)
+        self._edited = self._edited or path
         identifier = f"e{len(self._filters)}"
         self._filters.append(GLUpdate._prefixed(filter, f"{identifier}."))
         self._element(path, f"{path}.$[{identifier}].", patch)
@@ -283,9 +285,15 @@ class GLUpdate:
     def edit_all(self, path: str, patch: Callable[[str], None]) -> None:
         """Changes every element of the list at path."""
         self._claim(path)
+        self._edited = self._edited or path
         identifier = f"e{len(self._filters)}"
         self._filters.append({identifier: {"$type": "object"}})
         self._element(path, f"{path}.$[{identifier}].", patch)
+
+    def refuse_insert(self, operation: str) -> None:
+        """An upsert may insert, and an insert has no element to change."""
+        if self._edited is not None:
+            raise GLDbException(f"{operation}: an element edit cannot be inserted; use an update for '{self._edited}'")
 
     def require_list(self, path: str) -> None:
         """The list at path is optional: a document or an element without it has nothing to change, and is not matched."""
@@ -510,7 +518,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from bson import Decimal128, ObjectId
+from bson import Decimal128, Int64, ObjectId
 from pymongo import ReturnDocument
 from pymongo.collection import Collection
 from pymongo.database import Database
@@ -668,6 +676,8 @@ def _to_bson(value: Any) -> Any:
             return datetime.fromisoformat(content.replace("Z", "+00:00"))
         if tag == "$numberDecimal":
             return Decimal128(content)
+        if tag == "$numberLong":
+            return Int64(int(content))
     return {key: _to_bson(item) for key, item in value.items()}
 
 

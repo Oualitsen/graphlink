@@ -62,12 +62,38 @@ class _NativeWriteTypes {
   void _operator(String name, Object? value) {
     switch (name) {
       case r'$unset':
-      case r'$rename':
         if (value is Map && !_isSlot(value)) {
           for (final key in value.keys) {
             _remove(key as String);
           }
         }
+        return;
+      case r'$rename':
+        _eachKey(value, (path, target, destination) {
+          _remove(path);
+          final moved = destination is String ? _resolve(destination) : null;
+          if (moved != null && !target.element && !moved.element && !_fits(target.field.type, moved.field.type, <String>{})) {
+            fail("'$path' is ${target.label} (${_describe(target.field.type)}), and '$destination' is ${moved.label} "
+                '(${_describe(moved.field.type)}): $name needs the same type');
+          }
+        });
+        return;
+      case r'$currentDate':
+        _eachKey(value, (path, target, one) {
+          if (target.element || target.field.type.isList || !_isDate(target.type.firstType.token)) {
+            fail("'$path' is ${target.label}, which is not a date: $name needs a DateTime or Date field");
+          }
+        });
+        return;
+      case r'$pull':
+      case r'$pullAll':
+      case r'$pop':
+        _eachKey(value, (path, target, one) {
+          if (target.element || !target.field.type.isList) {
+            fail("'$path' is ${target.label}, which is not a list: $name needs a list field");
+          }
+          if (name == r'$pullAll') _value(one, target.type, target.label, path, expression: false);
+        });
         return;
       case r'$set':
       case r'$setOnInsert':
@@ -104,6 +130,8 @@ class _NativeWriteTypes {
         });
         return;
     }
+    fail("'$name' is not supported in a native update yet (supported: \$set, \$setOnInsert, \$min, \$max, \$inc, \$mul, "
+        '\$push, \$addToSet, \$pull, \$pullAll, \$pop, \$unset, \$rename, \$currentDate)');
   }
 
   void _stage(String name, Object? value) {
@@ -127,8 +155,12 @@ class _NativeWriteTypes {
 
   void _remove(String path) {
     final target = _resolve(path);
-    if (target != null && target.required) {
+    if (target == null) return;
+    if (target.required) {
       fail("'$path' would be removed, and ${target.label} is required: no read could decode the document");
+    }
+    if (target.element && !target.field.type.inlineType.nullable) {
+      fail("'$path' would leave null in ${_describe(target.field.type)}: use \$pull");
     }
   }
 
@@ -190,10 +222,23 @@ class _NativeWriteTypes {
     if (token == 'Int' || token == 'Long') return value is int ? null : 'a whole number is expected, got ${_kind(value)}';
     if (token == 'Float') return value is num ? null : 'a number is expected, got ${_kind(value)}';
     if (token == 'Boolean') return value is bool ? null : 'a boolean is expected, got ${_kind(value)}';
-    if (grammar.enums.containsKey(token)) return value is String ? null : 'an enum value is expected, got ${_kind(value)}';
+    final enumeration = grammar.enums[token];
+    if (enumeration != null) {
+      if (value is! String) return 'an enum value is expected, got ${_kind(value)}';
+      return enumeration.values.any((v) => v.wireName == value) ? null : "'$value' is not a value of $token";
+    }
+    if (_isDate(token) && !(value is Map && value.containsKey(r'$date'))) {
+      return 'a date is expected, written {"\$date": ...}, got ${_kind(value)}';
+    }
     final embedded = grammar.types[token];
     if (embedded != null) return _document(value, embedded, expression);
     return null;
+  }
+
+  bool _isDate(String token) {
+    final store = grammar.scalarCodecs[token]?.db?.store;
+    if (store != null) return store == 'dateTime' || store == 'date';
+    return token == 'DateTime' && grammar.scalars.containsKey(token);
   }
 
   String? _document(Object? value, GLTypeDefinition type, bool expression) {
@@ -232,7 +277,10 @@ class _NativeWriteTypes {
   /// Whether a value of type [from] can be stored in a field of type [to].
   bool _fits(GLType from, GLType to, Set<String> visiting) {
     if (from.isList != to.isList) return false;
-    if (from.isList) return _fits(from.inlineType, to.inlineType, visiting);
+    if (from.isList) {
+      if (from.inlineType.nullable && !to.inlineType.nullable) return false;
+      return _fits(from.inlineType, to.inlineType, visiting);
+    }
     final a = from.firstType.token;
     final b = to.firstType.token;
     if (a == b) return true;
@@ -248,6 +296,7 @@ class _NativeWriteTypes {
       final stored = grammar.storedFieldsOf(embedded).where((f) => grammar.columnsPrefixOf(f) == null && grammar.storedNameOf(f) == name);
       if (stored.isEmpty) continue;
       given.add(name);
+      if (inputField.type.nullable && !stored.first.type.nullable) return false;
       if (!_fits(inputField.type, stored.first.type, visiting)) return false;
     }
     return grammar.storedFieldsOf(embedded).every(

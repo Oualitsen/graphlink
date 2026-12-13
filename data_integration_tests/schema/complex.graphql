@@ -342,6 +342,7 @@ extend type Mutation {
   updateOrder(filter: OrderFilter!, patch: OrderPatch!): Order @glData(entity: "Order")
   updateOrders(filter: OrderFilter!, patch: OrderPatch!): GLUpdateResult! @glData(entity: "Order")
   updateBaskets(filter: BasketFilter!, patch: BasketPatch!): GLUpdateResult! @glData(entity: "Basket")
+  saveBaskets(filter: BasketFilter!, patch: BasketPatch!): GLUpsertResult! @glData(entity: "Basket")
   createCounter(counter: CounterInput!): Int! @glData(entity: "Counter")
   hit(filter: CounterFilter!, patch: CounterPatch!): Counter @glData(entity: "Counter")
   saveCounter(filter: CounterFilter!, patch: CounterPatch!): GLUpsertResult! @glData(entity: "Counter")

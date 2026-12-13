@@ -667,6 +667,7 @@ class TypeScriptDataSerializer {
       if (operation.editsElements) ...[
         _utils.constDecl('update', 'new GLUpdate()'),
         '${serializer.resolveCodeName(operation.patch!.type.token)}.writeTo(patch, update, "");',
+        if (operation.kind == GLOperationKind.upsert) 'update.refuseInsert(${_literal(methodName(projection))});',
         _utils.constDecl('changes', 'update.toMap()'),
         'variables["$glArrayFiltersSlot"] = update.arrayFilters();',
         'variables["filter"] = update.guard(where);',

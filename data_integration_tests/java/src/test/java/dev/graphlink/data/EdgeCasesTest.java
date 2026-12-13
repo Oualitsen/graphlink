@@ -7,6 +7,7 @@ import dev.graphlink.data.complex.enums.Priority;
 import dev.graphlink.data.complex.enums.Status;
 import dev.graphlink.data.complex.inputs.CustomerFilter;
 import dev.graphlink.data.complex.inputs.CounterInput;
+import dev.graphlink.data.complex.inputs.CounterPatch;
 import dev.graphlink.data.complex.inputs.CustomerInput;
 import dev.graphlink.data.complex.inputs.CustomerPatch;
 import dev.graphlink.data.complex.inputs.CounterFilter;
@@ -249,6 +250,16 @@ class EdgeCasesTest {
         complex.mutations.createCounter(CounterInput.builder().id(2).hits(9000000000L).build());
         assertEquals(1, database.getCollection("counters").countDocuments(
                 new Document("_id", 2).append("hits", new Document("$type", "long"))));
+    }
+
+    @Test
+    void aSmallLongIsStoredAsA64BitInteger() {
+        complex.mutations.createCounter(CounterInput.builder().id(3).hits(5L).build());
+        complex.mutations.saveCounter(new CounterFilter().id(4), new CounterPatch().hits(7L));
+        assertEquals(1, database.getCollection("counters").countDocuments(
+                new Document("_id", 3).append("hits", new Document("$type", "long"))));
+        assertEquals(1, database.getCollection("counters").countDocuments(
+                new Document("_id", 4).append("hits", new Document("$type", "long"))));
     }
 
     @Test

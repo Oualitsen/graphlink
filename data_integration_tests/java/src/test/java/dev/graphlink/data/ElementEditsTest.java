@@ -214,6 +214,14 @@ class ElementEditsTest {
         assertEquals(Arrays.asList(Arrays.asList(1, 7), null, null, Arrays.asList(1)), basketQuantities(baskets));
     }
 
+    @Test
+    void anUpsertRefusesAnElementEdit() {
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () -> client.mutations.saveBaskets(
+                new BasketFilter().owner("o"), new BasketPatch().linesUpdate(new GlLineInputListUpdate().updateAll(new LinePatch().qty(7)))));
+        assertTrue(error.getMessage().contains("saveBaskets: an element edit cannot be inserted; use an update for 'lines'"), error.getMessage());
+        assertEquals(0, database.getCollection("baskets").countDocuments());
+    }
+
     private static Document stored(String sku, int qty) {
         return new Document("sku", sku).append("qty", qty);
     }

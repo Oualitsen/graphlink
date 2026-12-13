@@ -134,4 +134,10 @@ describe('element edits, against MongoDB', () => {
     expect([some.matched, some.modified]).toEqual([2, 2]);
     expect(await quantitiesOf()).toEqual([[1, 7], null, null, [1]]);
   });
+
+  test('an upsert refuses an element edit', async () => {
+    await expect(client.mutations.saveBaskets({ owner: 'o' }, { lines: { updateAll: { qty: 7 } } })).rejects.toThrow("saveBaskets: an element edit cannot be inserted; use an update for 'lines'");
+    await expect(client.mutations.saveBaskets({ owner: 'o' }, { lines: { update: { filter: { sku: 'A1' }, patch: { qty: 1 } } } })).rejects.toThrow("saveBaskets: an element edit cannot be inserted; use an update for 'lines'");
+    expect(await database.collection('baskets').countDocuments()).toBe(0);
+  });
 });

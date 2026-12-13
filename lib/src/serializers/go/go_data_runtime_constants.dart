@@ -662,6 +662,7 @@ type GLUpdate struct {
 	paths     map[string]bool
 	filters   []any
 	lists     []string
+	edited    string
 	elements  int
 	changes   int
 	err       error
@@ -719,6 +720,7 @@ func (u *GLUpdate) Edit(path string, filter any, patch func(prefix string)) {
 	if !u.claim(path) {
 		return
 	}
+	u.markEdited(path)
 	identifier := fmt.Sprintf("e%d", len(u.filters))
 	u.filters = append(u.filters, glDbPrefixed(where, identifier+"."))
 	u.element(path, path+".$["+identifier+"].", patch)
@@ -729,9 +731,23 @@ func (u *GLUpdate) EditAll(path string, patch func(prefix string)) {
 	if !u.claim(path) {
 		return
 	}
+	u.markEdited(path)
 	identifier := fmt.Sprintf("e%d", len(u.filters))
 	u.filters = append(u.filters, map[string]any{identifier: map[string]any{"$type": "object"}})
 	u.element(path, path+".$["+identifier+"].", patch)
+}
+
+func (u *GLUpdate) markEdited(path string) {
+	if u.edited == "" {
+		u.edited = path
+	}
+}
+
+// RefuseInsert fails an upsert that edits elements: an insert has none to change.
+func (u *GLUpdate) RefuseInsert(operation string) {
+	if u.edited != "" {
+		u.fail("%s: an element edit cannot be inserted; use an update for '%s'", operation, u.edited)
+	}
 }
 
 // RequireList says the list at path is optional: a document or an element without it has nothing to change, and is not matched.
