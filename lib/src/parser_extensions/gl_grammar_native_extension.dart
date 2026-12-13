@@ -10,6 +10,7 @@ import 'package:graphlink/src/model/gl_input_definition.dart';
 import 'package:graphlink/src/model/gl_queries.dart';
 import 'package:graphlink/src/model/gl_store_dialect.dart';
 import 'package:graphlink/src/model/gl_type.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/model/gl_type_definition.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_aggregate_extension.dart';
@@ -43,7 +44,13 @@ class GLNativeOperation {
   /// The arguments that sit where MongoDB reads an expression: the binder wraps their value in `$literal`.
   final Set<String> expressionSlots;
 
-  const GLNativeOperation(this.command, this.template, {this.writesAs, this.expressionSlots = const {}});
+  /// The tag an argument is written with when a field of another number type takes it (an `Int` written to a `Long`).
+  final Map<String, GLStoreTag> slotTags;
+
+  const GLNativeOperation(this.command, this.template,
+      {this.writesAs, this.expressionSlots = const {}, this.slotTags = const {}});
+
+  GLStoreTag? tagOf(GLArgumentDefinition argument) => slotTags[argument.token.replaceFirst(r'$', '')];
 
   bool get returnsDocuments =>
       command == GLNativeCommand.find ||
@@ -114,7 +121,7 @@ const _allowedKeys = {
 };
 
 const _unsupportedTags = {
-  r'$numberInt', r'$numberDouble', r'$binary', r'$regularExpression', r'$timestamp', r'$minKey',
+  r'$binary', r'$regularExpression', r'$timestamp', r'$minKey',
   r'$maxKey', r'$code', r'$uuid',
 };
 
@@ -213,31 +220,41 @@ extension GLGrammarNativeExtension on GLParser {
       _checkProjection(field, entity, projection, fail);
     }
     var written = template;
+    var slotTags = const <String, GLStoreTag>{};
     if (command.isWrite && command != GLNativeCommand.delete) {
       final update = _updateOf(command, template);
-      requireReadableNativeWrite(field, entity, update, fail);
-      if (update != null) written = _withUpdate(command, template, tagLongLiterals(field, entity, update));
+      slotTags = requireReadableNativeWrite(field, entity, update, fail);
+      if (update != null) written = _withStatementKey(command, template, _updateKey(command), tagNumberLiterals(field, entity, update));
+      final statement = _statementOf(command, template);
+      if (statement['upsert'] == true) {
+        final filterKey = command == GLNativeCommand.findAndModify ? 'query' : 'q';
+        written = _withStatementKey(command, written, filterKey, tagUpsertFilter(field, entity, statement[filterKey]));
+      }
     }
     final expressionSlots = <String>{};
     final marked = _markExpressions(field, written, command, expressionSlots, fail) as Map<String, Object?>;
     return GLNativeOperation(command, _renameSlots(marked, stored) as Map<String, Object?>,
-        writesAs: writesAs, expressionSlots: {for (final slot in expressionSlots) stored[slot] ?? slot});
+        writesAs: writesAs,
+        expressionSlots: {for (final slot in expressionSlots) stored[slot] ?? slot},
+        slotTags: slotTags);
   }
 
-  Object? _updateOf(GLNativeCommand command, Map<String, Object?> template) {
-    final statement = _statementKeys[command] == null ? template : (template[_statementKeys[command]] as List).single as Map<String, Object?>;
-    return statement[command == GLNativeCommand.findAndModify ? 'update' : 'u'];
-  }
+  Map<String, Object?> _statementOf(GLNativeCommand command, Map<String, Object?> template) =>
+      _statementKeys[command] == null ? template : (template[_statementKeys[command]] as List).single as Map<String, Object?>;
 
-  Map<String, Object?> _withUpdate(GLNativeCommand command, Map<String, Object?> template, Object? update) {
-    final key = command == GLNativeCommand.findAndModify ? 'update' : 'u';
+  String _updateKey(GLNativeCommand command) => command == GLNativeCommand.findAndModify ? 'update' : 'u';
+
+  Object? _updateOf(GLNativeCommand command, Map<String, Object?> template) =>
+      _statementOf(command, template)[_updateKey(command)];
+
+  Map<String, Object?> _withStatementKey(GLNativeCommand command, Map<String, Object?> template, String key, Object? value) {
     final statements = _statementKeys[command];
-    if (statements == null) return {...template, key: update};
+    if (statements == null) return {...template, key: value};
     final statement = (template[statements] as List).single as Map<String, Object?>;
     return {
       ...template,
       statements: [
-        {...statement, key: update}
+        {...statement, key: value}
       ]
     };
   }
@@ -454,7 +471,7 @@ extension GLGrammarNativeExtension on GLParser {
     bool equality(Object? value) {
       if (value is Map && !_isSlot(value) && value.keys.any((k) => (k as String).startsWith(r'$'))) {
         if (value.containsKey(r'$eq')) return equality(value[r'$eq']);
-        return value.keys.every((k) => const {r'$oid', r'$date', r'$numberDecimal', r'$numberLong'}.contains(k));
+        return value.keys.every((k) => const {r'$oid', r'$date', r'$numberDecimal', r'$numberLong', r'$numberInt', r'$numberDouble'}.contains(k));
       }
       return given(value);
     }
@@ -575,9 +592,39 @@ extension GLGrammarNativeExtension on GLParser {
 
   bool _isSlot(Object? node) => node is Map && node.containsKey(glSlotKey);
 
-  bool _is64BitText(Object? value) {
+  void _checkTagContent(String key, Object? value, Never Function(String) fail) {
+    if (value is Map && value.containsKey(glSlotKey)) return;
+    const number = r'^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$';
+    final text = value is String ? value : null;
+    if (key == r'$numberLong' && !_isWholeText(value, '-9223372036854775808', '9223372036854775807')) {
+      fail('\$numberLong takes a whole number between -9223372036854775808 and 9223372036854775807, written as a string');
+    }
+    if (key == r'$numberInt' && !_isWholeText(value, '-2147483648', '2147483647')) {
+      fail('\$numberInt takes a whole number between -2147483648 and 2147483647, written as a string');
+    }
+    if (key == r'$numberDouble' && !(text != null && RegExp(number).hasMatch(text) && double.parse(text).isFinite)) {
+      fail('\$numberDouble takes a finite number, written as a string');
+    }
+    if (key == r'$numberDecimal' && !(text != null && RegExp(number).hasMatch(text))) {
+      fail('\$numberDecimal takes a decimal number, written as a string');
+    }
+    if (key == r'$oid' && !(text != null && RegExp(r'^[0-9a-fA-F]{24}$').hasMatch(text))) {
+      fail('\$oid takes 24 hexadecimal digits, written as a string');
+    }
+    if (key == r'$date' && !(value is Map && value.length == 1 && value.containsKey(r'$numberLong'))) {
+      final shaped = text != null &&
+          RegExp(r'^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$').hasMatch(text) &&
+          DateTime.tryParse(text) != null;
+      if (!shaped) {
+        fail('\$date takes a date as RFC 3339 with an offset (Z or +hh:mm), written as a string, '
+            'or a {"\$numberLong": "<milliseconds>"}');
+      }
+    }
+  }
+
+  bool _isWholeText(Object? value, String min, String max) {
     final number = value is String && RegExp(r'^-?\d+$').hasMatch(value) ? BigInt.parse(value) : null;
-    return number != null && number >= BigInt.parse('-9223372036854775808') && number <= BigInt.parse('9223372036854775807');
+    return number != null && number >= BigInt.parse(min) && number <= BigInt.parse(max);
   }
 
   void _rejectReplacement(String key, Object? update, Never Function(String) fail) {
@@ -656,11 +703,10 @@ extension GLGrammarNativeExtension on GLParser {
       for (final entry in node.entries) {
         final key = entry.key as String;
         if (_unsupportedTags.contains(key)) {
-          fail("'$key' is not supported in a native command yet; use \$oid, \$date, \$numberDecimal or \$numberLong");
+          fail("'$key' is not supported in a native command yet; use \$oid, \$date, \$numberDecimal, \$numberLong, "
+              '\$numberInt or \$numberDouble');
         }
-        if (key == r'$numberLong' && !_is64BitText(entry.value)) {
-          fail('\$numberLong takes a whole number between -9223372036854775808 and 9223372036854775807, written as a string');
-        }
+        _checkTagContent(key, entry.value, fail);
         if (_writingStages.contains(key)) {
           fail("'$key' writes to another collection, which a native command cannot do");
         }

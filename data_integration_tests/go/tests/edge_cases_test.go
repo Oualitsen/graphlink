@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"math/big"
@@ -296,6 +297,43 @@ func TestEdgeCasesALongLiteralInANativeCommandIsStoredAsA64BitInteger(t *testing
 	for id, hits := range map[int]int{3: 5, 4: 6, 5: 2, 6: 7} {
 		equal(t, int64(1), e.count(t, "counters", bson.M{"_id": id, "hits": bson.M{"$type": "long", "$eq": hits}}))
 	}
+}
+
+func TestEdgeCasesAWholeNumberFloatIsStoredAsADouble(t *testing.T) {
+	e := edgeCases(t)
+	input := edgeCustomer(t, "ann", "1990-05-06")
+	input.Ratio = 2
+	must[string](t)(e.complex.Mutations.CreateCustomer(ctx, input))
+	equal(t, int64(1), e.count(t, "customers", bson.M{"ratio": bson.M{"$type": "double"}}))
+}
+
+func TestEdgeCasesAnIntIsStoredAsA32BitInteger(t *testing.T) {
+	e := edgeCases(t)
+	must[int](t)(e.complex.Mutations.CreateCounter(ctx, complexdb.CounterInput{Id: 7, Hits: 1}))
+	equal(t, int64(1), e.count(t, "counters", bson.M{"_id": bson.M{"$type": "int"}}))
+}
+
+func TestEdgeCasesAnIntBeyond32BitsIsRefused(t *testing.T) {
+	for _, value := range []int64{3000000000, -2147483649} {
+		_, err := complexdb.GLStoreWhole(value)
+		var failure *complexdb.GLDbError
+		if !errors.As(err, &failure) || failure.Kind != complexdb.GLDbInvalidArgument {
+			t.Fatalf("expected INVALID_ARGUMENT for %d, got %v", value, err)
+		}
+	}
+}
+
+func TestEdgeCasesALongWrittenFromAnIntArgumentIsStoredAsA64BitInteger(t *testing.T) {
+	e := edgeCases(t)
+	must[int](t)(e.complex.Mutations.CreateCounter(ctx, complexdb.CounterInput{Id: 3, Hits: 1}))
+	must[complexdb.GlUpdateResult](t)(e.complex.Mutations.AddCounterHits(ctx, 3, 4))
+	equal(t, int64(1), e.count(t, "counters", bson.M{"_id": 3, "hits": bson.M{"$type": "long", "$eq": 5}}))
+}
+
+func TestEdgeCasesAnUpsertedLongFromTheFilterIsStoredAsA64BitInteger(t *testing.T) {
+	e := edgeCases(t)
+	must[complexdb.GlUpsertResult](t)(e.complex.Mutations.UpsertCounterByHits(ctx, 8))
+	equal(t, int64(1), e.count(t, "counters", bson.M{"_id": 8, "hits": bson.M{"$type": "long", "$eq": 5}}))
 }
 
 func TestEdgeCasesAnIntBeyond32BitsReadsExactlyOrNamesTheField(t *testing.T) {

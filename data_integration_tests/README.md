@@ -57,6 +57,10 @@ type, which is how the 32-bit against 64-bit bug is caught. A decimal keeps its 
 A case may also carry `"error": "<KIND>"` instead of `result`: running `command` must raise the language's `GLDbException`
 (`GLDbError` in Go) of that kind (`inserting an existing id is a duplicate key`).
 
+A native command is a case whose `plan` and `command` are `{"native": <the raw MongoDB command>}`, the form the generated
+client hands to its adapter: an update with `upsert`, a pipeline update, a delete with `limit` 0 and 1, a `findAndModify`,
+an aggregate, and the errors a native write raises (`DUPLICATE_KEY` through an upsert, `DATABASE` through a bad `$inc`).
+
 ## Errors
 
 Every refusal and failure is one type with a kind: `INVALID_ARGUMENT` (refused before the database, in `toStore` too),

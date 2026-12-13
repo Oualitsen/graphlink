@@ -116,7 +116,7 @@ function* equalities(filter: Doc | null): Generator<string> {
       for (const part of value as Doc[]) yield* equalities(part);
     } else if (!key.startsWith('$')) {
       const names = isDoc(value) ? Object.keys(value) : [];
-      const tag = names.length === 1 && ['$oid', '$date', '$numberDecimal', '$numberLong'].includes(names[0]);
+      const tag = names.length === 1 && ['$oid', '$date', '$numberDecimal', '$numberLong', '$numberInt', '$numberDouble'].includes(names[0]);
       const operators = !tag && names.length > 0 && names.every((name) => name.startsWith('$'));
       if (!operators || ((value as Doc)['$eq'] ?? null) !== null) yield key;
     }
@@ -551,7 +551,7 @@ export class GLDbContext {
 
 /// `adapters/gl-mongo-adapter.ts`: the adapter on the official `mongodb` driver.
 const typeScriptMongoAdapter = r'''
-import { BSON, Decimal128, Long, MongoBulkWriteError, MongoError, ObjectId, type Collection, type Db, type Document, type UpdateResult } from 'mongodb';
+import { BSON, Decimal128, Double, Int32, Long, MongoBulkWriteError, MongoError, ObjectId, type Collection, type Db, type Document, type UpdateResult } from 'mongodb';
 import { GLDbErrorKind, GLDbException, type GLDbAdapter } from '../client/graph-link-data.js';
 
 type Doc = Record<string, unknown>;
@@ -745,9 +745,17 @@ function toBson(value: unknown): unknown {
   if (entries.length === 1) {
     const [tag, content] = entries[0];
     if (tag === '$oid') return new ObjectId(content as string);
-    if (tag === '$date') return new Date(content as string);
+    if (tag === '$date') {
+      const date = new Date(content as string);
+      if (Number.isNaN(date.getTime())) {
+        throw new GLDbException(`Expected a date as RFC 3339 with an offset, got "${content}"`);
+      }
+      return date;
+    }
     if (tag === '$numberDecimal') return Decimal128.fromString(content as string);
     if (tag === '$numberLong') return Long.fromString(content as string);
+    if (tag === '$numberInt') return new Int32(Number(content));
+    if (tag === '$numberDouble') return new Double(Number(content));
   }
   return Object.fromEntries(entries.map(([key, inner]) => [key, toBson(inner)]));
 }
@@ -761,6 +769,7 @@ function fromBson(value: unknown): unknown {
   if (value instanceof Date) return { $date: value.toISOString().replace('.000Z', 'Z') };
   if (value instanceof Decimal128) return { $numberDecimal: value.toString() };
   if (value instanceof Long) return { $numberLong: value.toString() };
+  if (value instanceof Int32 || value instanceof Double) return value.value;
   if (Array.isArray(value)) return value.map(fromBson);
   if (value !== null && typeof value === 'object') {
     return Object.fromEntries(Object.entries(value as Doc).map(([key, inner]) => [key, fromBson(inner)]));

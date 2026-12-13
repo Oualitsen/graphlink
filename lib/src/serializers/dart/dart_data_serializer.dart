@@ -630,8 +630,9 @@ class DartDataSerializer {
     ];
   }
 
-  String _throwIf(String condition, String message) =>
-      _utils.ifStatement(condition: condition, ifBlockStatements: ['throw const GLDbException(${_literal(message)});']);
+  String _throwIf(String condition, String message, {bool decode = false}) => _utils.ifStatement(
+      condition: condition,
+      ifBlockStatements: ['throw const GLDbException${decode ? '.decode' : ''}(${_literal(message)});']);
 
   List<String> _bindFilter(GLDataProjection projection) {
     final operation = projection.operation;
@@ -658,7 +659,8 @@ class DartDataSerializer {
     final field = argument.type.firstType.token == 'ID'
         ? grammar.idFieldOf(projection.operation.entity)
         : GLField(name: argument.tokenInfo, type: argument.type, arguments: [], directives: []);
-    return serializer.inStoreForm(() => serializer.forField(field, () => serializer.toJsonExpr(argument.type, name, context: null)));
+    return serializer.inStoreForm(() => serializer.forField(field, () => serializer.toJsonExpr(argument.type, name, context: null),
+            tag: projection.operation.native?.tagOf(argument)));
   }
 
   List<String> _bindNative(GLDataProjection projection) => [
@@ -723,7 +725,7 @@ class DartDataSerializer {
 
   List<String> _decodeFirst(GLDataProjection projection, String type, String documents, String tooMany) => [
         _utils.constDecl('documents', 'GLDbBinder.documents(result)'),
-        _throwIf('documents.length > 1', '${methodName(projection)}: $tooMany'),
+        _throwIf('documents.length > 1', '${methodName(projection)}: $tooMany', decode: true),
         'return ${_utils.ternaryOp(condition: 'documents.isEmpty', positiveStatement: 'null', negativeStatement: '$type.fromStore($documents.first)')};',
       ];
 

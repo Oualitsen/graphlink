@@ -46,13 +46,15 @@ private val models: Map<String, Model<*>> = mapOf(
 @Suppress("UNCHECKED_CAST")
 private fun map(node: JsonNode): Doc = mapper.convertValue(node, Map::class.java) as Doc
 
-/** Through JSON text, as an adapter or an API would see the map; a Long tag reads as its number, as the driver returns it. */
+/** Through JSON text, as an adapter or an API would see the map; a number tag reads as its number, as the driver returns it. */
 @Suppress("UNCHECKED_CAST")
 private fun wire(value: Doc): Doc = untagLong(mapper.readValue(mapper.writeValueAsString(value), Map::class.java)) as Doc
 
 private fun untagLong(value: Any?): Any? = when (value) {
     is List<*> -> value.map { untagLong(it) }
     is Map<*, *> -> (value["\$numberLong"] as? String)?.takeIf { value.size == 1 }?.toLong()
+        ?: (value["\$numberInt"] as? String)?.takeIf { value.size == 1 }?.toInt()
+        ?: (value["\$numberDouble"] as? String)?.takeIf { value.size == 1 }?.toDouble()
         ?: value.entries.associate { (key, inner) -> key to untagLong(inner) }
     else -> value
 }

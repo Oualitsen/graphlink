@@ -13,11 +13,15 @@ with open(os.environ.get("FIXTURES", "../fixtures/store_cases.json"), encoding="
 def _long(document):
     if len(document) == 1 and "$numberLong" in document:
         return int(document["$numberLong"])
+    if len(document) == 1 and "$numberInt" in document:
+        return int(document["$numberInt"])
+    if len(document) == 1 and "$numberDouble" in document:
+        return float(document["$numberDouble"])
     return document
 
 
 def wire(value):
-    """Through JSON text, as an adapter or an API would see the map; a Long tag reads as its number, as the driver returns it."""
+    """Through JSON text, as an adapter or an API would see the map; a number tag reads as its number, as the driver returns it."""
     return json.loads(json.dumps(value), object_hook=_long)
 
 

@@ -76,7 +76,7 @@ class NativeQueriesTest {
 
     @Test
     fun aSingleResultThrowsWhenThereAreMany() = io {
-        assertThrows<IllegalStateException> { runBlocking { client.queries.anyOrderOf("c1") } }
+        assertThrows<dev.graphlink.data.nativeq.client.GLDbException> { runBlocking { client.queries.anyOrderOf("c1") } }
         assertNotNull(client.queries.anyOrderOf("c2"))
     }
 

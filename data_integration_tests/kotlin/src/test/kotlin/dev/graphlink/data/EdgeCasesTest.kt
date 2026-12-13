@@ -230,6 +230,39 @@ class EdgeCasesTest {
     }
 
     @Test
+    fun aWholeNumberFloatIsStoredAsADouble() = io {
+        complex.mutations.createCustomer(customer("ann").copy(ratio = 2.0))
+        assertEquals(1L, collection("customers").countDocuments(Document("ratio", Document("\$type", "double"))))
+    }
+
+    @Test
+    fun anIntIsStoredAsA32BitInteger() = io {
+        complex.mutations.createCounter(CounterInput(id = 7, hits = 1L))
+        assertEquals(1L, collection("counters").countDocuments(Document("_id", Document("\$type", "int"))))
+    }
+
+    @Test
+    fun anIntBeyond32BitsIsRefused() {
+        for (value in listOf(3000000000L, -2147483649L)) {
+            val error = assertThrows<dev.graphlink.data.complex.client.GLDbException> { dev.graphlink.data.complex.client.GLStore.whole(value) }
+            assertEquals(dev.graphlink.data.complex.client.GLDbErrorKind.INVALID_ARGUMENT, error.kind)
+        }
+    }
+
+    @Test
+    fun aLongWrittenFromAnIntArgumentIsStoredAsA64BitInteger() = io {
+        complex.mutations.createCounter(CounterInput(id = 3, hits = 1L))
+        complex.mutations.addCounterHits(3, 4)
+        assertEquals(1L, collection("counters").countDocuments(Document("_id", 3).append("hits", Document("\$type", "long").append("\$eq", 5))))
+    }
+
+    @Test
+    fun anUpsertedLongFromTheFilterIsStoredAsA64BitInteger() = io {
+        complex.mutations.upsertCounterByHits(8)
+        assertEquals(1L, collection("counters").countDocuments(Document("_id", 8).append("hits", Document("\$type", "long").append("\$eq", 5))))
+    }
+
+    @Test
     fun anIntBeyond32BitsReadsExactlyOrNamesTheField() = io {
         collection("Product").insertOne(Document("_id", "p").append("title", "t").append("price", Decimal128.parse("1.00"))
             .append("stock", 3000000000L))

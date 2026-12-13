@@ -93,8 +93,10 @@ func wire(t *testing.T, write func() (generated.JsonObject, error)) doc {
 func untagLong(v any) any {
 	switch x := v.(type) {
 	case map[string]any:
-		if text, ok := x["$numberLong"].(string); ok && len(x) == 1 {
-			return json.Number(text)
+		for _, tag := range []string{"$numberLong", "$numberInt", "$numberDouble"} {
+			if text, ok := x[tag].(string); ok && len(x) == 1 {
+				return json.Number(text)
+			}
 		}
 		out := doc{}
 		for key, item := range x {

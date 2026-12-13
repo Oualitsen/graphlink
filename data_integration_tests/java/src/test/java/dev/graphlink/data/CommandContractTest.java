@@ -66,7 +66,7 @@ class CommandContractTest {
         for (int i = 0; i < commands.size(); i++) {
             Document c = commands.get(i);
             Map<String, Object> p = plain.get(i);
-            if (!c.containsKey("error")) {
+            if (!c.containsKey("error") && !c.get("command", Document.class).containsKey("native")) {
                 tests.add(DynamicTest.dynamicTest(c.getString("name") + " (oracle)", () -> run(seed, c)));
             }
             tests.add(DynamicTest.dynamicTest(c.getString("name") + " (generated)", () -> runGenerated(seed, p)));

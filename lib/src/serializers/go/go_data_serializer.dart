@@ -69,17 +69,17 @@ class GoDataSerializer {
   // ── Encoders ────────────────────────────────────────────────────────────────
 
   /// The encoder (`func(T) (any, error)`) of a value of [type] as [field] stores it.
-  String _encoder(GLType type, {GLField? field}) {
+  String _encoder(GLType type, {GLField? field, GLStoreTag? tag}) {
     if (type is GLListType) {
       final inner = (type).type;
       if (_isDocument(inner)) return 'glEncList(${_encoder(inner, field: field)})';
-      return serializer.storeEncoder(type, field: field) ?? 'glEncSelf[${serializer.serializeType(type)}]';
+      return serializer.storeEncoder(type, field: field, tag: tag) ?? 'glEncSelf[${serializer.serializeType(type)}]';
     }
     if (_isDocument(type)) {
       final base = _documentEncoder(type);
       return serializer.usesPointer(type) ? 'glEncPtr($base)' : base;
     }
-    return serializer.storeEncoder(type, field: field) ??
+    return serializer.storeEncoder(type, field: field, tag: tag) ??
         (serializer.usesPointer(type)
             ? 'glEncPtr(glEncSelf[${serializer.nonPointerType(type)}])'
             : 'glEncSelf[${serializer.serializeType(type)}]');
@@ -670,7 +670,7 @@ class GoDataSerializer {
     final field = argument.type.firstType.token == 'ID'
         ? grammar.idFieldOf(projection.operation.entity)
         : GLField(name: argument.tokenInfo, type: argument.type, arguments: [], directives: []);
-    return _encoder(argument.type, field: field);
+    return _encoder(argument.type, field: field, tag: projection.operation.native?.tagOf(argument));
   }
 
   List<String> _bindPatch(GLDataProjection projection, String zero) {

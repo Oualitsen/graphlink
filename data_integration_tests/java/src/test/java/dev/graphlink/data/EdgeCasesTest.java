@@ -293,6 +293,42 @@ class EdgeCasesTest {
     }
 
     @Test
+    void aWholeNumberFloatIsStoredAsADouble() {
+        complex.mutations.createCustomer(customer("ann").ratio(2.0).build());
+        assertEquals(1, database.getCollection("customers").countDocuments(new Document("ratio", new Document("$type", "double"))));
+    }
+
+    @Test
+    void anIntIsStoredAsA32BitInteger() {
+        complex.mutations.createCounter(CounterInput.builder().id(7).hits(1L).build());
+        assertEquals(1, database.getCollection("counters").countDocuments(new Document("_id", new Document("$type", "int"))));
+    }
+
+    @Test
+    void anIntBeyond32BitsIsRefused() {
+        for (long value : new long[] {3000000000L, -2147483649L}) {
+            dev.graphlink.data.complex.client.GLDbException error = org.junit.jupiter.api.Assertions.assertThrows(
+                    dev.graphlink.data.complex.client.GLDbException.class, () -> dev.graphlink.data.complex.client.GLStore.whole(value));
+            assertEquals(dev.graphlink.data.complex.client.GLDbErrorKind.INVALID_ARGUMENT, error.getKind());
+        }
+    }
+
+    @Test
+    void aLongWrittenFromAnIntArgumentIsStoredAsA64BitInteger() {
+        complex.mutations.createCounter(CounterInput.builder().id(3).hits(1L).build());
+        complex.mutations.addCounterHits(3, 4);
+        assertEquals(1, database.getCollection("counters").countDocuments(
+                new Document("_id", 3).append("hits", new Document("$type", "long").append("$eq", 5))));
+    }
+
+    @Test
+    void anUpsertedLongFromTheFilterIsStoredAsA64BitInteger() {
+        complex.mutations.upsertCounterByHits(8);
+        assertEquals(1, database.getCollection("counters").countDocuments(
+                new Document("_id", 8).append("hits", new Document("$type", "long").append("$eq", 5))));
+    }
+
+    @Test
     void anIntBeyond32BitsReadsExactlyOrNamesTheField() {
         database.getCollection("Product").insertOne(new Document("_id", "p").append("title", "t")
                 .append("price", Decimal128.parse("1.00")).append("stock", 3000000000L));

@@ -15,6 +15,8 @@ import { GLMongoAdapter as NativeAdapter } from '../lib/clients/nativew/adapters
 import { GraphLinkDataClient as NativeClient } from '../lib/clients/nativew/client/graph-link-data-client.js';
 import { GLMongoAdapter as QueryAdapter } from '../lib/clients/native/adapters/gl-mongo-adapter.js';
 import { GraphLinkDataClient as QueryClient } from '../lib/clients/native/client/graph-link-data-client.js';
+import { GLDbErrorKind as ComplexKind, GLDbException as ComplexException } from '../lib/clients/complex/client/graph-link-data.js';
+import { GLStore as ComplexStore } from '../lib/clients/complex/client/graph-link-store.js';
 import { connect, seed } from './mongo.js';
 
 const ANN = '65f100000000000000000002';
@@ -189,6 +191,39 @@ describe('complex: dates, references and decimals in filters and patches', () =>
     for (const [id, hits] of [[3, 5], [4, 6], [5, 2], [6, 7]]) {
       expect(await counters.countDocuments({ _id: id as unknown as ObjectId, hits: { $type: 'long', $eq: hits } }), String(id)).toBe(1);
     }
+  });
+
+  test('a whole-number Float is stored as a double', async () => {
+    await complex.mutations.createCustomer({ ...customer('ann'), ratio: 2 });
+    expect(await database.collection('customers').countDocuments({ ratio: { $type: 'double' } })).toBe(1);
+  });
+
+  test('an Int is stored as a 32-bit integer', async () => {
+    await complex.mutations.createCounter({ id: 7, hits: 1 });
+    expect(await database.collection('counters').countDocuments({ _id: { $type: 'int' } })).toBe(1);
+  });
+
+  test('an Int beyond 32 bits is refused', () => {
+    for (const value of [3000000000, -2147483649]) {
+      try {
+        ComplexStore.whole(value);
+        expect.unreachable();
+      } catch (error) {
+        expect(error).toBeInstanceOf(ComplexException);
+        expect((error as ComplexException).kind).toBe(ComplexKind.INVALID_ARGUMENT);
+      }
+    }
+  });
+
+  test('a Long written from an Int argument is stored as a 64-bit integer', async () => {
+    await complex.mutations.createCounter({ id: 3, hits: 1 });
+    await complex.mutations.addCounterHits(3, 4);
+    expect(await database.collection('counters').countDocuments({ _id: 3 as unknown as ObjectId, hits: { $type: 'long', $eq: 5 } })).toBe(1);
+  });
+
+  test('an upserted Long from the filter is stored as a 64-bit integer', async () => {
+    await complex.mutations.upsertCounterByHits(8);
+    expect(await database.collection('counters').countDocuments({ _id: 8 as unknown as ObjectId, hits: { $type: 'long', $eq: 5 } })).toBe(1);
   });
 
   test('an int beyond 32 bits reads exactly or names the field', async () => {

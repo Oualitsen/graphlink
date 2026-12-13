@@ -53,9 +53,9 @@ mixin JsonExpressions on GLSerializer {
   }
 
   /// Wraps the conversion of one field, so its values get the field's tag.
-  T forField<T>(GLField field, T Function() build) {
+  T forField<T>(GLField field, T Function() build, {GLStoreTag? tag}) {
     final previous = _tag;
-    _tag = _storing ? grammar.storeTagOf(field) : null;
+    _tag = _storing ? tag ?? grammar.storeTagOf(field) : null;
     try {
       return build();
     } finally {

@@ -59,8 +59,8 @@ object GLDbBinder {
     }
 
     fun requireFilter(filter: Any?, operation: String) {
-        require(filter != null && !GLQuery.matchesAll(filter as Map<*, *>)) {
-            "$operation: the filter is empty or matches every document"
+        if (filter == null || GLQuery.matchesAll(filter as Map<*, *>)) {
+            throw GLDbException("$operation: the filter is empty or matches every document")
         }
     }
 
@@ -68,7 +68,9 @@ object GLDbBinder {
     fun requireUpdate(update: Any?, operation: String) {
         val empty = update == null || (update is List<*> && update.isEmpty()) ||
             (update is Map<*, *> && update.values.all { it is Map<*, *> && it.isEmpty() })
-        require(!empty) { "$operation: the update changes nothing" }
+        if (empty) {
+            throw GLDbException("$operation: the update changes nothing")
+        }
     }
 
     /**
@@ -113,7 +115,7 @@ object GLDbBinder {
             if (key == "\$and") {
                 (value as List<*>).forEach { equalities(it as Map<*, *>, out) }
             } else if (!key.startsWith("\$")) {
-                val tag = value is Map<*, *> && value.size == 1 && value.keys.first() in listOf("\$oid", "\$date", "\$numberDecimal", "\$numberLong")
+                val tag = value is Map<*, *> && value.size == 1 && value.keys.first() in listOf("\$oid", "\$date", "\$numberDecimal", "\$numberLong", "\$numberInt", "\$numberDouble")
                 val operators = value is Map<*, *> && !tag && value.isNotEmpty() && value.keys.all { (it as String).startsWith("\$") }
                 if (!operators || (value as Map<*, *>)["\$eq"] != null) out += key
             }
@@ -241,19 +243,25 @@ class GLUpdate {
     private var changes = 0
 
     fun add(operator: String, path: String, value: Any?) {
-        require(elements == 0 || operator != "\$setOnInsert") { "setOnInsert cannot change an element of '$path'" }
+        if (elements != 0 && operator == "\$setOnInsert") {
+            throw GLDbException("setOnInsert cannot change an element of '$path'")
+        }
         claim(path)
         changes++
         operators.getOrPut(operator) { LinkedHashMap() }[path] = value
     }
 
     private fun claim(path: String) {
-        require(paths.add(path)) { "The patch changes '$path' twice" }
+        if (!paths.add(path)) {
+            throw GLDbException("The patch changes '$path' twice")
+        }
     }
 
     /** Changes the elements of the list at path that match the filter. */
     fun edit(path: String, filter: Map<String, Any?>, patch: (String) -> Unit) {
-        require(!GLQuery.matchesAll(filter)) { "The element filter of '$path' is empty or matches every element: use updateAll" }
+        if (GLQuery.matchesAll(filter)) {
+            throw GLDbException("The element filter of '$path' is empty or matches every element: use updateAll")
+        }
         claim(path)
         edited = edited ?: path
         val identifier = "e${filters.size}"
@@ -304,7 +312,9 @@ class GLUpdate {
         elements++
         patch(prefix)
         elements--
-        require(changes != before) { "The element patch of '$path' changes nothing" }
+        if (changes == before) {
+            throw GLDbException("The element patch of '$path' changes nothing")
+        }
     }
 
     /** The keys of a filter name fields of the element; the logical operators hold more filters. */
@@ -330,7 +340,9 @@ class GLUpdate {
     }
 
     fun toMap(): Map<String, Any?> {
-        require(operators.isNotEmpty()) { "The patch changes nothing" }
+        if (operators.isEmpty()) {
+            throw GLDbException("The patch changes nothing")
+        }
         return LinkedHashMap<String, Any?>(operators)
     }
 }
@@ -682,6 +694,8 @@ open class GLMongoAdapter(private val database: MongoDatabase) : GLDbAdapter {
                 "\$date" -> return Date.from(OffsetDateTime.parse(only.value as String).toInstant())
                 "\$numberDecimal" -> return Decimal128(BigDecimal(only.value as String))
                 "\$numberLong" -> return (only.value as String).toLong()
+                "\$numberInt" -> return (only.value as String).toInt()
+                "\$numberDouble" -> return (only.value as String).toDouble()
             }
             return document(value)
         }

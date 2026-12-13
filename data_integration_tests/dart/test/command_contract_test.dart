@@ -21,6 +21,8 @@ Object? byValue(Object? value) {
   return value;
 }
 
+const _kindNames = {'DUPLICATE_KEY': 'duplicateKey', 'DATABASE': 'database', 'DECODE': 'decode', 'INVALID_ARGUMENT': 'invalidArgument'};
+
 void main() {
   test('expected commands behave on a real database', () async {
     final db = await connect('graphlink_dart_command_contract');
@@ -32,7 +34,7 @@ void main() {
       }
       if (c.containsKey('error')) {
         await expectLater(adapter.execute(c['command'] as Map<String, dynamic>),
-            throwsA(isA<GLDbException>().having((e) => '${e.kind}', 'kind', 'GLDbErrorKind.duplicateKey')), reason: c['name'] as String);
+            throwsA(isA<GLDbException>().having((e) => e.kind.name, 'kind', _kindNames[c['error']])), reason: c['name'] as String);
         continue;
       }
       final expected = c['result'] as Map<String, dynamic>;
