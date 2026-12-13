@@ -17,6 +17,7 @@ import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.d
 import 'package:graphlink/src/parser_extensions/gl_grammar_sort_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
+import 'package:graphlink/src/serializers/java/java_imports.dart';
 import 'package:graphlink/src/serializers/java/java_serializer.dart';
 
 const _map = 'Map<String, Object>';
@@ -30,6 +31,9 @@ class JavaDataSerializer {
 
   GLParser get grammar => serializer.grammar;
 
+  String _either(String condition, String yes, String no) =>
+      serializer.codeGenUtils.ternaryOp(condition: condition, positiveStatement: yes, negativeStatement: no);
+
   String get _package => serializer.importPrefix;
 
   String serializeFilter(GLInputDefinition input) {
@@ -38,6 +42,10 @@ class JavaDataSerializer {
       ..addImport('java.util.Map')
       ..addImport('java.util.List')
       ..addImport('java.util.Arrays')
+      ..addImport('java.util.ArrayList')
+      ..addImport('java.util.LinkedHashMap')
+      ..addImport('java.util.Objects')
+      ..addImport('java.util.function.UnaryOperator')
       ..addImport('$_package.client.GLQuery')
       ..addImport('$_package.client.GLDbException');
     final body = comparison ? _comparisonStatements(input) : _filterStatements(input);
@@ -73,7 +81,7 @@ class JavaDataSerializer {
           arguments: [for (final f in required) '${serializer.serializeType(f.type)} ${f.codeName}'],
           statements: [
             for (final f in required)
-              'this.${f.codeName} = java.util.Objects.requireNonNull(${f.codeName}, "${input.token}.${f.name.token}");'
+              'this.${f.codeName} = Objects.requireNonNull(${f.codeName}, "${input.token}.${f.name.token}");'
           ]);
 
   /// Qualified, so a field named like a local of the generated method (`query`, `prefix`, `update`) is not shadowed.
@@ -113,7 +121,7 @@ class JavaDataSerializer {
         final value = _stored(input, entityField, field.type, name);
         if (operators.isEmpty) return 'query.field($key, $value, null);';
         final other = _memberRef(operators.single);
-        return 'query.field($key, $value, $other == null ? null : $other.toStore(${_tagger(input, entityField)}));';
+        return 'query.field($key, $value, ${_either('$other == null', 'null', '$other.toStore(${_tagger(input, entityField)})')});';
       case GLFilterMemberKind.nested:
         final nested = member.elementMatch
             ? 'query.elementMatch($key, "${dialect.elementMatch}", $name.toStore());'
@@ -123,7 +131,7 @@ class JavaDataSerializer {
       case GLFilterMemberKind.or:
         final method = member.kind == GLFilterMemberKind.and ? 'and' : 'or';
         return utils.ifStatement(condition: '$name != null', ifBlockStatements: [
-          'java.util.List<$_map> filters = new java.util.ArrayList<>();',
+          'List<$_map> filters = new ArrayList<>();',
           utils.forEachLoop(type: input.codeName, variable: 'filter', iterable: name, statements: [
             'GLQuery child = new GLQuery();',
             'filter.writeTo(child, prefix);',
@@ -152,12 +160,12 @@ class JavaDataSerializer {
       utils.createMethod(
           returnType: 'public $_map',
           methodName: 'toStore',
-          arguments: ['java.util.function.UnaryOperator<Object> tag'],
+          arguments: ['UnaryOperator<Object> tag'],
           statements: [
-            '$_map operators = new java.util.LinkedHashMap<>();',
+            '$_map operators = new LinkedHashMap<>();',
             for (final f in fields) ..._requirement(input, f),
             for (final f in fields) _operator(input, f),
-            'return operators.isEmpty() ? null : operators;',
+            'return ${_either('operators.isEmpty()', 'null', 'operators')};',
           ]),
     ];
   }
@@ -208,7 +216,8 @@ class JavaDataSerializer {
     final utils = serializer.codeGenUtils;
     input
       ..addImport('java.util.Map')
-      ..addImport('java.util.LinkedHashMap');
+      ..addImport('java.util.LinkedHashMap')
+      ..addImport('java.util.Objects');
     if (shape.hasColumns || shape.members.any((m) => grammar.storeTagOf(m.target) != null)) {
       input.addImport('$_package.client.GLStore');
     }
@@ -248,6 +257,10 @@ class JavaDataSerializer {
       ..addImport('java.util.Map')
       ..addImport('java.util.List')
       ..addImport('java.util.Arrays')
+      ..addImport('java.util.ArrayList')
+      ..addImport('java.util.LinkedHashMap')
+      ..addImport('java.util.Objects')
+      ..addImport('java.util.function.UnaryOperator')
       ..addImport('$_package.client.GLUpdate');
     if (grammar.popPositions.isNotEmpty && input.fields.any((f) => f.type.firstType.token == popPositionEnumName)) {
       input.addImport('$_package.enums.${grammar.enums[popPositionEnumName]!.codeName}');
@@ -311,7 +324,9 @@ class JavaDataSerializer {
       case GLPatchMemberKind.unset:
         statement = member.columnKeys.isEmpty
             ? '$name.writeTo(update, $key, ${_tagger(input, member.entityField)});'
-            : 'for (String column : ${_keys(member)}) { $name.writeTo(update, prefix + "${grammar.nestedStoredPrefixOf(member.entityField)}" + column, ${_tagger(input, member.entityField)}); }';
+            : serializer.codeGenUtils.forEachLoop(type: 'String', variable: 'column', iterable: _keys(member), statements: [
+                '$name.writeTo(update, prefix + "${grammar.nestedStoredPrefixOf(member.entityField)}" + column, ${_tagger(input, member.entityField)});'
+              ]);
         break;
     }
     return serializer.codeGenUtils.ifStatement(condition: '$name != null', ifBlockStatements: [statement]);
@@ -330,7 +345,7 @@ class JavaDataSerializer {
   String _writeUpdate(GLInputDefinition input) => serializer.codeGenUtils.createMethod(
       returnType: 'public void',
       methodName: 'writeTo',
-      arguments: ['GLUpdate update', 'String key', 'java.util.function.UnaryOperator<Object> tag'],
+      arguments: ['GLUpdate update', 'String key', 'UnaryOperator<Object> tag'],
       statements: [for (final f in input.fields) _updateOperator(input, f)]);
 
   String _updateOperator(GLInputDefinition input, GLField field) {
@@ -422,7 +437,7 @@ class JavaDataSerializer {
         if (options.timezone) setter('timezone', ['String timezone'], ['this.timezone = timezone;']),
         utils.createMethod(returnType: 'public $_map', methodName: 'toStore', statements: [
           '$_map options = new LinkedHashMap<>();',
-          'options.put("sort", sort.isEmpty() ? null : new ArrayList<>(sort));',
+          'options.put("sort", ${_either('sort.isEmpty()', 'null', 'new ArrayList<>(sort)')});',
           if (options.paging) ...['options.put("limit", limit);', 'options.put("skip", skip);'],
           if (options.timezone) 'options.put("timezone", timezone);',
           'return options;',
@@ -451,11 +466,14 @@ class JavaDataSerializer {
     ];
     return [
       for (final subPackage in packages) 'import $_package.$subPackage.*;',
+      'import ${JavaImports.bigDecimal};',
       'import java.util.ArrayList;',
+      'import java.util.Arrays;',
       'import java.util.Collections;',
       'import java.util.LinkedHashMap;',
       'import java.util.List;',
       'import java.util.Map;',
+      'import java.util.Objects;',
       'import java.util.stream.Collectors;',
       '',
       utils.createClass(className: className, statements: [
@@ -490,12 +508,16 @@ class JavaDataSerializer {
     final names = ['adapter', ...entities.map(resolving.variableOf)];
     final assignments = [
       for (final entity in entities)
-        'java.util.Objects.requireNonNull(${resolving.variableOf(entity)}, "${resolving.variableOf(entity)}");',
+        'Objects.requireNonNull(${resolving.variableOf(entity)}, "${resolving.variableOf(entity)}");',
       if (rows) 'this.rows = new GraphLinkDataRows(adapter);',
       for (final entry in classes.entries) 'this.${entry.key} = ${construct(entry.value)};',
     ];
     return [
-      if (entities.isNotEmpty) ...[for (final subPackage in packages) 'import $_package.$subPackage.*;', ''],
+      if (entities.isNotEmpty) ...[
+        for (final subPackage in packages) 'import $_package.$subPackage.*;',
+        'import java.util.Objects;',
+        '',
+      ],
       utils.createClass(className: 'GraphLinkDataClient', statements: [
         for (final entry in classes.entries) 'public final ${entry.value.key} ${entry.key};',
         if (rows) ...[
@@ -639,8 +661,8 @@ class JavaDataSerializer {
     final name = methodName(projection);
     if (!passed && !operation.rejectsEmptyFilter) return const [];
     return [
-      if (passed && !filter!.type.nullable) 'java.util.Objects.requireNonNull(filter, "filter");',
-      '$_map where = ${passed ? 'filter == null ? null : filter.toStore()' : 'null'};',
+      if (passed && !filter!.type.nullable) 'Objects.requireNonNull(filter, "filter");',
+      '$_map where = ${passed ? _either('filter == null', 'null', 'filter.toStore()') : 'null'};',
       if (operation.rejectsEmptyFilter)
         _throwIf('where == null || GLQuery.matchesAll(where)', 'IllegalArgumentException',
             '$name: the filter is empty or matches every document'),
@@ -651,7 +673,7 @@ class JavaDataSerializer {
   List<String> _bindHaving(GLDataProjection projection) {
     final having = projection.operation.having;
     if (!projection.passes(having)) return const [];
-    return ['variables.put("$glHavingSlot", having == null ? null : having.toStore());'];
+    return ['variables.put("$glHavingSlot", ${_either('having == null', 'null', 'having.toStore()')});'];
   }
 
   /// An argument as the store holds it: tagged when its type has a tag, and `ID` as the `@glId` of the entity.
@@ -720,7 +742,7 @@ class JavaDataSerializer {
     return [
       'List<$_map> documents = GLDbBinder.documents(result);',
       _throwIf('documents.size() > 1', 'IllegalStateException', '${methodName(projection)}: more than one result'),
-      'return documents.isEmpty() ? null : $type.fromStore(${resolved('documents')}.get(0));',
+      'return ${_either('documents.isEmpty()', 'null', '$type.fromStore(${resolved('documents')}.get(0))')};',
     ];
   }
 
@@ -729,7 +751,7 @@ class JavaDataSerializer {
     if (operation.patch == null) return const [];
     final setOnInsert = grammar.store.dialect.updateTerm(GLPatchOperator.setOnInsert).name;
     return [
-      'java.util.Objects.requireNonNull(patch, "patch");',
+      'Objects.requireNonNull(patch, "patch");',
       if (operation.editsElements) ...[
         'GLUpdate update = new GLUpdate();',
         'patch.writeTo(update, "");',
@@ -751,7 +773,7 @@ class JavaDataSerializer {
     final document = projection.operation.document;
     if (document == null) return const [];
     final name = _parameter(projection, document);
-    final required = 'java.util.Objects.requireNonNull($name, "$name");';
+    final required = 'Objects.requireNonNull($name, "$name");';
     if (projection.operation.kind == GLOperationKind.insertOne) {
       return [required, 'variables.put("$glDocumentSlot", $name.toStore());'];
     }
@@ -766,13 +788,13 @@ class JavaDataSerializer {
     final options = grammar.optionsTypeOf(projection.operation);
     if (options == null) return const [];
     return [
-      '$_map store = GLDbBinder.options(options == null ? null : options.toStore(), ${javaLiteral(options.tieBreakers)});',
+      '$_map store = GLDbBinder.options(${_either('options == null', 'null', 'options.toStore()')}, ${javaLiteral(options.tieBreakers)});',
       'variables.put("options", store);',
       if (options.paging)
         serializer.codeGenUtils.ifStatement(
-            condition: 'GLDbBinder.noRows(store)', ifBlockStatements: ['return new java.util.ArrayList<>();']),
+            condition: 'GLDbBinder.noRows(store)', ifBlockStatements: ['return new ArrayList<>();']),
       if (projection.operation.aggregate?.grouped ?? false)
-        'variables.put("$glSortDocumentSlot", GLDbBinder.sortDocument(store == null ? null : store.get("sort")));',
+        'variables.put("$glSortDocumentSlot", GLDbBinder.sortDocument(${_either('store == null', 'null', 'store.get("sort")')}));',
       if (projection.operation.kind == GLOperationKind.findOne) ...[
         'boolean sorted = store != null && store.get("sort") != null;',
         'variables.put("$glMatchLimitSlot", sorted ? 1 : 2);',
@@ -807,13 +829,13 @@ class JavaDataSerializer {
         return [
           'List<$_map> documents = GLDbBinder.documents(result);',
           _throwIf('documents.size() > 1', 'IllegalStateException', '${methodName(projection)}: more than one match'),
-          'return documents.isEmpty() ? null : $returnType.fromStore(${resolved('documents')}.get(0));',
+          'return ${_either('documents.isEmpty()', 'null', '$returnType.fromStore(${resolved('documents')}.get(0))')};',
         ];
       case GLOperationKind.updateOne:
       case GLOperationKind.deleteOne:
         return [
           '$_map document = GLDbBinder.document(result);',
-          'return document == null ? null : $returnType.fromStore(${one('document')});',
+          'return ${_either('document == null', 'null', '$returnType.fromStore(${one('document')})')};',
         ];
       case GLOperationKind.count:
         const value = '((Number) result.get("n")).longValue()';
@@ -847,7 +869,7 @@ class JavaDataSerializer {
         }
         return [
           'List<$_map> documents = GLDbBinder.documents(result);',
-          'return $type.fromStore(documents.isEmpty() ? ${javaLiteral(projection.operation.aggregate!.emptyRow)} : documents.get(0));',
+          'return $type.fromStore(${_either('documents.isEmpty()', javaLiteral(projection.operation.aggregate!.emptyRow), 'documents.get(0)')});',
         ];
       case GLOperationKind.native:
         return _decodeNative(projection, returnType);
@@ -860,7 +882,7 @@ class JavaDataSerializer {
         final read = tag == null ? upsertedId : serializer.readTagged(tag, upsertedId);
         return [
           '$_map decoded = new LinkedHashMap<>(result);',
-          'decoded.put("upsertedId", java.util.Objects.toString($read, null));',
+          'decoded.put("upsertedId", Objects.toString($read, null));',
           'return $returnType.fromJson(decoded);',
         ];
     }
@@ -870,7 +892,7 @@ class JavaDataSerializer {
   String javaLiteral(Object? value) {
     if (value == null) return 'null';
     if (value is String) return serializer.stringLiteral(value);
-    if (value is List) return 'java.util.Arrays.<Object>asList(${value.map(javaLiteral).join(', ')})';
+    if (value is List) return 'Arrays.<Object>asList(${value.map(javaLiteral).join(', ')})';
     if (value is Map) {
       return 'GLDoc.of(${[for (final e in value.entries) ...[javaLiteral(e.key), javaLiteral(e.value)]].join(', ')})';
     }

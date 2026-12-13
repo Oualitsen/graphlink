@@ -36,6 +36,9 @@ class PythonDataSerializer {
 
   PythonCodeGenUtils get _utils => serializer.codeGenUtils;
 
+  String _either(String condition, String yes, String no) =>
+      _utils.ternaryOp(condition: condition, positiveStatement: yes, negativeStatement: no);
+
   String _literal(String value) => serializer.pythonStringLiteral(value);
 
   static String moduleName(String name) => name.toSnakeCaseWords().toLowerCase();
@@ -89,7 +92,7 @@ class PythonDataSerializer {
       if (body.contains('graph_link_json.')) 'from ..client import graph_link_json',
       ...extra,
       ...runtime,
-      if (annotations.isNotEmpty) ...['', 'if TYPE_CHECKING:', ...annotations.map((line) => line.identPy())],
+      if (annotations.isNotEmpty) ...['', _utils.ifStatement(condition: 'TYPE_CHECKING', ifBlockStatements: annotations)],
       '',
       '',
       body.trimRight(),
@@ -122,7 +125,7 @@ class PythonDataSerializer {
           'operators: $_doc = {}',
           for (final f in input.fields) ..._requirement(input, f),
           for (final f in input.fields) _operator(input, f),
-          'return operators if operators else None',
+          'return ${_either('operators', 'operators', 'None')}',
         ]),
       ]);
     }
@@ -403,7 +406,7 @@ class PythonDataSerializer {
           '',
           _method('to_store', [], _doc, [
             'return {\n${[
-              '"sort": list(self._sorts) if self._sorts else None',
+              '"sort": ${_either('self._sorts', 'list(self._sorts)', 'None')}',
               if (options.paging) ...['"limit": self._limit', '"skip": self._skip'],
               if (options.timezone) '"timezone": self._timezone',
             ].join(',\n').identPy()}\n}',
@@ -458,7 +461,7 @@ class PythonDataSerializer {
           if (resolves) ...[
             'from .graph_link_resolving import ${runtime.join(', ')}',
             '',
-            'if TYPE_CHECKING:\n${'from .graph_link_data_client import GraphLinkDataClient'.identPy()}',
+            _utils.ifStatement(condition: 'TYPE_CHECKING', ifBlockStatements: ['from .graph_link_data_client import GraphLinkDataClient']),
           ],
         ],
         typeChecking: {for (final entity in entities) grammar.resolverInterfaceName(entity)});
@@ -804,7 +807,7 @@ class PythonDataSerializer {
       for (final call in calls) ...[signature(call), ''],
     ]),
         own: name,
-        extra: ['', 'if TYPE_CHECKING:', 'from ..client.graph_link_resolving import GLDbContext'.identPy()],
+        extra: ['', _utils.ifStatement(condition: 'TYPE_CHECKING', ifBlockStatements: ['from ..client.graph_link_resolving import GLDbContext'])],
         typeChecking: _modules.keys.toSet());
   }
 

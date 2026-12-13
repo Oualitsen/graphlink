@@ -99,7 +99,7 @@ class GoDataSerializer {
         _struct(input),
         _method('v *$name', 'ToStore', ['tag $_tagFunction'], '($_doc, error)', [
           _utils.ifStatement(condition: 'v == nil', ifBlockStatements: ['return nil, nil']),
-          'operators := $_doc{}',
+          _utils.constDecl('operators', '$_doc{}'),
           for (final f in input.fields) ..._requirement(input, f),
           for (final f in input.fields) _operator(f),
           _utils.ifStatement(condition: 'len(operators) == 0', ifBlockStatements: ['return nil, nil']),
@@ -111,7 +111,7 @@ class GoDataSerializer {
       _struct(input),
       _method('v $name', 'ToStore', [], '($_doc, error)', ['return v.ToStoreAt("")']),
       _method('v $name', 'ToStoreAt', ['prefix string'], '($_doc, error)', [
-        'query := NewGLQuery()',
+        _utils.constDecl('query', 'NewGLQuery()'),
         'v.WriteTo(query, prefix)',
         'return query.ToMap()',
       ]),
@@ -209,7 +209,7 @@ class GoDataSerializer {
     if (shape == null) return const [];
     return [
       _method('v ${input.codeName}', 'ToStore', [], '(JsonObject, error)', [
-        'm := NewJsonObject()',
+        _utils.constDecl('m', 'NewJsonObject()'),
         for (final member in shape.members) _documentMember(member),
         'return ${shape.hasColumns ? 'GLDbFlat(m)' : 'm'}, nil',
       ]),
@@ -243,7 +243,7 @@ class GoDataSerializer {
     return _file([
       _struct(input),
       _method('v $name', 'ToStore', [], '($_doc, error)', [
-        'update := NewGLUpdate()',
+        _utils.constDecl('update', 'NewGLUpdate()'),
         'v.WriteTo(update, "")',
         'return update.ToMap()',
       ]),
@@ -364,7 +364,7 @@ class GoDataSerializer {
       if (options.timezone) setter('Timezone', ['zone string'], ['o.timezone = &zone']),
       _method('o *$name', 'ToStore', [], _doc, [
         _utils.ifStatement(condition: 'o == nil', ifBlockStatements: ['return nil']),
-        'store := $_doc{}',
+        _utils.constDecl('store', '$_doc{}'),
         _utils.ifStatement(condition: 'len(o.sorts) > 0', ifBlockStatements: ['store["sort"] = o.sorts']),
         if (options.paging)
           for (final paging in ['limit', 'skip'])
@@ -456,7 +456,7 @@ class GoDataSerializer {
           arguments: [...parameters, 'path GLResolutionPath'],
           returnType: '*GraphLinkDataClient',
           statements: [
-            'client := &GraphLinkDataClient{${['path: path', for (final name in names) '$name: $name'].join(', ')}}',
+            _utils.constDecl('client', '&GraphLinkDataClient{${['path: path', for (final name in names) '$name: $name'].join(', ')}}'),
             'client.Rows = &GraphLinkDataRows{adapter: adapter}',
             ...assignments,
           ],
@@ -580,10 +580,10 @@ class GoDataSerializer {
         '${_parameter(projection, argument)} ${serializer.serializeType(argument.type)}',
       if (options != null) 'options *${options.name}',
     ], '($returnType, error)', [
-      'variables := $_doc{}',
+      _utils.constDecl('variables', '$_doc{}'),
       if (native) ...[
         ..._bindNative(projection, zero),
-        if (writes) 'bound := $command',
+        if (writes) _utils.constDecl('bound', '$command'),
         ..._guardNative(projection, zero),
       ] else ...[
         ..._bindFilter(projection, zero),
@@ -667,7 +667,7 @@ class GoDataSerializer {
     final setOnInsert = grammar.store.dialect.updateTerm(GLPatchOperator.setOnInsert).name;
     return [
       if (operation.editsElements) ...[
-        'update := NewGLUpdate()',
+        _utils.constDecl('update', 'NewGLUpdate()'),
         'patch.WriteTo(update, "")',
         'changes, err := update.ToMap()',
         _fail(zero),
@@ -698,7 +698,7 @@ class GoDataSerializer {
     }
     return [
       _utils.ifStatement(condition: 'len($name) == 0', ifBlockStatements: ['return ${_returnType(projection)}{}, nil']),
-      'items := make([]any, len($name))',
+      _utils.constDecl('items', 'make([]any, len($name))'),
       _utils.forEachLoop(variable: 'i, item', iterable: name, statements: [
         'stored, err := item.ToStore()',
         _fail(zero),
@@ -750,7 +750,7 @@ class GoDataSerializer {
       case GLOperationKind.updateOne:
       case GLOperationKind.deleteOne:
         return [
-          'document := GLDbDocument(result)',
+          _utils.constDecl('document', 'GLDbDocument(result)'),
           _utils.ifStatement(condition: 'document == nil', ifBlockStatements: ['return nil, nil']),
           ...resolved('[]$_doc{document}', 'documents'),
           'return GLDbDecodeOne(documents, ${type}FromStore, "")',
@@ -777,8 +777,8 @@ class GoDataSerializer {
       case GLOperationKind.aggregate:
         if (field.type.isList) return ['return GLDbDecodeAll(GLDbDocuments(result), ${type}FromStore)'];
         return [
-          'documents := GLDbDocuments(result)',
-          'document := ${_goLiteral(operation.aggregate!.emptyRow)}',
+          _utils.constDecl('documents', 'GLDbDocuments(result)'),
+          _utils.constDecl('document', '${_goLiteral(operation.aggregate!.emptyRow)}'),
           _utils.ifStatement(condition: 'len(documents) > 0', ifBlockStatements: ['document = documents[0]']),
           'return ${type}FromStore(document)',
         ];
@@ -898,7 +898,7 @@ class GoDataSerializer {
       _fail('nil'),
       'result, err := c.adapter.Execute(ctx, GLDbBind(${_stepConstant(projection, step)}, $_doc{"$glKeysSlot": stored}))',
       _fail('nil'),
-      'rows := GLResolvingCopies(GLDbDocuments(result))',
+      _utils.constDecl('rows', 'GLResolvingCopies(GLDbDocuments(result))'),
       'return $group',
     ]);
   }

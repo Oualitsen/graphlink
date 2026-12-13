@@ -130,7 +130,7 @@ void _java(GLParser parser, GeneratorConfig config, JavaClientConfig java, _Data
       typeMapOverrides: config.typeMappings ?? {},
       importPrefix: java.packageName);
   output.addModels(parser, serializer, enums: 'enums', types: 'types', interfaces: 'interfaces', packageName: java.packageName);
-  output.add('client', 'GLStore.java', 'import java.util.HashMap;\nimport java.util.Map;\n$javaStoreRuntime',
+  output.add('client', 'GLStore.java', 'import java.math.BigDecimal;\nimport java.util.HashMap;\nimport java.util.Map;\nimport java.util.function.Supplier;\nimport java.util.regex.Matcher;\nimport java.util.regex.Pattern;\n$javaStoreRuntime',
       packageName: java.packageName);
   _javaClient(parser, serializer, java.packageName, output, adapters: config.mongodbConfig!.generateAdapters);
 }
@@ -198,7 +198,7 @@ void _kotlin(GLParser parser, GeneratorConfig config, KotlinClientConfig kotlin,
       typeMapOverrides: config.typeMappings ?? {},
       importPrefix: kotlin.packageName);
   output.addModels(parser, serializer, enums: 'enums', types: 'types', interfaces: 'interfaces', packageName: kotlin.packageName);
-  output.add('client', 'GLStore.kt', kotlinStoreRuntime, packageName: kotlin.packageName);
+  output.add('client', 'GLStore.kt', 'import java.math.BigDecimal\n$kotlinStoreRuntime', packageName: kotlin.packageName);
   _kotlinClient(parser, serializer, kotlin.packageName, output, adapters: config.mongodbConfig!.generateAdapters);
 }
 

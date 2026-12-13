@@ -236,10 +236,11 @@ class TypeScriptCodeGenUtils implements CodeGenUtilsBase {
   String createEnum({
     required String enumName,
     required List<String> enumValues,
+    Map<String, String>? literals,
     bool exported = true,
   }) {
     final prefix = exported ? "export " : "";
-    final entries = enumValues.map((v) => "$v = '$v',").toList();
+    final entries = enumValues.map((v) => "$v = ${literals?[v] ?? "'$v'"},").toList();
     var buffer = StringBuffer();
     buffer.write("${prefix}enum $enumName ");
     buffer.write(block(entries));

@@ -57,7 +57,7 @@ class KotlinRestOperationSerializer {
       statements: _throwingTypedErrors(op, container, [
         ..._bodyStatements(op),
         _cg.constDecl(_request, _requestExpression(op)),
-        ..._execution(op),
+        ..._execution(op, container),
       ]),
     );
   }
@@ -280,7 +280,7 @@ class KotlinRestOperationSerializer {
     return 'restParts(${_entry(a)})';
   }
 
-  List<String> _execution(GLRestOperation op) {
+  List<String> _execution(GLRestOperation op, GLImportContainer container) {
     final invalidation = _invalidation(op);
     final path = _listOf(op.responsePathSegments);
     switch (op.responseKind) {
@@ -300,7 +300,7 @@ class KotlinRestOperationSerializer {
           'return $_result',
         ];
       case RestResponseKind.json:
-        final decode = _serializer.fromJsonExpr(op.field.type, _json);
+        final decode = _serializer.fromJsonExpr(op.field.type, _json, context: container);
         if (op.cacheTtl > 0) {
           return [_cachedReturn(op, path, decode)];
         }

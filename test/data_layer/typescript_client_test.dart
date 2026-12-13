@@ -65,7 +65,7 @@ void main() {
 
   test('operations are async with optional arguments last', () {
     final queries = files['client/graph-link-data-queries.ts']!;
-    expect(queries, contains('constructor(private readonly adapter: GLDbAdapter) {}'));
+    expect(queries, contains('constructor(private readonly adapter: GLDbAdapter) {'));
     expect(queries,
         contains('async findUsers(filter?: UserFilter | null, options?: GLFindUsersOptions | null): Promise<User[]> {'));
     expect(queries, contains('async countUsers(filter?: UserFilter | null): Promise<number> {'));

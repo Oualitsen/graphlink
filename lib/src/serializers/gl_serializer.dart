@@ -56,7 +56,7 @@ abstract class GLSerializer extends GLImportRendering {
   /// [codec]. [json] is substituted for `{}` in the codec's `fromJson` template.
   /// When [nullable], a null [json] yields null instead of reaching the template.
   /// Must be implemented by every language serializer.
-  String scalarFromJson(GLScalarCodec codec, String json, {required bool nullable});
+  String scalarFromJson(GLScalarCodec codec, String json, {required bool nullable, GLImportSink? context});
 
   /// The expression that turns [value], a value of the scalar's type, into a JSON
   /// value using [codec]. [value] is substituted for `{}` in the codec's `toJson`

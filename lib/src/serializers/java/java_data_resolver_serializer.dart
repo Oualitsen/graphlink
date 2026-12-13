@@ -7,6 +7,7 @@ import 'package:graphlink/src/parser_extensions/gl_grammar_data_projection_exten
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/serializers/java/java_data_serializer.dart';
+import 'package:graphlink/src/serializers/java/java_imports.dart';
 import 'package:graphlink/src/serializers/java/java_serializer.dart';
 import 'package:graphlink/src/utils.dart';
 
@@ -33,8 +34,11 @@ class JavaDataResolverSerializer {
 
   String _file(List<String> subPackages, String body) => [
         for (final subPackage in subPackages) 'import $_package.$subPackage.*;',
+        'import ${JavaImports.bigDecimal};',
+        'import java.util.Arrays;',
         'import java.util.List;',
         'import java.util.Map;',
+        'import java.util.Objects;',
         '',
         body,
       ].join('\n');
@@ -58,7 +62,7 @@ class JavaDataResolverSerializer {
     final fields = resolver.keyFields;
     String typeOf(GLField field) => serializer.serializeType(field.type).toBoxedType;
     final parameters = [for (final f in fields) '${typeOf(f)} ${f.codeName}'];
-    final others = fields.map((f) => 'java.util.Objects.equals(this.${f.codeName}, key.${f.codeName})').join(' && ');
+    final others = fields.map((f) => 'Objects.equals(this.${f.codeName}, key.${f.codeName})').join(' && ');
     final values = fields.map((f) => 'this.${f.codeName}').join(', ');
     return _file(
         subPackages,
@@ -88,10 +92,10 @@ class JavaDataResolverSerializer {
           ]),
           '@Override',
           utils.createMethod(
-              returnType: 'public int', methodName: 'hashCode', statements: ['return java.util.Objects.hash($values);']),
+              returnType: 'public int', methodName: 'hashCode', statements: ['return Objects.hash($values);']),
           '@Override',
           utils.createMethod(returnType: 'public String', methodName: 'toString', statements: [
-            'return "$name(" + java.util.Arrays.asList($values) + ")";',
+            'return "$name(" + Arrays.asList($values) + ")";',
           ]),
         ]));
   }
@@ -186,7 +190,7 @@ class JavaDataResolverSerializer {
         missing = 'key -> null';
         break;
       case GLMissingResult.emptyList:
-        missing = 'key -> new java.util.ArrayList<>()';
+        missing = 'key -> new ArrayList<>()';
         break;
       case GLMissingResult.error:
         missing = 'GLResolving.required("$path")';

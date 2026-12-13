@@ -1,6 +1,7 @@
 class KotlinImports {
   // ── Standard library ────────────────────────────────────────────────────────
   static const objects = 'java.util.Objects';
+  static const bigDecimal = 'java.math.BigDecimal';
 
   // ── Coroutines ───────────────────────────────────────────────────────────────
   static const flow = 'kotlinx.coroutines.flow.Flow';
