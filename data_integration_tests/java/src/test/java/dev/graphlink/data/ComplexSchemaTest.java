@@ -203,7 +203,7 @@ class ComplexSchemaTest {
         matchesAnn(new CustomerFilter().days("2026-02-01"));
         matchesAnn(new CustomerFilter().bigFilter(new GlLongFilter().gt(8000000000L)));
         matchesAnn(new CustomerFilter().prioritiesFilter(new GlPriorityListFilter().all(Priority.LOW, Priority.HIGH)));
-        matchesAnn(new CustomerFilter().maybeStatusFilter(new GlStatusFilter().exists(true)));
+        matchesAnn(new CustomerFilter().maybeStatusFilter(new GlStatusFilter().isNull(false)));
     }
 
     @Test
