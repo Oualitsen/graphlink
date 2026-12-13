@@ -169,13 +169,21 @@ Each of these fails in the generated code, before the database is called.
   `regexOptions` without `regex` throws, and so does an empty `timezone`.
 - **Dates and ids.** A `DateTime` is RFC 3339 with an offset (`Z` or `+02:00`) and at most milliseconds; a text with no
   offset, with microseconds, or that is no date throws, instead of being stored in the machine's time zone or cut.
-  An id of type `ObjectId` is 24 hexadecimal digits.
+  An id of type `ObjectId` is 24 hexadecimal digits. The date must exist in the calendar: `2026-02-30T10:00:00Z`,
+  month 13, hour 24 or minute 60 throw, in every language the same way. A birthday (a date with no time) is `YYYY-MM-DD`
+  and exists in the calendar too. A decimal is digits with an optional sign, fraction and exponent (`1.5`, `-2e3`); `abc`
+  throws.
 - **Upserts.** An upsert that could insert a document without a required field throws (`saveUser: an inserted document would
   miss status, tags`). The patch must write the field (`set`, `setOnInsert`, `push`, ...), or the filter must say it equals a value.
 - **Batch inserts.** `createX([...])` inserts in order and cannot be undone without a transaction. When one document fails, the
   error (`GLDbException` with `written`, `getWritten()` in Java, `GLDbError.Written` in Go) holds the ids already written.
 - **Stored values.** A field stored with the wrong type fails with the entity and field (`User.name is a Integer in the stored
-  document ...`). A whole number stored as a double (`2.0`) reads as an integer; one with a fraction does not.
+  document ...`). A whole number stored as a double (`2.0`) reads as an integer; one with a fraction does not. Every
+  read error names the entity and the field, a date stored as text and an `Int` beyond 32 bits included. A decimal
+  stored as a double (`price: 1.5`) reads as its shortest text (`1.5`, a whole `2.0` reads `2`), and one stored as an
+  integer reads as its digits.
+- **Resolvers.** A client with `@glResolved` fields refuses to be built with a missing resolver (`GraphLinkDataClient:
+  userResolvers is missing`): `null` in Java, Kotlin, TypeScript, Python and Dart, and a nil or typed nil in Go, which panics.
 
 ## Aggregations
 
@@ -255,6 +263,10 @@ resolver fills one level and reads with `context.rows`, which resolves nothing.
 
 When the declared operations can't express something, write the MongoDB command in the schema. GraphLink checks it at
 generation time and fills each `{"$gl": "argument"}` slot with an argument. A slot bound to null removes its key.
+
+An argument is always a value, never a field path: `"$status"` or `"$$ROOT"` passed as an argument is stored as that
+text, even in a pipeline update or an aggregation stage (`$set`, `$group`, `$project`, ...) or under `$expr`, where MongoDB
+would read it as a path. To compute something from a field, write the field path in the command itself.
 
 ```graphql
 type CustomerRevenue {

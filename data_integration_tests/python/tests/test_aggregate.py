@@ -133,11 +133,13 @@ class AggregateTest(unittest.TestCase):
         self.assertEqual([6, 166, 166 / 6, 100], [totals.orders, totals.total, totals.average, totals.largest])
         self.assertEqual(["c1", "c2"], sorted(totals.customers))
 
-    def test_nothing_matches(self):
+    def test_a_single_row_is_zeros_empty_lists_and_nulls(self):
         totals = self.queries.totals()
         self.assertEqual([0, 0, None, None, []], [totals.orders, totals.total, totals.average, totals.largest, totals.customers])
         stats = self.queries.note_stats()
         self.assertEqual([0, 0, [], []], [stats.with_note, stats.notes, stats.all, stats.distinct])
+
+    def test_grouped_results_are_empty_lists(self):
         self.assertEqual([], self.queries.by_customer())
         self.seed()
         self.assertEqual([], self.queries.by_customer(SaleFilter(customer_id="nobody")))

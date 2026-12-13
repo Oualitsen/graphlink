@@ -731,7 +731,8 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
 
   @override
   String modelFromJson(GLType type, String json) {
-    final call = '${resolveCodeName(type.token)}.${storing ? 'fromStore' : 'fromJson'}($json as Record<string, unknown>)';
+    final document = storing && _checksResponse ? _checked('expectObject', json) : '$json as Record<string, unknown>';
+    final call = '${resolveCodeName(type.token)}.${storing ? 'fromStore' : 'fromJson'}($document)';
     return type.nullable ? '$json != null ? $call : null' : call;
   }
 
@@ -745,6 +746,10 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
     final call = _checked(check, json);
     return type.nullable ? '$json != null ? $call : null' : call;
   }
+
+  @override
+  String readTagged(GLStoreTag tag, String json) =>
+      _checkPath == null ? super.readTagged(tag, json) : 'GLStore.${tag.read}($json, "$_checkPath")';
 
   bool get _checksResponse => _checkPath != null && grammar.mode == CodeGenerationMode.client;
 

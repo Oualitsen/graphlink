@@ -8,6 +8,9 @@ import 'package:graphlink/src/parser_extensions/gl_grammar_sort_extension.dart';
 /// its key, and a parent left empty with it.
 const glSlotKey = r'$gl';
 
+/// Set on a slot in an expression place: the binder hands its value over as `{"$literal": value}`.
+const glLiteralKey = r'$glLiteral';
+
 const glFilterSlot = 'filter';
 const glKeysSlot = 'keys';
 const glPatchSlot = 'patch';

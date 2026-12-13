@@ -4,7 +4,10 @@ export MONGO_URI = mongodb://127.0.0.1:$(MONGO_PORT)
 LANGUAGES = java kotlin dart typescript python swift go
 FROM_MONGO = $(CURDIR)/fixtures/.from_mongo.json
 
-.PHONY: mongo-start mongo-stop test-java java kotlin test-kotlin typescript test-typescript python test-python go test-go dart test-dart ci store store-mongo test-store-mongo $(LANGUAGES:%=store-%)
+.PHONY: parity mongo-start mongo-stop test-java java kotlin test-kotlin typescript test-typescript python test-python go test-go dart test-dart ci store store-mongo test-store-mongo $(LANGUAGES:%=store-%)
+
+parity:
+	python3 scripts/parity.py
 
 mongo-start:
 	./scripts/mongo.sh start $(MONGO_PORT)

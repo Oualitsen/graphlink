@@ -260,7 +260,9 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
   }
 
   @override
-  String readTagged(GLStoreTag tag, String json) => 'GLStore.read_${tag.write}($json)';
+  String readTagged(GLStoreTag tag, String json) => _checkPath == null
+      ? 'GLStore.read_${tag.write}($json)'
+      : 'GLStore.read_${tag.write}($json, ${pythonStringLiteral(_checkPath!)})';
 
   List<String> _storeMethods(GLTypeDefinition def, List<GLField> fields) => inStoreForm(() => [
         '',
@@ -588,8 +590,10 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
   }
 
   @override
-  String modelFromJson(GLType type, String json) =>
-      codeGenUtils.nullSafe(json, '${resolveCodeName(type.token)}.${storing ? 'from_store' : 'from_json'}($json)', type.nullable);
+  String modelFromJson(GLType type, String json) {
+    final document = storing && _checksValues ? _checked('expect_dict', json) : json;
+    return codeGenUtils.nullSafe(json, '${resolveCodeName(type.token)}.${storing ? 'from_store' : 'from_json'}($document)', type.nullable);
+  }
 
   @override
   String plainFromJson(GLType type, String json) {

@@ -13,6 +13,7 @@ export interface GLDbAdapter {
 }
 
 const SLOT = '$gl';
+const LITERAL = '$glLiteral';
 
 /** A command that cannot run. `written` holds the ids a failed insertMany had already written. */
 export class GLDbException extends Error {
@@ -128,7 +129,10 @@ function* equalities(filter: Doc | null): Generator<string> {
 
 function resolve(value: unknown, variables: Doc): unknown {
   if (isDoc(value)) {
-    if (SLOT in value) return lookup(variables, value[SLOT] as string);
+    if (SLOT in value) {
+      const found = lookup(variables, value[SLOT] as string);
+      return found != null && LITERAL in value ? { $literal: found } : found;
+    }
     const bound = GLDbBinder.bind(value, variables);
     return Object.keys(bound).length === 0 && Object.keys(value).length > 0 ? null : bound;
   }

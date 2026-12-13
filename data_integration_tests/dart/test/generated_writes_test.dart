@@ -1,7 +1,7 @@
-import 'dart:mirrors';
+import 'dart:mirrors' as mirrors;
 
 import 'package:data_store_tests/clients/users.dart';
-import 'package:mongo_dart/mongo_dart.dart';
+import 'package:mongo_dart/mongo_dart.dart' hide Type;
 import 'package:test/test.dart';
 
 import 'generated_client_test.dart' show bob;
@@ -91,12 +91,12 @@ void main() {
   });
 
   test('refuses unknown members instead of dropping their condition', () async {
-    Set<String> members(Type type) => reflectClass(type)
+    Set<String> members(Type type) => mirrors.reflectClass(type)
         .declarations
         .values
-        .whereType<VariableMirror>()
+        .whereType<mirrors.VariableMirror>()
         .where((v) => !v.isStatic)
-        .map((v) => MirrorSystem.getName(v.simpleName))
+        .map((v) => mirrors.MirrorSystem.getName(v.simpleName))
         .toSet();
     final declared = members(User);
     final filter = members(UserFilter);

@@ -66,6 +66,19 @@ void main() {
   const addItem = r'''{ "update": "orders", "updates": [ { "q": { "_id": {"$gl": "id"} },
       "u": { "$push": { "items": {"$gl": "item"} } } } ] }''';
 
+  group('expression places', () {
+    test('a pipeline update and a findAndModify pipeline wrap their slots, a classic update does not', () {
+      final parser = parse(r'''
+  a(id: ID!, total: Float!): GLUpdateResult! @glData(native: """{ "update": "orders", "updates": [ { "q": { "_id": {"$gl": "id"} },
+      "u": [ { "$set": { "total": {"$gl": "total"} } } ] } ] }""")
+  b(id: ID!, status: String!): GLUpdateResult! @glData(native: """{ "update": "orders", "updates": [ { "q": { "_id": {"$gl": "id"} },
+      "u": { "$set": { "status": {"$gl": "status"} } } } ] }""")
+''');
+      expect(operation(parser, 'a').native!.expressionSlots, {'total'});
+      expect(operation(parser, 'b').native!.expressionSlots, isEmpty);
+    });
+  });
+
   group('accepts', () {
     test('an update, an upsert, a delete and a findAndModify', () {
       final parser = parse([

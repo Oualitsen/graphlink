@@ -67,6 +67,24 @@ void main() {
       expect(parser.dataOperationOf(parser.types['Query']!.getFieldByName('a')!)!.kind, GLOperationKind.native);
     });
 
+    test('a slot in an expression place is marked, one in a value place is not', () {
+      final parser = parse(r'''
+  a(customer: String!): [Order!]! @glData(native: """{ "find": "orders", "filter": { "customerId": {"$gl": "customer"} } }""")
+  b(since: String!, note: String!, first: Int!): [Revenue!]! @glData(native: """{ "aggregate": "orders", "pipeline": [
+      { "$match": { "customerId": {"$gl": "since"} } },
+      { "$set": { "note": {"$gl": "note"} } },
+      { "$limit": {"$gl": "first"} } ] }""")
+  c(note: String!): [Order!]! @glData(native: """{ "find": "orders", "filter": { "$expr": { "$eq": ["$status", {"$gl": "note"}] } } }""")
+''');
+      expect(operation(parser, 'a').expressionSlots, isEmpty);
+      expect(operation(parser, 'b').expressionSlots, {'note'});
+      expect(operation(parser, 'c').expressionSlots, {'note'});
+      final stages = operation(parser, 'b').template['pipeline'] as List;
+      expect(stages[1], {r'$set': {'note': {r'$gl': 'note', r'$glLiteral': true}}});
+      expect(stages[0], {r'$match': {'customerId': {r'$gl': 'since'}}});
+      expect(stages[2], {r'$limit': {r'$gl': 'first'}});
+    });
+
     test('an object type that is not an entity is a stored type, and can hold the id', () {
       final parser = parse(r'''
   a: [Summary!]! @glData(native: """{ "find": "orders", "projection": { "amount": 1 } }""")
