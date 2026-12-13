@@ -1,3 +1,4 @@
+import 'package:graphlink/src/code_gen_utils.dart';
 import 'dart:convert';
 
 import 'package:graphlink/src/extensions.dart';
@@ -40,6 +41,16 @@ class PythonDataSerializer {
       _utils.ternaryOp(condition: condition, positiveStatement: yes, negativeStatement: no);
 
   String _literal(String value) => serializer.pythonStringLiteral(value);
+
+  /// The stored key `prefix` followed by [name], then by the value of [then] when it is given.
+  String _prefixed(String name, {String? then}) {
+    final quoted = _literal(name);
+    return _utils.interpolate([
+      const Interpolation('prefix', isText: true),
+      quoted.substring(1, quoted.length - 1),
+      if (then != null) Interpolation(then, isText: true),
+    ]);
+  }
 
   static String moduleName(String name) => name.toSnakeCaseWords().toLowerCase();
 
@@ -155,7 +166,7 @@ class PythonDataSerializer {
   String _write(GLInputDefinition input, GLField field) {
     final member = grammar.filterMemberOf(field)!;
     final name = _member(field);
-    final key = 'prefix + ${_literal(member.storedName ?? '')}';
+    final key = _prefixed(member.storedName ?? '');
     switch (member.kind) {
       case GLFilterMemberKind.equality:
         final operators = input.fields.where((f) =>
@@ -176,7 +187,7 @@ class PythonDataSerializer {
       case GLFilterMemberKind.nested:
         final nested = member.elementMatch
             ? 'query.element_match($key, ${_literal(grammar.store.dialect.elementMatch)}, $name.to_store())'
-            : '$name.write_to(query, prefix + ${_literal(grammar.nestedStoredPrefixOf(member.entityField!))})';
+            : '$name.write_to(query, ${_prefixed(grammar.nestedStoredPrefixOf(member.entityField!))})';
         return _ifPresent(name, [nested]);
       case GLFilterMemberKind.and:
       case GLFilterMemberKind.or:
@@ -293,9 +304,10 @@ class PythonDataSerializer {
   }
 
   String _patchStatement(GLInputDefinition input, GLPatchMember member, GLType type, String name) {
-    final key = 'prefix + ${_literal(member.storedName)}';
+    final key = _prefixed(member.storedName);
     final set = _literal(grammar.store.dialect.setOperator);
-    final nested = 'prefix + ${_literal(grammar.nestedStoredPrefixOf(member.entityField))}';
+    final nestedName = grammar.nestedStoredPrefixOf(member.entityField);
+    final nested = _prefixed(nestedName);
     final String statement;
     switch (member.kind) {
       case GLPatchMemberKind.set:
@@ -318,7 +330,7 @@ class PythonDataSerializer {
             : _utils.forEachLoop(
                 variable: 'column',
                 iterable: _keys(member),
-                statements: ['$name.write_to(update, $nested + column, ${_tagger(member.entityField)})']);
+                statements: ['$name.write_to(update, ${_prefixed(nestedName, then: 'column')}, ${_tagger(member.entityField)})']);
         break;
     }
     return statement;

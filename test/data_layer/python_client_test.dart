@@ -86,11 +86,11 @@ void main() {
     expect(filter, contains('id: Optional[Annotated[Union[GlidFilter, str], Field(union_mode="left_to_right")]] = None'));
     expect(filter, isNot(contains('id_filter:')));
     expect(filter, contains('if isinstance(self.id, GlidFilter):'));
-    expect(filter, contains('query.field(prefix + "_id", None, self.id.to_store(GLStore.oid))'));
-    expect(filter, contains('query.field(prefix + "_id", GLStore.oid(self.id), None)'));
+    expect(filter, contains('query.field(f"{prefix}_id", None, self.id.to_store(GLStore.oid))'));
+    expect(filter, contains('query.field(f"{prefix}_id", GLStore.oid(self.id), None)'));
     final patch = files['inputs/user_patch.py']!;
     expect(patch, contains('if isinstance(self.name, '));
-    expect(patch, contains(r'update.add("$set", prefix + "user_name", self.name)'));
+    expect(patch, contains(r'update.add("$set", f"{prefix}user_name", self.name)'));
   });
 
   test('a write guards its filter and its patch', () {

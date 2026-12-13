@@ -85,8 +85,8 @@ void main() {
   });
 
   test('filters and patches write stored names and tags', () {
-    expect(files['user_filter.go'], contains('query.Field(prefix+"_id", query.Value(glEncPtr(glStoreWrite(GLStoreOid, glEncSelf[string]))(v.Id)), query.Doc(v.IdFilter.ToStore(GLStoreOid)))'));
-    expect(files['user_patch.go'], contains(r'update.Add("$set", prefix+"user_name", update.Value(glEncPtr(glEncSelf[string])(v.Name)))'));
+    expect(files['user_filter.go'], contains('query.Field(prefix + "_id", query.Value(glEncPtr(glStoreWrite(GLStoreOid, glEncSelf[string]))(v.Id)), query.Doc(v.IdFilter.ToStore(GLStoreOid)))'));
+    expect(files['user_patch.go'], contains(r'update.Add("$set", prefix + "user_name", update.Value(glEncPtr(glEncSelf[string])(v.Name)))'));
   });
 
   test('a write guards its filter and its patch', () {

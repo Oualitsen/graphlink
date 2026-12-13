@@ -84,11 +84,11 @@ void main() {
     expect(filter, contains('id?: string | GlidFilter | null;'));
     expect(filter, isNot(contains('idFilter?:')));
     expect(filter, contains('if (obj.id != null && typeof obj.id === "object") {'));
-    expect(filter, contains('query.field(prefix + "_id", null, GlidFilter.toStore(obj.id, GLStore.oid));'));
-    expect(filter, contains('query.field(prefix + "_id", GLStore.oid(obj.id), null);'));
+    expect(filter, contains('query.field(`\${prefix}_id`, null, GlidFilter.toStore(obj.id, GLStore.oid));'));
+    expect(filter, contains('query.field(`\${prefix}_id`, GLStore.oid(obj.id), null);'));
     final patch = files['inputs/user-patch.ts']!;
     expect(patch, contains('if (Array.isArray(obj.tags)) {'));
-    expect(patch, contains(r'update.add("$set", prefix + "user_name", obj.name);'));
+    expect(patch, contains(r'update.add("$set", `${prefix}user_name`, obj.name);'));
   });
 
   test('filters, patches and their operators reject unknown members', () {

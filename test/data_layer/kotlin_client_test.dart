@@ -88,10 +88,10 @@ void main() {
   test('filters and patches write stored names and tags', () {
     final filter = files['inputs/UserFilter.kt']!;
     expect(filter, contains('data class UserFilter('));
-    expect(filter, contains('query.field(prefix + "_id", GLStore.oid(this.id), this.idFilter?.toStore(GLStore::oid))'));
-    expect(filter, contains('query.field(prefix + "user_name", this.name, this.nameFilter?.toStore({ value -> value }))'));
+    expect(filter, contains('query.field("\${prefix}_id", GLStore.oid(this.id), this.idFilter?.toStore(GLStore::oid))'));
+    expect(filter, contains('query.field("\${prefix}user_name", this.name, this.nameFilter?.toStore({ value -> value }))'));
     final patch = files['inputs/UserPatch.kt']!;
-    expect(patch, contains(r'update.add("\$set", prefix + "user_name", this.name)'));
+    expect(patch, contains(r'update.add("\$set", "${prefix}user_name", this.name)'));
   });
 
   test('a write guards its filter and its patch', () {

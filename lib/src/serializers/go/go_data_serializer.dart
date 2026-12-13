@@ -1,3 +1,4 @@
+import 'package:graphlink/src/code_gen_utils.dart';
 import 'package:graphlink/src/extensions.dart';
 import 'package:graphlink/src/go_code_gen_utils.dart';
 import 'package:graphlink/src/model/gl_argument.dart';
@@ -35,6 +36,16 @@ class GoDataSerializer {
   GoCodeGenUtils get _utils => serializer.codeGenUtils;
 
   String _literal(String value) => serializer.stringLiteral(value);
+
+  /// The stored key `prefix` followed by [name], then by the value of [then] when it is given.
+  String _prefixed(String name, {String? then}) {
+    final quoted = _literal(name);
+    return _utils.interpolate([
+      const Interpolation('prefix', isText: true),
+      quoted.substring(1, quoted.length - 1),
+      if (then != null) Interpolation(then, isText: true),
+    ]);
+  }
 
   String fileName(String name) => '${serializer.fileStem(name)}.go';
 
@@ -135,7 +146,7 @@ class GoDataSerializer {
   String _write(GLInputDefinition input, GLField field) {
     final member = grammar.filterMemberOf(field)!;
     final name = _member(field);
-    final key = 'prefix+${_literal(member.storedName ?? '')}';
+    final key = _prefixed(member.storedName ?? '');
     switch (member.kind) {
       case GLFilterMemberKind.equality:
         final operators = input.fields.where((f) =>
@@ -147,7 +158,7 @@ class GoDataSerializer {
       case GLFilterMemberKind.nested:
         final nested = member.elementMatch
             ? 'query.ElementMatch($key, ${_literal(grammar.store.dialect.elementMatch)}, query.Doc($name.ToStoreAt("")))'
-            : '$name.WriteTo(query, prefix+${_literal(grammar.nestedStoredPrefixOf(member.entityField!))})';
+            : '$name.WriteTo(query, ${_prefixed(grammar.nestedStoredPrefixOf(member.entityField!))})';
         return _ifPresent(field.type, name, [nested]);
       case GLFilterMemberKind.and:
       case GLFilterMemberKind.or:
@@ -265,9 +276,10 @@ class GoDataSerializer {
   String _patchMember(GLField field) {
     final member = grammar.patchMemberOf(field)!;
     final name = _member(field);
-    final key = 'prefix+${_literal(member.storedName)}';
+    final key = _prefixed(member.storedName);
     final set = _literal(grammar.store.dialect.setOperator);
-    final nested = 'prefix+${_literal(grammar.nestedStoredPrefixOf(member.entityField))}';
+    final nestedName = grammar.nestedStoredPrefixOf(member.entityField);
+    final nested = _prefixed(nestedName);
     final value = 'update.Value(${_encoder(field.type, field: member.entityField)}($name))';
     final String statement;
     switch (member.kind) {
@@ -291,7 +303,7 @@ class GoDataSerializer {
             : _utils.forEachLoop(
                 variable: 'column',
                 iterable: _keys(member),
-                statements: ['$name.WriteTo(update, $nested+column, ${_tagger(member.entityField)})']);
+                statements: ['$name.WriteTo(update, ${_prefixed(nestedName, then: 'column')}, ${_tagger(member.entityField)})']);
         break;
     }
     return _ifPresent(field.type, name, [statement]);

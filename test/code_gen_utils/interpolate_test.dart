@@ -32,4 +32,9 @@ void main() {
     expect(DartCodeGenUtils().interpolate([prefix, 'floor']), r"'${prefix}floor'");
     expect(DartCodeGenUtils().interpolate([prefix, '.floor']), r"'$prefix.floor'");
   });
+
+  test('a text expression needs no leading empty string when the concatenation starts with it', () {
+    const text = Interpolation('prefix', isText: true);
+    expect(JavaCodeGenUtils().interpolate([text, 'bed_', column]), 'prefix + "bed_" + column');
+  });
 }
