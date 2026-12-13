@@ -21,6 +21,7 @@ type Order @glEntity(name: "orders") {
   at: DateTime
   priority: Priority
   age: Int
+  hits: Long
   nick: String
 }
 type OrderItem { sku: String! @glField(name: "s") qty: Int! }
@@ -193,6 +194,8 @@ void main() {
       parse(change(r'{ "$pull": { "tags": "x" }, "$pop": { "tags": 1 }, "$pullAll": { "tags": ["a"] } }'));
       parse(change(r'{ "$set": { "priority": "HIGH", "at": {"$date": "2024-01-01T00:00:00Z"} } }'));
       parse(change(r'{ "$rename": { "nick": "old" } }'));
+      parse(change(r'{ "$set": { "hits": {"$numberLong": "5"} }, "$inc": { "hits": {"$numberLong": "1"} } }'));
+      refusedUpdate(r'{ "$set": { "age": {"$numberLong": "5"} } }', 'a whole number is expected');
     });
 
     test('an optional field, an unknown key and a fitting type are accepted', () {

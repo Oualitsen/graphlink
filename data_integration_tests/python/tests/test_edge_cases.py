@@ -195,6 +195,11 @@ class EdgeCasesTest(unittest.TestCase):
         self.assertEqual(1, self.database["counters"].count_documents({"_id": 3, "hits": {"$type": "long"}}))
         self.assertEqual(1, self.database["counters"].count_documents({"_id": 4, "hits": {"$type": "long"}}))
 
+    def test_a_long_written_in_a_native_command_is_stored_as_a_64_bit_integer(self):
+        self.complex.mutations.create_counter(CounterInput(id=3, hits=1))
+        self.complex.mutations.set_counter_hits(3)
+        self.assertEqual(1, self.database["counters"].count_documents({"_id": 3, "hits": {"$type": "long", "$eq": 5}}))
+
     def test_an_int_beyond_32_bits_reads_exactly_or_names_the_field(self):
         self.database["Product"].insert_one({"_id": "p", "title": "t", "price": Decimal128("1.00"), "stock": Int64(3000000000)})
         try:

@@ -205,6 +205,13 @@ class EdgeCasesTest {
     }
 
     @Test
+    fun aLongWrittenInANativeCommandIsStoredAsA64BitInteger() = io {
+        complex.mutations.createCounter(CounterInput(id = 3, hits = 1L))
+        complex.mutations.setCounterHits(3)
+        assertEquals(1L, collection("counters").countDocuments(Document("_id", 3).append("hits", Document("\$type", "long").append("\$eq", 5))))
+    }
+
+    @Test
     fun anIntBeyond32BitsReadsExactlyOrNamesTheField() = io {
         collection("Product").insertOne(Document("_id", "p").append("title", "t").append("price", Decimal128.parse("1.00"))
             .append("stock", 3000000000L))

@@ -114,7 +114,7 @@ const _allowedKeys = {
 };
 
 const _unsupportedTags = {
-  r'$numberLong', r'$numberInt', r'$numberDouble', r'$binary', r'$regularExpression', r'$timestamp', r'$minKey',
+  r'$numberInt', r'$numberDouble', r'$binary', r'$regularExpression', r'$timestamp', r'$minKey',
   r'$maxKey', r'$code', r'$uuid',
 };
 
@@ -438,7 +438,7 @@ extension GLGrammarNativeExtension on GLParser {
     bool equality(Object? value) {
       if (value is Map && !_isSlot(value) && value.keys.any((k) => (k as String).startsWith(r'$'))) {
         if (value.containsKey(r'$eq')) return equality(value[r'$eq']);
-        return value.keys.every((k) => const {r'$oid', r'$date', r'$numberDecimal'}.contains(k));
+        return value.keys.every((k) => const {r'$oid', r'$date', r'$numberDecimal', r'$numberLong'}.contains(k));
       }
       return given(value);
     }
@@ -559,6 +559,11 @@ extension GLGrammarNativeExtension on GLParser {
 
   bool _isSlot(Object? node) => node is Map && node.containsKey(glSlotKey);
 
+  bool _is64BitText(Object? value) {
+    final number = value is String && RegExp(r'^-?\d+$').hasMatch(value) ? BigInt.parse(value) : null;
+    return number != null && number >= BigInt.parse('-9223372036854775808') && number <= BigInt.parse('9223372036854775807');
+  }
+
   void _rejectReplacement(String key, Object? update, Never Function(String) fail) {
     Never replaces(String why) => fail("'$key' would replace the whole document ($why): use operators such as \$set");
     if (update is List) {
@@ -635,7 +640,10 @@ extension GLGrammarNativeExtension on GLParser {
       for (final entry in node.entries) {
         final key = entry.key as String;
         if (_unsupportedTags.contains(key)) {
-          fail("'$key' is not supported in a native command yet; use \$oid, \$date or \$numberDecimal");
+          fail("'$key' is not supported in a native command yet; use \$oid, \$date, \$numberDecimal or \$numberLong");
+        }
+        if (key == r'$numberLong' && !_is64BitText(entry.value)) {
+          fail('\$numberLong takes a whole number between -9223372036854775808 and 9223372036854775807, written as a string');
         }
         if (_writingStages.contains(key)) {
           fail("'$key' writes to another collection, which a native command cannot do");

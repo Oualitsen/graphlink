@@ -277,6 +277,13 @@ func TestEdgeCasesASmallLongIsStoredAsA64BitInteger(t *testing.T) {
 	equal(t, int64(1), e.count(t, "counters", bson.M{"_id": 4, "hits": bson.M{"$type": "long"}}))
 }
 
+func TestEdgeCasesALongWrittenInANativeCommandIsStoredAsA64BitInteger(t *testing.T) {
+	e := edgeCases(t)
+	must[int](t)(e.complex.Mutations.CreateCounter(ctx, complexdb.CounterInput{Id: 3, Hits: 1}))
+	must[complexdb.GlUpdateResult](t)(e.complex.Mutations.SetCounterHits(ctx, 3))
+	equal(t, int64(1), e.count(t, "counters", bson.M{"_id": 3, "hits": bson.M{"$type": "long", "$eq": 5}}))
+}
+
 func TestEdgeCasesAnIntBeyond32BitsReadsExactlyOrNamesTheField(t *testing.T) {
 	e := edgeCases(t)
 	price := must[bson.Decimal128](t)(bson.ParseDecimal128("1.00"))
