@@ -1,5 +1,9 @@
 /// `client/graph-link-data.ts`: the runtime of the TypeScript database client. `GLQuery` writes MongoDB filters.
 const typeScriptDataRuntime = r'''
+import { GLDbErrorKind, GLDbException } from './graph-link-store.js';
+
+export { GLDbErrorKind, GLDbException };
+
 type Doc = Record<string, unknown>;
 
 /**
@@ -14,14 +18,6 @@ export interface GLDbAdapter {
 
 const SLOT = '$gl';
 const LITERAL = '$glLiteral';
-
-/** A command that cannot run. `written` holds the ids a failed insertMany had already written. */
-export class GLDbException extends Error {
-  constructor(message: string, readonly written: unknown[] = []) {
-    super(message);
-    this.name = 'GLDbException';
-  }
-}
 
 function isDoc(value: unknown): value is Doc {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -46,7 +42,7 @@ export const GLDbBinder = {
 
   requireFilter(filter: unknown, operation: string): void {
     if (filter == null || GLQuery.matchesAll(filter as Doc)) {
-      throw new Error(`${operation}: the filter is empty or matches every document`);
+      throw new GLDbException(`${operation}: the filter is empty or matches every document`);
     }
   },
 
@@ -55,7 +51,7 @@ export const GLDbBinder = {
     const empty = update == null
       || (Array.isArray(update) && update.length === 0)
       || (isDoc(update) && Object.values(update).every((value) => isDoc(value) && Object.keys(value).length === 0));
-    if (empty) throw new Error(`${operation}: the update changes nothing`);
+    if (empty) throw new GLDbException(`${operation}: the update changes nothing`);
   },
 
   /**
@@ -160,7 +156,7 @@ export class GLQuery {
 
   static list<T>(values: readonly T[], encode: (value: T) => unknown): unknown[] {
     return values.map((value) => {
-      if (value == null) throw new Error('A filter list cannot hold null');
+      if (value == null) throw new GLDbException('A filter list cannot hold null');
       return encode(value);
     });
   }
@@ -168,7 +164,7 @@ export class GLQuery {
   /** Types are gone at runtime: an unknown member would be skipped, and its condition or change with it. */
   static checkMembers(obj: object, type: string, members: readonly string[]): void {
     for (const [key, value] of Object.entries(obj)) {
-      if (value != null && !members.includes(key)) throw new Error(`${type}: unknown member '${key}'`);
+      if (value != null && !members.includes(key)) throw new GLDbException(`${type}: unknown member '${key}'`);
     }
   }
 
@@ -280,21 +276,21 @@ export class GLUpdate {
   private changes = 0;
 
   add(operator: string, path: string, value: unknown): void {
-    if (this.elements > 0 && operator === '$setOnInsert') throw new Error(`setOnInsert cannot change an element of '${path}'`);
+    if (this.elements > 0 && operator === '$setOnInsert') throw new GLDbException(`setOnInsert cannot change an element of '${path}'`);
     this.claim(path);
     this.changes++;
     (this.operators[operator] ??= {})[path] = value;
   }
 
   private claim(path: string): void {
-    if (this.paths.has(path)) throw new Error(`The patch changes '${path}' twice`);
+    if (this.paths.has(path)) throw new GLDbException(`The patch changes '${path}' twice`);
     this.paths.add(path);
   }
 
   /** Changes the elements of the list at path that match the filter. */
   edit(path: string, filter: Doc, patch: (prefix: string) => void): void {
     if (GLQuery.matchesAll(filter)) {
-      throw new Error(`The element filter of '${path}' is empty or matches every element: use updateAll`);
+      throw new GLDbException(`The element filter of '${path}' is empty or matches every element: use updateAll`);
     }
     this.claim(path);
     this.edited ??= path;
@@ -341,7 +337,7 @@ export class GLUpdate {
     this.elements++;
     patch(prefix);
     this.elements--;
-    if (this.changes === before) throw new Error(`The element patch of '${path}' changes nothing`);
+    if (this.changes === before) throw new GLDbException(`The element patch of '${path}' changes nothing`);
   }
 
   /** The keys of a filter name fields of the element; the logical operators hold more filters. */
@@ -369,7 +365,7 @@ export class GLUpdate {
   }
 
   toMap(): Doc {
-    if (Object.keys(this.operators).length === 0) throw new Error('The patch changes nothing');
+    if (Object.keys(this.operators).length === 0) throw new GLDbException('The patch changes nothing');
     return { ...this.operators };
   }
 }
@@ -555,16 +551,33 @@ export class GLDbContext {
 
 /// `adapters/gl-mongo-adapter.ts`: the adapter on the official `mongodb` driver.
 const typeScriptMongoAdapter = r'''
-import { Decimal128, Long, MongoBulkWriteError, ObjectId, type Collection, type Db, type Document, type UpdateResult } from 'mongodb';
-import { GLDbException, type GLDbAdapter } from '../client/graph-link-data.js';
+import { BSON, Decimal128, Long, MongoBulkWriteError, MongoError, ObjectId, type Collection, type Db, type Document, type UpdateResult } from 'mongodb';
+import { GLDbErrorKind, GLDbException, type GLDbAdapter } from '../client/graph-link-data.js';
 
 type Doc = Record<string, unknown>;
+
+function kindOf(error: MongoError): GLDbErrorKind {
+  const failed = error instanceof MongoBulkWriteError ? Object.values(error.writeErrors ?? {}) as { code?: number }[] : [];
+  const duplicate = error.code === 11000 || failed.some((item) => item.code === 11000) || (error as { result?: { writeErrors?: { code?: number }[] } }).result?.writeErrors?.some((item) => item.code === 11000);
+  return duplicate ? GLDbErrorKind.DUPLICATE_KEY : GLDbErrorKind.DATABASE;
+}
 
 /** Runs the commands with the official driver. */
 export class GLMongoAdapter implements GLDbAdapter {
   constructor(private readonly database: Db) {}
 
   async execute(command: Doc): Promise<Doc> {
+    try {
+      return await this.run(command);
+    } catch (error) {
+      if (error instanceof GLDbException) throw error;
+      if (error instanceof MongoError) throw new GLDbException(error.message, [], kindOf(error), error);
+      if (error instanceof BSON.BSONError) throw new GLDbException(error.message, [], GLDbErrorKind.INVALID_ARGUMENT, error);
+      throw error;
+    }
+  }
+
+  private async run(command: Doc): Promise<Doc> {
     if ('native' in command) return this.nativeCommand(command['native'] as Doc);
     if ('find' in command) {
       const found = this.collection(command, 'find').find(filter(command), {
@@ -585,7 +598,7 @@ export class GLMongoAdapter implements GLDbAdapter {
       } catch (error) {
         if (!(error instanceof MongoBulkWriteError)) throw error;
         throw new GLDbException(`insertMany failed after ${error.insertedCount} of ${documents.length} documents: ${error.message}`,
-          documents.slice(0, error.insertedCount).map((document) => plainId(document['_id'])));
+          documents.slice(0, error.insertedCount).map((document) => plainId(document['_id'])), kindOf(error), error);
       }
       return { insertedIds: documents.map((document) => fromBson(document['_id'])) };
     }
@@ -612,7 +625,7 @@ export class GLMongoAdapter implements GLDbAdapter {
       });
       return { document: found == null ? null : row(found) };
     }
-    throw new Error(`Unknown command: ${Object.keys(command)}`);
+    throw new GLDbException(`Unknown command: ${Object.keys(command)}`);
   }
 
   private async nativeCommand(command: Doc): Promise<Doc> {
@@ -648,7 +661,7 @@ export class GLMongoAdapter implements GLDbAdapter {
         .countDocuments(query(command), { limit: number(command['limit']), skip: number(command['skip']) });
       return { n };
     }
-    throw new Error(`Unknown native command: ${Object.keys(command)}`);
+    throw new GLDbException(`Unknown native command: ${Object.keys(command)}`);
   }
 
   private async nativeUpdate(command: Doc): Promise<Doc> {

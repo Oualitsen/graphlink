@@ -27,6 +27,9 @@ Future<void> refused(Future<Object?> Function() call) async {
     fail('refused by the server, not by the client: $e');
   } catch (e) {
     if (e is TestFailure) rethrow;
+    if (e is FormatException && ['GLDbErrorKind.database', 'GLDbErrorKind.duplicateKey'].contains('${(e as dynamic).kind}')) {
+      fail('refused by the server, not by the client: $e');
+    }
     if (e is Map || '$e'.contains('errmsg')) fail('refused by the server, not by the client: $e');
     return;
   }

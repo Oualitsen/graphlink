@@ -66,7 +66,9 @@ class CommandContractTest {
         for (int i = 0; i < commands.size(); i++) {
             Document c = commands.get(i);
             Map<String, Object> p = plain.get(i);
-            tests.add(DynamicTest.dynamicTest(c.getString("name") + " (oracle)", () -> run(seed, c)));
+            if (!c.containsKey("error")) {
+                tests.add(DynamicTest.dynamicTest(c.getString("name") + " (oracle)", () -> run(seed, c)));
+            }
             tests.add(DynamicTest.dynamicTest(c.getString("name") + " (generated)", () -> runGenerated(seed, p)));
         }
         return tests.stream();
@@ -88,6 +90,12 @@ class CommandContractTest {
             database.getCollection(collection).insertMany(seed.getList(collection, Document.class));
         }
         GLMongoAdapter adapter = new GLMongoAdapter(database);
+        if (testCase.containsKey("error")) {
+            dev.graphlink.data.users.client.GLDbException failure = org.junit.jupiter.api.Assertions.assertThrows(
+                    dev.graphlink.data.users.client.GLDbException.class, () -> adapter.execute((Map<String, Object>) testCase.get("command")));
+            assertEquals(testCase.get("error"), failure.getKind().name());
+            return;
+        }
         Map<String, Object> expected = (Map<String, Object>) testCase.get("result");
         Map<String, Object> actual = new LinkedHashMap<>(adapter.execute((Map<String, Object>) testCase.get("command")));
         for (String key : new String[] {"upsertedId", "insertedId"}) {

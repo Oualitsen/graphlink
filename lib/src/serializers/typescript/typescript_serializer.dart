@@ -380,11 +380,13 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
 
   List<String> _storeMethods(GLTypeDefinition def, List<GLField> fields) {
     if (grammar.storeTagsOf(def).isNotEmpty || grammar.hasColumns(def)) def.addImport("import { GLStore } from '../client/graph-link-store.js';");
-    return inStoreForm(() => [
+    final methods = inStoreForm(() => [
           _generateTypeToJson(def.codeName, fields.where((f) => !grammar.isResolved(f)).toList()),
           _generateTypeFromJson(def.codeName, fields, def,
               wireTypeName: wireTypeNameOf(def), requiredChecksFor: def.token),
         ]);
+    if (methods.any((m) => m.contains('GLDbException'))) def.addImport("import { GLDbException } from '../client/graph-link-store.js';");
+    return methods;
   }
 
   /// Overridden to add interface implementations as import deps for union types,
@@ -462,6 +464,7 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
 
   List<String> _enumStoreFunctions(GLEnumDefinition def) {
     final unknown = def.unknownValue;
+    if (unknown != null) def.addImport("import { GLDbException } from '../client/graph-link-store.js';");
     final toStore = codeGenUtils.createMethod(
       methodName: 'toStore',
       arguments: ['value: ${def.codeName}'],
@@ -477,7 +480,7 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
         if (unknown != null)
           codeGenUtils.ifStatement(
             condition: 'result === ${def.codeName}.${unknown.codeName}',
-            ifBlockStatements: ['throw new Error(`Unknown ${def.codeName} value in the stored document: \${value}`);'],
+            ifBlockStatements: ['throw GLDbException.decode(`Unknown ${def.codeName} value in the stored document: \${value}`);'],
           ),
         'return result;',
       ],
@@ -495,7 +498,7 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
         if (unknown != null)
           codeGenUtils.ifStatement(
             condition: 'value === ${def.codeName}.${unknown.codeName}',
-            ifBlockStatements: ['throw new Error(`${def.codeName}.${unknown.codeName} cannot be serialized`);'],
+            ifBlockStatements: ['throw new GLDbException(`${def.codeName}.${unknown.codeName} cannot be serialized`);'],
           ),
         'return value;',
       ],
@@ -553,7 +556,11 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
         if (!field.type.nullable && field.initialValue == null && !storesColumns(field))
           codeGenUtils.ifStatement(
             condition: 'json["${wireKeyOf(field)}"] == null',
-            ifBlockStatements: ["throw new Error('$token.${field.name.token} is missing or null in the ${storing ? 'stored document' : 'response'}');"],
+            ifBlockStatements: [
+              storing
+                  ? "throw GLDbException.decode('$token.${field.name.token} is missing or null in the stored document');"
+                  : "throw new Error('$token.${field.name.token} is missing or null in the response');"
+            ],
           ),
     ];
   }

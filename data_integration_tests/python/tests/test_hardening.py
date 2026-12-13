@@ -67,6 +67,8 @@ class HardeningTest(unittest.TestCase):
         except PyMongoError as error:
             self.fail(f"refused by the server, not by the client: {error!r}")
         except ValueError as error:
+            if getattr(error, "kind", None) in ("DATABASE", "DUPLICATE_KEY"):
+                self.fail(f"refused by the server, not by the client: {error!r}")
             return error
         except Exception as error:
             self.fail(f"refused with {type(error).__name__}, not ValueError: {error!r}")

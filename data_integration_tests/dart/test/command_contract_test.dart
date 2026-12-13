@@ -30,6 +30,11 @@ void main() {
       for (final entry in seed().entries) {
         await insert(db, entry.key, entry.value as List);
       }
+      if (c.containsKey('error')) {
+        await expectLater(adapter.execute(c['command'] as Map<String, dynamic>),
+            throwsA(isA<GLDbException>().having((e) => '${e.kind}', 'kind', 'GLDbErrorKind.duplicateKey')), reason: c['name'] as String);
+        continue;
+      }
       final expected = c['result'] as Map<String, dynamic>;
       final actual = await adapter.execute(c['command'] as Map<String, dynamic>);
       for (final key in ['upsertedId', 'insertedId']) {

@@ -1,24 +1,15 @@
 /// `client/graph_link_data.dart`: the runtime of the Dart database client. `GLQuery` writes MongoDB filters.
 const dartDataRuntime = r'''
+import 'graph_link_store.dart';
+
+export 'graph_link_store.dart' show GLDbErrorKind, GLDbException;
+
 /// Runs a command and returns its result. Values that JSON lacks are Extended JSON tags, such as {"$oid": "..."}.
 /// A command written in the schema arrives as {"native": <command>} in MongoDB's own words; an adapter you write must
 /// handle it too. find and aggregate return {"documents": [...]}, distinct {"values": [...]}, count {"n": ...}, update
 /// {"matched", "modified", "upsertedId"}, delete {"deleted"} and findAndModify {"document"}.
 abstract class GLDbAdapter {
   Future<Map<String, dynamic>> execute(Map<String, dynamic> command);
-}
-
-/// A command that cannot run: an empty filter where one is required, a patch that changes nothing, too many matches.
-class GLDbException implements Exception {
-  final String message;
-
-  /// The ids a failed insertMany had already written; it cannot be undone without a transaction.
-  final List<Object?> written;
-
-  const GLDbException(this.message, {this.written = const []});
-
-  @override
-  String toString() => 'GLDbException: $message';
 }
 
 const _slot = r'$gl';
@@ -537,6 +528,20 @@ class GLMongoAdapter implements GLDbAdapter {
 
   @override
   Future<Map<String, dynamic>> execute(Map<String, dynamic> command) async {
+    try {
+      return await _execute(command);
+    } on GLDbException {
+      rethrow;
+    } on FormatException catch (e) {
+      throw GLDbException(e.message, cause: e);
+    } on ArgumentError catch (e) {
+      throw GLDbException('$e', cause: e);
+    } catch (e) {
+      throw GLDbException('$e', kind: GLDbErrorKind.database, cause: e);
+    }
+  }
+
+  Future<Map<String, dynamic>> _execute(Map<String, dynamic> command) async {
     if (command.containsKey('native')) return _native(command['native'] as Map<String, dynamic>);
     if (command.containsKey('find')) {
       final found = _collection(command, 'find').modernFind(
@@ -562,6 +567,7 @@ class GLMongoAdapter implements GLDbAdapter {
       final written = await _collection(command, 'insertMany').insertMany(documents);
       if (written.hasWriteErrors) {
         throw GLDbException('insertMany failed after ${written.nInserted} of ${documents.length} documents: ${written.writeErrors}',
+            kind: written.writeErrors.any((error) => error.code == 11000) ? GLDbErrorKind.duplicateKey : GLDbErrorKind.database,
             written: [for (final document in documents.take(written.nInserted)) _plainId(document['_id'])]);
       }
       return {
@@ -658,7 +664,8 @@ class GLMongoAdapter implements GLDbAdapter {
         returnNew: command['new'] == true,
         upsert: command['upsert'] == true,
         arrayFilters: _toBson(command['arrayFilters']) as List<dynamic>?);
-    if (found.serverResponse['ok'] != 1.0) throw GLDbException('findAndModify failed: ${found.serverResponse['errmsg']}');
+    if (found.serverResponse['ok'] != 1.0) throw GLDbException('findAndModify failed: ${found.serverResponse['errmsg']}',
+        kind: found.serverResponse['code'] == 11000 ? GLDbErrorKind.duplicateKey : GLDbErrorKind.database);
     return {'document': found.value == null ? null : _row(found.value!)};
   }
 
@@ -666,7 +673,11 @@ class GLMongoAdapter implements GLDbAdapter {
 }
 
 T _check<T extends WriteResult>(T result) {
-  if (result.hasWriteErrors) throw GLDbException('Write failed: ${result.writeError?.errmsg}');
+  if (result.hasWriteErrors) {
+    throw GLDbException('Write failed: ${result.writeError?.errmsg}',
+        kind: result.writeError?.code == 11000 ? GLDbErrorKind.duplicateKey : GLDbErrorKind.database,
+        cause: result.writeError);
+  }
   return result;
 }
 

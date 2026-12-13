@@ -109,8 +109,22 @@ class DartSerializer extends GLSerializer with JsonExpressions {
 
   List<String> _enumStoreMethods(GLEnumDefinition def) {
     final unknown = def.unknownValue;
+    if (unknown != null) def.addImport('$importPrefix/client/graph_link_store.dart');
     return [
-      codeGenUtils.createMethod(methodName: 'toStore', returnType: 'String', arguments: [], namedArguments: false, statements: ['return toJson();']),
+      codeGenUtils.createMethod(
+        methodName: 'toStore',
+        returnType: 'String',
+        arguments: [],
+        namedArguments: false,
+        statements: [
+          if (unknown != null)
+            codeGenUtils.ifStatement(
+              condition: 'this == ${def.codeName}.${unknown.codeName}',
+              ifBlockStatements: ["throw const GLDbException('${def.codeName}.${unknown.codeName} cannot be serialized');"],
+            ),
+          'return toJson();',
+        ],
+      ),
       codeGenUtils.createMethod(
         methodName: 'fromStore',
         arguments: ['String value'],
@@ -121,7 +135,7 @@ class DartSerializer extends GLSerializer with JsonExpressions {
           if (unknown != null)
             codeGenUtils.ifStatement(
               condition: 'result == ${def.codeName}.${unknown.codeName}',
-              ifBlockStatements: ["throw FormatException('Unknown ${def.codeName} value in the stored document: \$value');"],
+              ifBlockStatements: ["throw GLDbException.decode('Unknown ${def.codeName} value in the stored document: \$value');"],
             ),
           'return result;',
         ],
@@ -297,7 +311,11 @@ class DartSerializer extends GLSerializer with JsonExpressions {
         if (!field.type.nullable && field.initialValue == null && !storesColumns(field))
           codeGenUtils.ifStatement(
             condition: "json['${wireKeyOf(field)}'] == null",
-            ifBlockStatements: ["throw const FormatException('$token.${field.name} is missing or null in the ${storing ? 'stored document' : 'response'}');"],
+            ifBlockStatements: [
+              storing
+                  ? "throw const GLDbException.decode('$token.${field.name} is missing or null in the stored document');"
+                  : "throw const FormatException('$token.${field.name} is missing or null in the response');"
+            ],
           ),
     ];
   }

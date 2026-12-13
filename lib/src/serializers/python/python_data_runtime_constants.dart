@@ -4,18 +4,12 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, List, Optional, Protocol, Set
 
+from .graph_link_store import GLDbErrorKind, GLDbException
+
 Doc = Dict[str, Any]
 
 _SLOT = "$gl"
 _LITERAL = "$glLiteral"
-
-
-class GLDbException(ValueError):
-    """A command that cannot run. `written` holds the ids a failed insertMany had already written."""
-
-    def __init__(self, message: str, written: Optional[List[Any]] = None) -> None:
-        super().__init__(message)
-        self.written: List[Any] = written or []
 
 
 class GLDbAdapter(Protocol):
@@ -50,7 +44,7 @@ class GLDbBinder:
     @staticmethod
     def require_filter(filter: Optional[Doc], operation: str) -> None:
         if filter is None or GLQuery.matches_all(filter):
-            raise ValueError(f"{operation}: the filter is empty or matches every document")
+            raise GLDbException(f"{operation}: the filter is empty or matches every document")
 
     @staticmethod
     def require_update(update: Any, operation: str) -> None:
@@ -60,7 +54,7 @@ class GLDbBinder:
         else:
             empty = not update
         if empty:
-            raise ValueError(f"{operation}: the update changes nothing")
+            raise GLDbException(f"{operation}: the update changes nothing")
 
     @staticmethod
     def options(store: Optional[Doc], tie_breakers: List[Any]) -> Optional[Doc]:
@@ -163,7 +157,7 @@ class GLQuery:
     @staticmethod
     def list(values: List[Any], encode: Callable[[Any], Any]) -> List[Any]:
         if any(value is None for value in values):
-            raise ValueError("A filter list cannot hold None")
+            raise GLDbException("A filter list cannot hold None")
         return [encode(value) for value in values]
 
     def field(self, key: str, equal: Any, operators: Optional[Doc]) -> None:
@@ -262,20 +256,20 @@ class GLUpdate:
 
     def add(self, operator: str, path: str, value: Any) -> None:
         if self._elements > 0 and operator == "$setOnInsert":
-            raise ValueError(f"setOnInsert cannot change an element of '{path}'")
+            raise GLDbException(f"setOnInsert cannot change an element of '{path}'")
         self._claim(path)
         self._changes += 1
         self._operators.setdefault(operator, {})[path] = value
 
     def _claim(self, path: str) -> None:
         if path in self._paths:
-            raise ValueError(f"The patch changes '{path}' twice")
+            raise GLDbException(f"The patch changes '{path}' twice")
         self._paths.add(path)
 
     def edit(self, path: str, filter: Doc, patch: Callable[[str], None]) -> None:
         """Changes the elements of the list at path that match the filter."""
         if GLQuery.matches_all(filter):
-            raise ValueError(f"The element filter of '{path}' is empty or matches every element: use updateAll")
+            raise GLDbException(f"The element filter of '{path}' is empty or matches every element: use updateAll")
         self._claim(path)
         self._edited = self._edited or path
         identifier = f"e{len(self._filters)}"
@@ -319,7 +313,7 @@ class GLUpdate:
         patch(prefix)
         self._elements -= 1
         if self._changes == before:
-            raise ValueError(f"The element patch of '{path}' changes nothing")
+            raise GLDbException(f"The element patch of '{path}' changes nothing")
 
     @staticmethod
     def _prefixed(filter: Doc, prefix: str) -> Doc:
@@ -347,7 +341,7 @@ class GLUpdate:
 
     def to_map(self) -> Doc:
         if not self._operators:
-            raise ValueError("The patch changes nothing")
+            raise GLDbException("The patch changes nothing")
         return dict(self._operators)
 ''';
 
@@ -522,9 +516,10 @@ from bson import Decimal128, Int64, ObjectId
 from pymongo import ReturnDocument
 from pymongo.collection import Collection
 from pymongo.database import Database
-from pymongo.errors import BulkWriteError
+from bson.errors import InvalidId
+from pymongo.errors import BulkWriteError, DuplicateKeyError, PyMongoError
 
-from ..client.graph_link_data import GLDbException
+from ..client.graph_link_data import GLDbErrorKind, GLDbException
 
 Doc = Dict[str, Any]
 
@@ -536,6 +531,20 @@ class GLMongoAdapter:
         self._database = database
 
     def execute(self, command: Doc) -> Doc:
+        try:
+            return self._execute(command)
+        except GLDbException:
+            raise
+        except DuplicateKeyError as error:
+            raise GLDbException(str(error), kind=GLDbErrorKind.DUPLICATE_KEY, cause=error) from error
+        except BulkWriteError as error:
+            raise GLDbException(str(error), kind=_kind(error), cause=error) from error
+        except PyMongoError as error:
+            raise GLDbException(str(error), kind=GLDbErrorKind.DATABASE, cause=error) from error
+        except InvalidId as error:
+            raise GLDbException(str(error), cause=error) from error
+
+    def _execute(self, command: Doc) -> Doc:
         if "native" in command:
             return self._native(command["native"])
         if "find" in command:
@@ -556,7 +565,8 @@ class GLMongoAdapter:
             except BulkWriteError as error:
                 written = int(error.details.get("nInserted", 0))
                 raise GLDbException(f"insertMany failed after {written} of {len(documents)} documents: {error}",
-                                    [_plain_id(document["_id"]) for document in documents[:written]]) from error
+                                    [_plain_id(document["_id"]) for document in documents[:written]],
+                                    kind=_kind(error), cause=error) from error
             return {"insertedIds": [_from_bson(document["_id"]) for document in documents]}
         if "updateMany" in command:
             return _updated(self._collection(command, "updateMany").update_many(
@@ -573,7 +583,7 @@ class GLMongoAdapter:
             found = self._collection(command, "findOneAndDelete").find_one_and_delete(
                 _filter(command), projection=_projection(command), sort=_sort(command))
             return {"document": None if found is None else _from_bson(found)}
-        raise ValueError(f"Unknown command: {list(command)}")
+        raise GLDbException(f"Unknown command: {list(command)}")
 
     def _native(self, command: Doc) -> Doc:
         if "findAndModify" in command:
@@ -602,7 +612,7 @@ class GLMongoAdapter:
         if "count" in command:
             options = {name: int(command[name]) for name in ("limit", "skip") if command.get(name) is not None}
             return {"n": self._collection(command, "count").count_documents(_query(command), **options)}
-        raise ValueError(f"Unknown native command: {list(command)}")
+        raise GLDbException(f"Unknown native command: {list(command)}")
 
     def _native_update(self, command: Doc) -> Doc:
         statement = command["updates"][0]
@@ -633,6 +643,11 @@ class GLMongoAdapter:
 
     def _collection(self, command: Doc, name: str) -> Collection:
         return self._database[command[name]]
+
+
+def _kind(error: BulkWriteError) -> GLDbErrorKind:
+    duplicate = any(item.get("code") == 11000 for item in error.details.get("writeErrors", []))
+    return GLDbErrorKind.DUPLICATE_KEY if duplicate else GLDbErrorKind.DATABASE
 
 
 def _updated(updated: Any) -> Doc:

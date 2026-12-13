@@ -76,7 +76,7 @@ class PythonDataSerializer {
       (typeChecking.contains(entry.key) ? annotations : runtime).add(line);
     }
     final data = [
-      for (final name in ['GLQuery', 'GLUpdate', 'GLDbBinder', 'GLDbAdapter', 'GLDbException'])
+      for (final name in ['GLQuery', 'GLUpdate', 'GLDbBinder', 'GLDbAdapter', 'GLDbErrorKind', 'GLDbException'])
         if (RegExp('\\b$name\\b').hasMatch(body)) name,
     ];
     return [
@@ -492,7 +492,7 @@ class PythonDataSerializer {
             for (final entity in entities)
               _utils.ifStatement(
                   condition: '${_resolverVariable(entity)} is None',
-                  ifBlockStatements: ["raise ValueError('GraphLinkDataClient: ${_resolverVariable(entity)} is missing')"]),
+                  ifBlockStatements: ["raise GLDbException('GraphLinkDataClient: ${_resolverVariable(entity)} is missing')"]),
             if (rows) ...[
               for (final name in names) 'self._$name = $name',
               'self.path = path',
@@ -626,7 +626,7 @@ class PythonDataSerializer {
   }
 
   String _raiseIf(String condition, String message) =>
-      _utils.ifStatement(condition: condition, ifBlockStatements: ['raise ValueError(${_literal(message)})']);
+      _utils.ifStatement(condition: condition, ifBlockStatements: ['raise GLDbException(${_literal(message)})']);
 
   List<String> _bindFilter(GLDataProjection projection) {
     final operation = projection.operation;

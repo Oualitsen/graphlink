@@ -13,28 +13,6 @@ public interface GLDbAdapter {
     Map<String, Object> execute(Map<String, Object> command);
 }
 ''',
-  'GLDbException': r'''
-import java.util.ArrayList;
-import java.util.List;
-
-/** A command that cannot run. {@code written} holds the ids a failed insertMany had already written. */
-public class GLDbException extends IllegalArgumentException {
-    private final List<Object> written;
-
-    public GLDbException(String message) {
-        this(message, new ArrayList<>());
-    }
-
-    public GLDbException(String message, List<Object> written) {
-        super(message);
-        this.written = written;
-    }
-
-    public List<Object> getWritten() {
-        return written;
-    }
-}
-''',
   'GLDoc': r'''
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -129,7 +107,7 @@ public final class GLDbBinder {
 
     public static void requireFilter(Object filter, String operation) {
         if (filter == null || GLQuery.matchesAll((Map<?, ?>) filter)) {
-            throw new IllegalArgumentException(operation + ": the filter is empty or matches every document");
+            throw new GLDbException(operation + ": the filter is empty or matches every document");
         }
     }
 
@@ -140,7 +118,7 @@ public final class GLDbBinder {
                 || update instanceof Map && ((Map<?, ?>) update).values().stream()
                         .allMatch(value -> value instanceof Map && ((Map<?, ?>) value).isEmpty());
         if (empty) {
-            throw new IllegalArgumentException(operation + ": the update changes nothing");
+            throw new GLDbException(operation + ": the update changes nothing");
         }
     }
 
@@ -282,7 +260,7 @@ public final class GLQuery {
     public static <T> List<Object> list(List<T> values, Function<T, Object> encode) {
         return values.stream().map(value -> {
             if (value == null) {
-                throw new IllegalArgumentException("A filter list cannot hold null");
+                throw new GLDbException("A filter list cannot hold null");
             }
             return encode.apply(value);
         }).collect(Collectors.toList());
@@ -444,7 +422,7 @@ public final class GLUpdate {
 
     public void add(String operator, String path, Object value) {
         if (elements > 0 && operator.equals("$setOnInsert")) {
-            throw new IllegalArgumentException("setOnInsert cannot change an element of '" + path + "'");
+            throw new GLDbException("setOnInsert cannot change an element of '" + path + "'");
         }
         claim(path);
         changes++;
@@ -453,14 +431,14 @@ public final class GLUpdate {
 
     private void claim(String path) {
         if (!paths.add(path)) {
-            throw new IllegalArgumentException("The patch changes '" + path + "' twice");
+            throw new GLDbException("The patch changes '" + path + "' twice");
         }
     }
 
     /** Changes the elements of the list at path that match the filter. */
     public void edit(String path, Map<String, Object> filter, Consumer<String> patch) {
         if (GLQuery.matchesAll(filter)) {
-            throw new IllegalArgumentException(
+            throw new GLDbException(
                     "The element filter of '" + path + "' is empty or matches every element: use updateAll");
         }
         claim(path);
@@ -524,7 +502,7 @@ public final class GLUpdate {
         patch.accept(prefix);
         elements--;
         if (changes == before) {
-            throw new IllegalArgumentException("The element patch of '" + path + "' changes nothing");
+            throw new GLDbException("The element patch of '" + path + "' changes nothing");
         }
     }
 
@@ -566,7 +544,7 @@ public final class GLUpdate {
 
     public Map<String, Object> toMap() {
         if (operators.isEmpty()) {
-            throw new IllegalArgumentException("The patch changes nothing");
+            throw new GLDbException("The patch changes nothing");
         }
         return new LinkedHashMap<String, Object>(operators);
     }
@@ -807,7 +785,10 @@ import com.mongodb.client.AggregateIterable;
 import com.mongodb.client.FindIterable;
 import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoDatabase;
+import com.mongodb.ErrorCategory;
 import com.mongodb.MongoBulkWriteException;
+import com.mongodb.MongoException;
+import com.mongodb.bulk.BulkWriteError;
 import com.mongodb.client.model.CountOptions;
 import com.mongodb.client.model.FindOneAndDeleteOptions;
 import com.mongodb.client.model.FindOneAndUpdateOptions;
@@ -839,8 +820,32 @@ public class GLMongoAdapter implements GLDbAdapter {
     }
 
     @Override
-    @SuppressWarnings("unchecked")
     public Map<String, Object> execute(Map<String, Object> command) {
+        try {
+            return run(command);
+        } catch (GLDbException error) {
+            throw error;
+        } catch (MongoException error) {
+            throw new GLDbException(error.getMessage(), kind(error), error);
+        } catch (IllegalArgumentException error) {
+            throw new GLDbException(error.getMessage(), GLDbErrorKind.INVALID_ARGUMENT, error);
+        }
+    }
+
+    private static GLDbErrorKind kind(MongoException error) {
+        if (error instanceof MongoBulkWriteException) {
+            for (BulkWriteError failed : ((MongoBulkWriteException) error).getWriteErrors()) {
+                if (failed.getCategory() == ErrorCategory.DUPLICATE_KEY) {
+                    return GLDbErrorKind.DUPLICATE_KEY;
+                }
+            }
+        }
+        return ErrorCategory.fromErrorCode(error.getCode()) == ErrorCategory.DUPLICATE_KEY
+                ? GLDbErrorKind.DUPLICATE_KEY : GLDbErrorKind.DATABASE;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> run(Map<String, Object> command) {
         if (command.containsKey("native")) {
             return nativeCommand((Map<String, Object>) command.get("native"));
         }
@@ -877,7 +882,7 @@ public class GLMongoAdapter implements GLDbAdapter {
                     .sort(sort(command)).projection(projection(command));
             return one(collection(command, "findOneAndDelete").findOneAndDelete(filter(command), options));
         }
-        throw new IllegalArgumentException("Unknown command: " + command.keySet());
+        throw new GLDbException("Unknown command: " + command.keySet());
     }
 
     private Map<String, Object> nativeCommand(Map<String, Object> command) {
@@ -937,7 +942,7 @@ public class GLMongoAdapter implements GLDbAdapter {
             }
             return result("n", collection(command, "count").countDocuments(query(command), options));
         }
-        throw new IllegalArgumentException("Unknown native command: " + command.keySet());
+        throw new GLDbException("Unknown native command: " + command.keySet());
     }
 
     private Map<String, Object> nativeUpdate(Map<String, Object> command) {
@@ -1036,7 +1041,7 @@ public class GLMongoAdapter implements GLDbAdapter {
                 writtenIds.add(plainId(document.get("_id")));
             }
             throw new GLDbException("insertMany failed after " + written + " of " + documents.size() + " documents: " + error.getMessage(),
-                    writtenIds);
+                    writtenIds, kind(error), error);
         }
         List<Object> ids = new ArrayList<>();
         for (Document document : documents) {

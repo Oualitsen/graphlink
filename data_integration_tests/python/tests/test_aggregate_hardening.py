@@ -52,7 +52,9 @@ class AggregateHardeningTest(unittest.TestCase):
             call()
         except PyMongoError as error:
             self.fail(f"refused by the server, not by the client: {error!r}")
-        except ValueError:
+        except ValueError as error:
+            if getattr(error, "kind", None) in ("DATABASE", "DUPLICATE_KEY"):
+                self.fail(f"refused by the server, not by the client: {error!r}")
             return
         self.fail("expected a refusal")
 

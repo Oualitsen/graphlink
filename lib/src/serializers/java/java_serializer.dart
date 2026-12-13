@@ -207,8 +207,16 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
 
   List<String> _enumStoreMethods(GLEnumDefinition def) {
     final unknown = def.unknownValue;
+    def.addImport('$importPrefix.client.GLDbException');
     return [
-      codeGenUtils.createMethod(returnType: 'public String', methodName: 'toStore', statements: ['return toJson();']),
+      codeGenUtils.createMethod(returnType: 'public String', methodName: 'toStore', statements: [
+        if (unknown != null)
+          codeGenUtils.ifStatement(
+            condition: 'this == ${unknown.codeName}',
+            ifBlockStatements: ['throw new GLDbException("${def.codeName}.${unknown.codeName} cannot be serialized");'],
+          ),
+        'return toJson();',
+      ]),
       codeGenUtils.createMethod(
         returnType: 'public static ${def.codeName}',
         methodName: 'fromStore',
@@ -217,7 +225,7 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
           '${def.codeName} result = fromJson(value);',
           codeGenUtils.ifStatement(
             condition: unknown == null ? 'result == null' : 'result == null || result == ${unknown.codeName}',
-            ifBlockStatements: ['throw new IllegalArgumentException("Unknown ${def.codeName} value in the stored document: " + value);'],
+            ifBlockStatements: ['throw GLDbException.decode("Unknown ${def.codeName} value in the stored document: " + value);'],
           ),
           'return result;',
         ],
@@ -489,7 +497,11 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
         if (!field.type.nullable && field.initialValue == null && !storesColumns(field))
           codeGenUtils.ifStatement(
             condition: 'json.get("${wireKeyOf(field)}") == null',
-            ifBlockStatements: ['throw new IllegalArgumentException("$token.${field.name.token} is missing or null in the ${storing ? 'stored document' : 'response'}");'],
+            ifBlockStatements: [
+              storing
+                  ? 'throw GLDbException.decode("$token.${field.name.token} is missing or null in the stored document");'
+                  : 'throw new IllegalArgumentException("$token.${field.name.token} is missing or null in the response");'
+            ],
           ),
     ];
   }
@@ -756,6 +768,7 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
 
   List<String> _storeMethods(GLTypeDefinition def) {
     def.addImport('$importPrefix.client.GLStore');
+    def.addImport('$importPrefix.client.GLDbException');
     final fields = def.getSerializableFields(grammar.mode);
     return inStoreForm(() => [
           generateFromJson(fields, def.codeName, def),

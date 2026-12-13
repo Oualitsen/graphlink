@@ -499,7 +499,7 @@ class TypeScriptDataSerializer {
                 for (final entity in entities)
                   _utils.ifStatement(
                       condition: '${_resolverVariable(entity)} == null',
-                      ifBlockStatements: ["throw new Error('GraphLinkDataClient: ${_resolverVariable(entity)} is missing');"]),
+                      ifBlockStatements: ["throw new GLDbException('GraphLinkDataClient: ${_resolverVariable(entity)} is missing');"]),
                 if (rows) 'this.rows = new GraphLinkDataRows(adapter);',
                 for (final entry in classes.entries) 'this.${entry.key} = ${construct(entry.value)};',
               ])}',
@@ -622,7 +622,7 @@ class TypeScriptDataSerializer {
   }
 
   String _throwIf(String condition, String message) =>
-      _utils.ifStatement(condition: condition, ifBlockStatements: ['throw new Error(${_literal(message)});']);
+      _utils.ifStatement(condition: condition, ifBlockStatements: ['throw new GLDbException(${_literal(message)});']);
 
   List<String> _bindFilter(GLDataProjection projection) {
     final operation = projection.operation;

@@ -33,6 +33,11 @@ describe('command contract', () => {
     for (const c of cases.commands) {
       await database.dropDatabase();
       for (const [collection, documents] of Object.entries(seed())) await database.collection(collection).insertMany(documents);
+      if (c.error !== undefined) {
+        const failure = await new GLMongoAdapter(database).execute(c.command).then(() => null, (e: unknown) => e);
+        expect((failure as { kind?: string }).kind, c.name).toBe(c.error);
+        continue;
+      }
       const actual: Json = await new GLMongoAdapter(database).execute(c.command);
       for (const key of ['upsertedId', 'insertedId']) {
         if (c.result[key] === ANY) {

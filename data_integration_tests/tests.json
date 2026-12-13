@@ -212,5 +212,11 @@
   "command-contract": [
     "expected commands behave on a real database",
     "plan and vars bind to the command"
+  ],
+  "errors": [
+    "a duplicate key is DUPLICATE_KEY with the driver error as cause",
+    "a refused argument is INVALID_ARGUMENT",
+    "an undecodable stored document is DECODE",
+    "a failure of the database is DATABASE with the driver error as cause"
   ]
 }

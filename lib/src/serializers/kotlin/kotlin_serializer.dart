@@ -172,6 +172,7 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
 
   String _enumFromStore(GLEnumDefinition def) {
     final unknown = def.unknownValue;
+    if (unknown != null) def.addImport('$importPrefix.client.GLDbException');
     return codeGenUtils.createMethod(
       methodName: 'fromStore',
       arguments: ['value: String'],
@@ -181,7 +182,7 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
         if (unknown != null)
           codeGenUtils.ifStatement(
             condition: 'result == ${def.codeName}.${unknown.codeName}',
-            ifBlockStatements: ['throw IllegalArgumentException("Unknown ${def.codeName} value in the stored document: \$value")'],
+            ifBlockStatements: ['throw GLDbException.decode("Unknown ${def.codeName} value in the stored document: \$value")'],
           ),
         'return result',
       ],
@@ -359,6 +360,7 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
     if (emitsFromJson(def)) companionMethods.add(_generateFromJson(fields, def.codeName, def));
     if (grammar.isStoreType(def)) {
       def.addImport('$importPrefix.client.GLStore');
+      def.addImport('$importPrefix.client.GLDbException');
       inStoreForm(() {
         instanceMethods.add(_generateToJson(fields.where((f) => !grammar.isResolved(f)).toList(), def));
         companionMethods.add(_generateFromJson(fields, def.codeName, def));
@@ -644,7 +646,11 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
         if (!field.type.nullable && field.initialValue == null && !storesColumns(field))
           codeGenUtils.ifStatement(
             condition: 'map["${wireKeyOf(field)}"] == null',
-            ifBlockStatements: ['throw IllegalArgumentException("$token.${field.name} is missing or null in the ${storing ? 'stored document' : 'response'}")'],
+            ifBlockStatements: [
+              storing
+                  ? 'throw GLDbException.decode("$token.${field.name} is missing or null in the stored document")'
+                  : 'throw IllegalArgumentException("$token.${field.name} is missing or null in the response")'
+            ],
           ),
     ];
   }

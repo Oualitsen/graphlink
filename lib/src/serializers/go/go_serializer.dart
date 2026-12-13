@@ -237,18 +237,21 @@ class GoSerializer extends GLSerializer {
     final name = def.codeName;
     final unknown = def.unknownValue;
     return [
-      codeGenUtils.createMethod(receiver: 'v $name', methodName: 'ToStore', returnType: '(string, error)', statements: ['return v.ToJson()']),
+      codeGenUtils.createMethod(receiver: 'v $name', methodName: 'ToStore', returnType: '(string, error)', statements: [
+        'result, err := v.ToJson()',
+        'return result, glInvalidErr(err)',
+      ]),
       codeGenUtils.createMethod(
         methodName: '${name}FromStore',
         arguments: ['value any'],
         returnType: '($name, error)',
         statements: [
           'result, err := ${name}FromJson(value)',
-          codeGenUtils.ifStatement(condition: 'err != nil', ifBlockStatements: ['return "", err']),
+          codeGenUtils.ifStatement(condition: 'err != nil', ifBlockStatements: ['return "", glDecodeErr(err)']),
           if (unknown != null)
             codeGenUtils.ifStatement(
               condition: 'result == ${enumConstantName(def, unknown)}',
-              ifBlockStatements: ['return "", fmt.Errorf("unknown $name value in the stored document: %v", value)'],
+              ifBlockStatements: ['return "", glDecode("unknown $name value in the stored document: %v", value)'],
             ),
           'return result, nil',
         ],
@@ -567,7 +570,7 @@ class GoSerializer extends GLSerializer {
       final source = _storesColumns(f) ? 'GLStoreColumns${f.type.nullable ? 'OrNull' : ''}(m, $key)' : 'm[$key]';
       statements.add(codeGenUtils.ifStatement(
         condition: 'v.${f.codeName}, err = $decoder($source); err != nil',
-        ifBlockStatements: ['return $name{}, glFieldError(${stringLiteral(owner)}, $key, err)'],
+        ifBlockStatements: ['return $name{}, ${_storing ? 'glStoreFieldError' : 'glFieldError'}(${stringLiteral(owner)}, $key, err)'],
       ));
     }
     return codeGenUtils.createMethod(
