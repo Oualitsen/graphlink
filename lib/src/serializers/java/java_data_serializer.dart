@@ -755,6 +755,7 @@ class JavaDataSerializer {
       if (operation.editsElements) ...[
         'GLUpdate update = new GLUpdate();',
         'patch.writeTo(update, "");',
+        if (operation.kind == GLOperationKind.upsert) 'update.refuseInsert(${serializer.stringLiteral(methodName(projection))});',
         '$_map changes = update.toMap();',
         'variables.put("$glArrayFiltersSlot", update.arrayFilters());',
         'variables.put("filter", update.guard(where));',

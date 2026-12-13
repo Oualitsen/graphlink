@@ -438,6 +438,7 @@ public final class GLUpdate {
     private final Set<String> paths = new HashSet<>();
     private final List<Map<String, Object>> arrayFilters = new ArrayList<>();
     private final List<String> lists = new ArrayList<>();
+    private String edited;
     private int elements;
     private int changes;
 
@@ -463,6 +464,7 @@ public final class GLUpdate {
                     "The element filter of '" + path + "' is empty or matches every element: use updateAll");
         }
         claim(path);
+        if (edited == null) edited = path;
         String identifier = "e" + arrayFilters.size();
         arrayFilters.add(prefixed(filter, identifier + "."));
         element(path, path + ".$[" + identifier + "].", patch);
@@ -471,9 +473,17 @@ public final class GLUpdate {
     /** Changes every element of the list at path. */
     public void editAll(String path, Consumer<String> patch) {
         claim(path);
+        if (edited == null) edited = path;
         String identifier = "e" + arrayFilters.size();
         arrayFilters.add(Collections.singletonMap(identifier, Collections.singletonMap("$type", "object")));
         element(path, path + ".$[" + identifier + "].", patch);
+    }
+
+    /** An upsert may insert, and an insert has no element to change. */
+    public void refuseInsert(String operation) {
+        if (edited != null) {
+            throw new GLDbException(operation + ": an element edit cannot be inserted; use an update for '" + edited + "'");
+        }
     }
 
     /** The list at path is optional: a document or an element without it has nothing to change, and is not matched. */

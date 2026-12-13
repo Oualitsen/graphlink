@@ -275,6 +275,7 @@ export class GLUpdate {
   private readonly paths = new Set<string>();
   private readonly filters: Doc[] = [];
   private readonly lists: string[] = [];
+  private edited: string | null = null;
   private elements = 0;
   private changes = 0;
 
@@ -296,6 +297,7 @@ export class GLUpdate {
       throw new Error(`The element filter of '${path}' is empty or matches every element: use updateAll`);
     }
     this.claim(path);
+    this.edited ??= path;
     const identifier = `e${this.filters.length}`;
     this.filters.push(GLUpdate.prefixed(filter, `${identifier}.`));
     this.element(path, `${path}.$[${identifier}].`, patch);
@@ -304,9 +306,15 @@ export class GLUpdate {
   /** Changes every element of the list at path. */
   editAll(path: string, patch: (prefix: string) => void): void {
     this.claim(path);
+    this.edited ??= path;
     const identifier = `e${this.filters.length}`;
     this.filters.push({ [identifier]: { $type: 'object' } });
     this.element(path, `${path}.$[${identifier}].`, patch);
+  }
+
+  /** An upsert may insert, and an insert has no element to change. */
+  refuseInsert(operation: string): void {
+    if (this.edited !== null) throw new GLDbException(`${operation}: an element edit cannot be inserted; use an update for '${this.edited}'`);
   }
 
   /** The list at path is optional: a document or an element without it has nothing to change, and is not matched. */

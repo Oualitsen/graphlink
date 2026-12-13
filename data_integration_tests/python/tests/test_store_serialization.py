@@ -10,9 +10,15 @@ with open(os.environ.get("FIXTURES", "../fixtures/store_cases.json"), encoding="
     TABLE = json.load(file)
 
 
+def _long(document):
+    if len(document) == 1 and "$numberLong" in document:
+        return int(document["$numberLong"])
+    return document
+
+
 def wire(value):
-    """Through JSON text, as an adapter or an API would see the map."""
-    return json.loads(json.dumps(value))
+    """Through JSON text, as an adapter or an API would see the map; a Long tag reads as its number, as the driver returns it."""
+    return json.loads(json.dumps(value), object_hook=_long)
 
 
 def normalize(value):

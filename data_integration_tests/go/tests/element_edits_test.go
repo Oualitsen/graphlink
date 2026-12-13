@@ -241,3 +241,12 @@ func TestElementEditsAnElementEditOnAnOptionalListSkipsADocumentWithoutIt(t *tes
 		t.Fatalf("got %v", quantities)
 	}
 }
+
+func TestElementEditsAnUpsertRefusesAnElementEdit(t *testing.T) {
+	e := editsClient(t)
+	_, err := e.client.Mutations.SaveBaskets(ctx, db.BasketFilter{Owner: p("o")},
+		db.BasketPatch{LinesUpdate: &db.GlLineInputListUpdate{UpdateAll: &db.LinePatch{Qty: p(7)}}})
+	if err == nil || !strings.Contains(err.Error(), "saveBaskets: an element edit cannot be inserted; use an update for 'lines'") {
+		t.Fatalf("got %v", err)
+	}
+}

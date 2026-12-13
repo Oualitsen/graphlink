@@ -16,6 +16,12 @@ type Order @glEntity(name: "orders") {
   total: Float!
   note: String
   items: [OrderItem!]!
+  marks: [OrderItem]
+  tags: [String!]
+  at: DateTime
+  priority: Priority
+  age: Int
+  nick: String
 }
 type OrderItem { sku: String! @glField(name: "s") qty: Int! }
 type Job @glEntity(name: "jobs") { id: ID! @glId status: String! worker: String }
@@ -152,6 +158,43 @@ void main() {
       expect(() => parse(push('Wrong'), inputs: inputs['Wrong']!), rejects("the slot 'item' (Wrong) does not fit"));
     });
 
+    test('a null one level down is refused, a null at the top is not', () {
+      const inputs = 'input ItemIn { sku: String @glField(name: "s") qty: Int! }';
+      final item = change(r'{ "$push": { "items": {"$gl": "i"} } }', arguments: 'a(id: ID!, i: ItemIn!): GLUpdateResult!');
+      expect(() => parse(item, inputs: inputs), rejects("the slot 'i' (ItemIn) does not fit"));
+      final tags = change(r'{ "$set": { "tags": {"$gl": "t"} } }', arguments: 'a(id: ID!, t: [String]!): GLUpdateResult!');
+      expect(() => parse(tags), rejects("the slot 't' ([String]) does not fit"));
+      final nested = change(r'{ "$set": {"$gl": "o"} }', arguments: 'a(id: ID!, o: OrderIn!): GLUpdateResult!');
+      expect(
+          () => parse(nested, inputs: 'input OrderIn { items: [ItemIn!] }\ninput ItemIn { sku: String @glField(name: "s") qty: Int! }'),
+          rejects('OrderIn writes'));
+      parse(change(r'{ "$set": { "tags": {"$gl": "t"} } }', arguments: 'a(id: ID!, t: [String!]!): GLUpdateResult!'));
+      parse(item.replaceAll('ItemIn', 'ItemOk'), inputs: 'input ItemOk { sku: String! @glField(name: "s") qty: Int! }');
+      parse(change(r'{ "$set": { "status": {"$gl": "s"} } }', arguments: 'a(id: ID!, s: String): GLUpdateResult!'));
+    });
+
+    test('a pipeline cannot project the document away, and an element is not unset to null', () {
+      refusedUpdate(r'[ { "$project": { "status": 0 } } ]', 'would replace the whole document');
+      refusedUpdate(r'[ { "$project": { "status": 1 } } ]', 'would replace the whole document');
+      refusedUpdate(r'{ "$unset": { "items.0": "" } }', "would leave null in [OrderItem!]: use \$pull");
+      refusedUpdate(r'[ { "$unset": "items.0" } ]', "would leave null in [OrderItem!]: use \$pull");
+      parse(change(r'{ "$unset": { "marks.0": "" } }'));
+    });
+
+    test('an operator the check does not know, a mismatched literal or rename is refused', () {
+      refusedUpdate(r'{ "$currentDate": { "status": true } }', 'not a date');
+      refusedUpdate(r'{ "$rename": { "age": "nick" } }', "'age' is Order.age (Int), and 'nick' is Order.nick (String)");
+      refusedUpdate(r'{ "$bit": { "age": { "and": 1 } } }', "'\$bit' is not supported in a native update");
+      refusedUpdate(r'{ "$set": { "priority": "NOPE" } }', "'NOPE' is not a value of Priority");
+      refusedUpdate(r'{ "$set": { "at": "yesterday" } }', 'a date is expected');
+      refusedUpdate(r'{ "$pull": { "status": "x" } }', 'not a list');
+      refusedUpdate(r'{ "$pullAll": { "tags": [1] } }', 'a string is expected');
+      parse(change(r'{ "$currentDate": { "at": true } }'));
+      parse(change(r'{ "$pull": { "tags": "x" }, "$pop": { "tags": 1 }, "$pullAll": { "tags": ["a"] } }'));
+      parse(change(r'{ "$set": { "priority": "HIGH", "at": {"$date": "2024-01-01T00:00:00Z"} } }'));
+      parse(change(r'{ "$rename": { "nick": "old" } }'));
+    });
+
     test('an optional field, an unknown key and a fitting type are accepted', () {
       parse(change(r'{ "$unset": { "note": "" } }'));
       parse(change(r'{ "$set": { "note": null } }'));
@@ -246,7 +289,7 @@ void main() {
     });
 
     test('refuses a pipeline stage it cannot read', () {
-      for (final stage in [r'$project', r'$unset']) {
+      for (final stage in [r'$match', r'$unset']) {
         expect(() => parse(upsert('', r'{ "_id": "x" }', '[ { "$stage": {} } ]')),
             rejects("cannot tell what an upsert inserts: '$stage' in a pipeline update; use \$set"));
       }

@@ -240,6 +240,7 @@ class GLUpdate {
     private val paths = HashSet<String>()
     private val filters = ArrayList<Map<String, Any?>>()
     private val lists = ArrayList<String>()
+    private var edited: String? = null
     private var elements = 0
     private var changes = 0
 
@@ -258,6 +259,7 @@ class GLUpdate {
     fun edit(path: String, filter: Map<String, Any?>, patch: (String) -> Unit) {
         require(!GLQuery.matchesAll(filter)) { "The element filter of '$path' is empty or matches every element: use updateAll" }
         claim(path)
+        edited = edited ?: path
         val identifier = "e${filters.size}"
         filters.add(prefixed(filter, "$identifier."))
         element(path, "$path.\$[$identifier].", patch)
@@ -266,9 +268,15 @@ class GLUpdate {
     /** Changes every element of the list at path. */
     fun editAll(path: String, patch: (String) -> Unit) {
         claim(path)
+        edited = edited ?: path
         val identifier = "e${filters.size}"
         filters.add(mapOf(identifier to mapOf("\$type" to "object")))
         element(path, "$path.\$[$identifier].", patch)
+    }
+
+    /** An upsert may insert, and an insert has no element to change. */
+    fun refuseInsert(operation: String) {
+        edited?.let { throw GLDbException("$operation: an element edit cannot be inserted; use an update for '$it'") }
     }
 
     /** The list at path is optional: a document or an element without it has nothing to change, and is not matched. */

@@ -556,6 +556,7 @@ class KotlinDataSerializer {
       if (operation.editsElements) ...[
         _utils.constDecl('update', 'GLUpdate()'),
         'patch.writeTo(update, "")',
+        if (operation.kind == GLOperationKind.upsert) 'update.refuseInsert(${_literal(methodName(projection))})',
         _utils.constDecl('changes', 'update.toMap()'),
         'variables["$glArrayFiltersSlot"] = update.arrayFilters()',
         'variables["filter"] = update.guard(where)',

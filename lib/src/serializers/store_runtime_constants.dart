@@ -100,7 +100,11 @@ class GLStore {
 
   static dynamic readWhole(Object? value) => whole(value);
 
-  static dynamic wide(Object? value) => whole(value);
+  static dynamic wide(Object? value) {
+    final whole = GLStore.whole(value);
+    if (whole == null) return null;
+    return {r'$numberLong': (whole as num).toInt().toString()};
+  }
 
   static dynamic readWide(Object? value) => whole(value);
 
@@ -765,7 +769,10 @@ class GLStore:
 
     @staticmethod
     def wide(value: Any) -> Any:
-        return GLStore.whole(value)
+        whole = GLStore.whole(value)
+        if whole is None:
+            return None
+        return {"$numberLong": str(int(whole))}
 
     @staticmethod
     def read_wide(value: Any, path: Optional[str] = None) -> Any:

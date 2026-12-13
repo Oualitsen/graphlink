@@ -174,4 +174,13 @@ class ElementEditsTest {
         assertEquals(2, some.modified)
         assertEquals(listOf<List<Any?>?>(listOf(1, 7), null, null, listOf(1)), quantities())
     }
+
+    @Test
+    fun anUpsertRefusesAnElementEdit() = io {
+        val error = runCatching {
+            client.mutations.saveBaskets(BasketFilter(owner = "o"), BasketPatch(linesUpdate = GlLineInputListUpdate(updateAll = LinePatch(qty = 7))))
+        }.exceptionOrNull()
+        assertTrue(error is IllegalArgumentException && "saveBaskets: an element edit cannot be inserted; use an update for 'lines'" in error.message!!, "$error")
+        assertEquals(0L, database.getCollection("baskets", Document::class.java).countDocuments())
+    }
 }

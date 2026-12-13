@@ -3,6 +3,7 @@ package dev.graphlink.data
 import dev.graphlink.data.complex.enums.Status
 import dev.graphlink.data.complex.inputs.CounterFilter
 import dev.graphlink.data.complex.inputs.CounterInput
+import dev.graphlink.data.complex.inputs.CounterPatch
 import dev.graphlink.data.complex.inputs.CustomerFilter
 import dev.graphlink.data.complex.inputs.CustomerInput
 import dev.graphlink.data.complex.inputs.CustomerPatch
@@ -193,6 +194,14 @@ class EdgeCasesTest {
     fun aLongIsStoredAsA64BitInteger() = io {
         complex.mutations.createCounter(CounterInput(id = 2, hits = 9000000000L))
         assertEquals(1L, collection("counters").countDocuments(Document("_id", 2).append("hits", Document("\$type", "long"))))
+    }
+
+    @Test
+    fun aSmallLongIsStoredAsA64BitInteger() = io {
+        complex.mutations.createCounter(CounterInput(id = 3, hits = 5L))
+        complex.mutations.saveCounter(CounterFilter(id = 4), CounterPatch(hits = 7L))
+        assertEquals(1L, collection("counters").countDocuments(Document("_id", 3).append("hits", Document("\$type", "long"))))
+        assertEquals(1L, collection("counters").countDocuments(Document("_id", 4).append("hits", Document("\$type", "long"))))
     }
 
     @Test

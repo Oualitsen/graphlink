@@ -121,6 +121,8 @@ db.mutations.updateCarts(new CartFilter().id(cartId),
   edit: MongoDB would stop half-way on it, so `glink` adds `lines: {$type: "array"}` to the filter of the document. Its
   other changes in the same patch are skipped too, and `matched` does not count it. For an optional list inside an
   element, the element without it is skipped the same way.
+- An upsert (`save...`) refuses an element edit before sending it (`saveCarts: an element edit cannot be inserted; use an
+  update for 'lines'`): when no document matches, MongoDB would insert one and stop on the missing list. Use an update.
 
 ## Operations
 
@@ -290,7 +292,15 @@ that is not a list. It reads the field under its stored name.
 A native write must leave documents every read can decode: `glink` refuses `$unset`, `$rename` (the source) and a
 `null` on a required stored field (the `$unset` stage and `$set: null` of a pipeline update too), a literal of the wrong
 JSON type, and an argument whose type does not fit the stored field (`ID` and `String` are the same family; an input
-written to an embedded field needs the embedded type's required fields). A key that names no stored field stays allowed.
+written to an embedded field needs the embedded type's required fields). A null below the top level is refused too: a
+`[String]` argument does not fit `[String!]`, and an input field `sku: String` does not fit a required `Item.sku`. A key
+that names no stored field stays allowed.
+
+A pipeline update cannot use `$project` (it removes the fields it leaves out), and `$unset` of a list element (`items.0`)
+is refused when the elements are non-null, because MongoDB leaves `null` there: use `$pull`. A literal must be a value of
+the enum and, for a date, `{"$date": ...}`. The update operators `glink` knows are `$set`, `$setOnInsert`, `$min`, `$max`,
+`$inc`, `$mul`, `$push`, `$addToSet`, `$pull`, `$pullAll`, `$pop`, `$unset`, `$rename` (the destination has the source's
+type) and `$currentDate` (a `DateTime` or `Date` field); any other operator is refused.
 
 Inside a list of an expression (`$concat`, `$subtract`, `$cond`, ...), a null argument would remove its element and move
 the values after it, so an argument there must be non-null (`String!`); `glink` refuses a nullable one. A filter list

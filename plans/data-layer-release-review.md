@@ -4,7 +4,45 @@ Goal: one release strong enough for production. The same probes were written for
 MongoDB (Swift has no MongoDB suite). Each failing test is a bug or a missing guard. Fix the generator and the test turns
 green. Do not change the test, except where a decision below says so.
 
-Round 1 (below "Round 1") is fixed: every language's full suite passed before round 2 started. Rounds 2 and 3 are fixed too.
+Round 1 (below "Round 1") is fixed: every language's full suite passed before round 2 started. Rounds 2, 3 and 4 are fixed too.
+
+# Round 5 (hardening)
+
+Implementation plan: `plans/data-layer-round5.md`. Round 4 is merged (#655).
+
+## What was added
+
+- **Test**, in all six languages and `tests.json` (`make parity` passes for it): "a small Long is stored as a 64-bit
+  integer" (`edge-cases`). It writes `hits: 5` with `createCounter` and `hits: 7` with `saveCounter`, then counts
+  `{ hits: { $type: "long" } }`.
+- Probes by generation (scratch schemas), reading the generated TypeScript, and `mongosh`. Most findings are
+  generation-time rules, so the plan gives them IR tests.
+
+| Test | Java | Kotlin | TS | Python | Go | Dart |
+|---|---|---|---|---|---|---|
+| A small Long is stored as a 64-bit integer | ok | ok | ok | R5-3 | ok | R5-3 |
+
+Every other test passed in all six languages. `make parity` fails only on the old `command-contract` item.
+
+## Findings
+
+- **R5-1.** The round 4 write check ignores nullability one level down. A pushed input with a nullable field writes an
+  element without a required field, and a `[String]` argument stores `null` in a `[String!]` list.
+- **R5-2.** A pipeline update with `$project` removes required fields, and `$unset` of `items.0` leaves `null` in a
+  list of non-null elements.
+- **R5-3.** Python and Dart store a `Long` that fits 32 bits as int32. The other four store int64.
+- **R5-4 (decision D11).** An upsert with an element edit fails with a raw MongoDB error whenever it would insert,
+  including a document without the optional list (D10 guard).
+- **R5-5.** Update operators the check does not know pass unchecked (`$currentDate` into a `String`, `$rename` into
+  another type). An enum literal that is not a value and a string in a `DateTime` are accepted.
+
+## Checked, no problem
+
+- A nullable slot into a required field at the top level: the binder drops a null slot, nothing is written.
+- `Long` arguments of native commands are tagged (`GLStore.wide`) in TypeScript.
+- `$replaceWith` / `$replaceRoot` / replacement documents in native updates are refused.
+- Element edits with an inner optional list get the array-filter guard.
+- An `Int` beyond 32 bits: covered by "an int beyond 32 bits reads exactly or names the field".
 
 # Round 4 (hardening)
 

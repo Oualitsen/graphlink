@@ -141,3 +141,9 @@ class ElementEditsTest(unittest.TestCase):
             {"lines": {"update": {"filter": {"sku": "A1"}, "patch": {"qty": 1}}}}))
         self.assertEqual((2, 2), (some.matched, some.modified))
         self.assertEqual([[1, 7], None, None, [1]], quantities())
+
+    def test_an_upsert_refuses_an_element_edit(self):
+        patch = BasketPatch.model_validate({"lines": {"updateAll": {"qty": 7}}})
+        with self.assertRaisesRegex(ValueError, "save_baskets: an element edit cannot be inserted; use an update for 'lines'"):
+            self.client.mutations.save_baskets(BasketFilter(owner="o"), patch)
+        self.assertEqual(0, self.database["baskets"].count_documents({}))

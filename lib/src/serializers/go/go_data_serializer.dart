@@ -669,6 +669,7 @@ class GoDataSerializer {
       if (operation.editsElements) ...[
         _utils.constDecl('update', 'NewGLUpdate()'),
         'patch.WriteTo(update, "")',
+        if (operation.kind == GLOperationKind.upsert) 'update.RefuseInsert(${_literal(projection.query.tokenInfo.token)})',
         'changes, err := update.ToMap()',
         _fail(zero),
         'variables["$glArrayFiltersSlot"] = update.ArrayFilters()',

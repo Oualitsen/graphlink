@@ -667,6 +667,7 @@ class PythonDataSerializer {
       if (operation.editsElements) ...[
         'update = GLUpdate()',
         'patch.write_to(update, "")',
+        if (operation.kind == GLOperationKind.upsert) 'update.refuse_insert(${_literal(methodName(projection))})',
         'changes = update.to_map()',
         'variables["$glArrayFiltersSlot"] = update.array_filters()',
         'variables["filter"] = update.guard(where)',

@@ -11,6 +11,7 @@ from clients.complex.adapters.gl_mongo_adapter import GLMongoAdapter as ComplexA
 from clients.complex.client.graph_link_data_client import GraphLinkDataClient as ComplexClient
 from clients.complex.inputs.counter_filter import CounterFilter
 from clients.complex.inputs.counter_input import CounterInput
+from clients.complex.inputs.counter_patch import CounterPatch
 from clients.complex.inputs.customer_filter import CustomerFilter
 from clients.complex.inputs.customer_input import CustomerInput
 from clients.complex.inputs.customer_patch import CustomerPatch
@@ -187,6 +188,12 @@ class EdgeCasesTest(unittest.TestCase):
     def test_a_long_is_stored_as_a_64_bit_integer(self):
         self.complex.mutations.create_counter(CounterInput(id=2, hits=9000000000))
         self.assertEqual(1, self.database["counters"].count_documents({"_id": 2, "hits": {"$type": "long"}}))
+
+    def test_a_small_long_is_stored_as_a_64_bit_integer(self):
+        self.complex.mutations.create_counter(CounterInput(id=3, hits=5))
+        self.complex.mutations.save_counter(CounterFilter(id=4), CounterPatch(hits=7))
+        self.assertEqual(1, self.database["counters"].count_documents({"_id": 3, "hits": {"$type": "long"}}))
+        self.assertEqual(1, self.database["counters"].count_documents({"_id": 4, "hits": {"$type": "long"}}))
 
     def test_an_int_beyond_32_bits_reads_exactly_or_names_the_field(self):
         self.database["Product"].insert_one({"_id": "p", "title": "t", "price": Decimal128("1.00"), "stock": Int64(3000000000)})

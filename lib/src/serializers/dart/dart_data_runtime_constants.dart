@@ -100,7 +100,7 @@ class GLDbBinder {
         }
       } else if (!entry.key.startsWith(r'$')) {
         final value = entry.value;
-        final tag = value is Map && value.length == 1 && const {r'$oid', r'$date', r'$numberDecimal'}.contains(value.keys.first);
+        final tag = value is Map && value.length == 1 && const {r'$oid', r'$date', r'$numberDecimal', r'$numberLong'}.contains(value.keys.first);
         final operators = value is Map && !tag && value.isNotEmpty && value.keys.every((key) => (key as String).startsWith(r'$'));
         if (!operators || (value as Map).containsKey(r'$eq') && value[r'$eq'] != null) yield entry.key;
       }
@@ -266,6 +266,7 @@ class GLUpdate {
   final _paths = <String>{};
   final _filters = <Map<String, dynamic>>[];
   final _lists = <String>[];
+  String? _edited;
   var _elements = 0;
   var _changes = 0;
 
@@ -286,6 +287,7 @@ class GLUpdate {
       throw GLDbException("The element filter of '$path' is empty or matches every element: use updateAll");
     }
     _claim(path);
+    _edited ??= path;
     final identifier = 'e${_filters.length}';
     _filters.add(_prefixed(filter, '$identifier.'));
     _element(path, '$path.\$[$identifier].', patch);
@@ -294,9 +296,15 @@ class GLUpdate {
   /// Changes every element of the list at [path].
   void editAll(String path, void Function(String prefix) patch) {
     _claim(path);
+    _edited ??= path;
     final identifier = 'e${_filters.length}';
     _filters.add({identifier: {r'$type': 'object'}});
     _element(path, '$path.\$[$identifier].', patch);
+  }
+
+  /// An upsert may insert, and an insert has no element to change.
+  void refuseInsert(String operation) {
+    if (_edited != null) throw GLDbException("$operation: an element edit cannot be inserted; use an update for '$_edited'");
   }
 
   /// The list at [path] is optional: a document or an element without it has nothing to change, and is not matched.
@@ -715,6 +723,7 @@ Object? _toBson(Object? value) {
     if (tag == r'$oid') return ObjectId.fromHexString(content as String);
     if (tag == r'$date') return DateTime.parse(content as String).toUtc();
     if (tag == r'$numberDecimal') return Decimal.parse(content as String);
+    if (tag == r'$numberLong') return Int64.parseInt(content as String);
   }
   return <String, dynamic>{for (final entry in value.entries) entry.key as String: _toBson(entry.value)};
 }

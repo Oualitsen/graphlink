@@ -155,4 +155,12 @@ void main() {
     expect([some.matched, some.modified], [2, 2]);
     expect(await basketQuantities(), [[1, 7], null, null, [1]]);
   });
+
+  test('an upsert refuses an element edit', () async {
+    await expectLater(
+        client.mutations.saveBaskets(
+            filter: BasketFilter(owner: 'o'), patch: BasketPatch(linesUpdate: GlLineInputListUpdate(updateAll: LinePatch(qty: 7)))),
+        refused("saveBaskets: an element edit cannot be inserted; use an update for 'lines'"));
+    expect(await db.collection('baskets').find().toList(), isEmpty);
+  });
 }
