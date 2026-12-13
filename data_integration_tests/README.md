@@ -53,3 +53,18 @@ hand-written `OracleAdapter`. Numbers compare by value; the table says `2`, a dr
 A case may carry `"types": {"<collection>": {"<path>": "<$type>"}}`: no document may hold that path with another BSON
 type, which is how the 32-bit against 64-bit bug is caught. A decimal keeps its trailing zeros in every language but Dart
 (`Decimal` of the `decimal` package has no scale), so the cases use `1.25`.
+
+A case may also carry `"error": "<KIND>"` instead of `result`: running `command` must raise the language's `GLDbException`
+(`GLDbError` in Go) of that kind (`inserting an existing id is a duplicate key`).
+
+## Errors
+
+Every refusal and failure is one type with a kind: `INVALID_ARGUMENT` (refused before the database, in `toStore` too),
+`DECODE` (a stored document or value cannot be read, in `fromStore` too), `DUPLICATE_KEY` and `DATABASE` (both from an
+adapter, with the driver error as the cause). Each of the six languages has an `errors` suite (`test_errors.py`,
+`errors.test.ts`, `errors_test.go`, `errors_test.dart`, `ErrorsTest.java`, `ErrorsTest.kt`) with one test per kind. The
+"refused by the generated code, not by the server" helpers of the hardening and edge-case suites also fail on a
+`DATABASE` or `DUPLICATE_KEY` kind. In Python, TypeScript, Go and Dart the `complex` and `users` clients each have their
+own error class, so a test catches the class of the client it called. Swift raises no kind: its store keeps
+`GraphLinkDecodeError`.
+
