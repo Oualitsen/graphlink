@@ -664,8 +664,10 @@ class GLMongoAdapter implements GLDbAdapter {
         returnNew: command['new'] == true,
         upsert: command['upsert'] == true,
         arrayFilters: _toBson(command['arrayFilters']) as List<dynamic>?);
-    if (found.serverResponse['ok'] != 1.0) throw GLDbException('findAndModify failed: ${found.serverResponse['errmsg']}',
-        kind: found.serverResponse['code'] == 11000 ? GLDbErrorKind.duplicateKey : GLDbErrorKind.database);
+    if (found.serverResponse['ok'] != 1.0) {
+      throw GLDbException('findAndModify failed: ${found.serverResponse['errmsg']}',
+          kind: found.serverResponse['code'] == 11000 ? GLDbErrorKind.duplicateKey : GLDbErrorKind.database);
+    }
     return {'document': found.value == null ? null : _row(found.value!)};
   }
 
