@@ -131,7 +131,7 @@ extension GLGrammarMapsToExtension on GLParser {
         );
       }
       methodNames[target.mappingCodeName] = m.targetName;
-      result.add(ResolvedMapping(target, ToMappingPlan.resolve(def, target, this, mode)));
+      result.add(ResolvedMapping(target, ToMappingPlan.resolve(def, target, this, storeSerialization ? CodeGenerationMode.server : mode)));
     }
     return result;
   }

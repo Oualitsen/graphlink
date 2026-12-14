@@ -4,23 +4,29 @@ import 'package:graphlink/src/parser_extensions/gl_grammar_maps_to_extension.dar
 import 'package:test/test.dart';
 
 const schema = r'''
-type User @glEntity { id: ID! @glId name: String }
-input UserInput @glMapsTo(type: "User") { name: String }
-extend type Mutation @glData(entity: "User") { createUser(user: UserInput!): ID! }
+type Council { name: String! titleId: String @glSkipOnClient }
+type CouncilDoc @glEntity @glMapsTo(type: "Council") { id: ID! @glId name: String! titleId: String }
+type Query { council: Council }
 ''';
 
 void main() {
-  test('a database run generates the @glMapsTo mappings like a server does', () {
-    final config = GeneratorConfig.fromJson({
-      'mongodbConfig': {
-        'java': {'packageName': 'com.example.db'}
-      },
-    });
-    final parser = createGrammar(config);
-    parser.parse(schema, validate: false);
-    parser.parse(buildExtraGql(parser, config)!);
+  final config = GeneratorConfig.fromJson({
+    'mongodbConfig': {
+      'java': {'packageName': 'com.example.db'}
+    },
+  });
+  final parser = createGrammar(config);
+  parser.parse(schema, validate: false);
+  parser.parse(buildExtraGql(parser, config)!);
 
-    final mappings = parser.resolveMappings(parser.inputs['UserInput']!, parser.mode);
-    expect(mappings.map((m) => m.target.token), ['User']);
+  test('a database run generates the @glMapsTo mappings', () {
+    final mappings = parser.resolveMappings(parser.types['CouncilDoc']!, parser.mode);
+    expect(mappings.map((m) => m.target.token), ['Council']);
+  });
+
+  test('a field skipped on the client is mapped in a database run', () {
+    final plan = parser.resolveMappings(parser.types['CouncilDoc']!, parser.mode).single.plan;
+    final mapped = [...plan.autoMapped, ...plan.defaultParams, ...plan.requiredParams].map((m) => m.targetField.name.token);
+    expect(mapped, contains('titleId'));
   });
 }

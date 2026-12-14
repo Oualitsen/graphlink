@@ -518,7 +518,9 @@ class GLParser {
     classifyOperations();
     removeDataDeclarations();
     if (mode == CodeGenerationMode.client) {
-      stripSkipOnClientMembers();
+      if (!storeSerialization) {
+        stripSkipOnClientMembers();
+      }
       handleRepositories(false);
       checkGLExpandDirectives();
       resolveRestOperations();
