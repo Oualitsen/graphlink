@@ -4,7 +4,37 @@ Goal: one release strong enough for production. The same probes were written for
 MongoDB (Swift has no MongoDB suite). Each failing test is a bug or a missing guard. Fix the generator and the test turns
 green. Do not change the test, except where a decision below says so.
 
-Round 1 (below "Round 1") is fixed: every language's full suite passed before round 2 started. Rounds 2 to 15 are fixed too.
+Round 1 (below "Round 1") is fixed: every language's full suite passed before round 2 started. Rounds 2 to 16 are fixed too.
+
+# Round 17 (aggregations, resolved fields, Swift, Kotlin compiled; one naming rule)
+
+Implementation plan: `plans/data-layer-round17.md`. Round 16 (#679) is merged.
+
+## What was done
+
+- Aggregation result fields and arguments named like generated locals; resolved fields named `keys`, `context`,
+  `found`, `result`, `below` on every resolver kind; built in Java, Go, TypeScript, Dart and Kotlin, imported in Python.
+- Swift store with round 16's field and enum names: `swift build` and run, clean.
+- Kotlin compiled with Gradle for every name probe of rounds 16 and 17 (it was only read before): clean.
+- Counted how the data serializers spell their reserved names: string literals everywhere, no shared constants.
+
+## Findings
+
+| # | Finding | Severity |
+|---|---|---|
+| R17-1 | Go: a composite resolution key whose field is named `document`, `found` or `err` does not build (the key extractor names its locals after the key fields) | Medium |
+| R17-2 | Root cause of R15-1, R16-1, R17-1: reserved names are ad hoc string literals in the data serializers (about 560 uses), not the `*_client_vars.dart` constants, and the reserved-locals test lists names already hit instead of checking the rule | Medium |
+
+The plan replaces the per-name patches with one rule (reserved constants, `codeName` parameters, qualified access),
+a positive test on a hostile schema, and the rule in `CLAUDE.md`.
+
+## Decisions to take
+
+None.
+
+## GA rule
+
+Not met: R17-1 and R17-2 are Medium. Round 18 goes back to data behaviour.
 
 # Round 16 (names in types, enums and every operation shape)
 

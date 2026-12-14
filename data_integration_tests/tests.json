@@ -193,7 +193,8 @@
     "does not ask for no documents",
     "resolves a whole entity and the document of a write",
     "never stores a resolved field",
-    "needs every resolver"
+    "needs every resolver",
+    "resolves a composite key whose fields are named like generated locals"
   ],
   "element-edits": [
     "changes one matching element",

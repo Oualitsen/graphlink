@@ -3,3 +3,4 @@ query userStats($filter: UserFilter) { findUsers(filter: $filter) { name stats {
 query userMoods($filter: UserFilter) { findUsers(filter: $filter) { mood rank password } }
 query userNames { findUsers { name } }
 query plainOrders($filter: OrderFilter) { findOrders(filter: $filter) { total userId createdAt } }
+query userLabels { findUsers { name label } }

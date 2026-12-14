@@ -16,6 +16,7 @@ import dev.graphlink.data.resolved.inputs.UserInput;
 import dev.graphlink.data.resolved.inputs.UserPatch;
 import dev.graphlink.data.resolved.resolvers.OrderResolvers;
 import dev.graphlink.data.resolved.resolvers.UserResolvers;
+import dev.graphlink.data.resolved.resolvers.UserLabelKey;
 import dev.graphlink.data.resolved.resolvers.UserStatsKey;
 import dev.graphlink.data.resolved.types.OrderRow;
 import dev.graphlink.data.resolved.types.Stats;
@@ -101,6 +102,11 @@ class ResolvedFieldsTest {
         public Stats stats(GLDbContext context, UserStatsKey key) {
             calls.add("stats " + key.getRegion() + " " + context.selection.paths());
             return withoutStats ? null : new Stats(key.getId().equals(ann) ? 3 : 0, null);
+        }
+
+        @Override
+        public String label(GLDbContext context, UserLabelKey key) {
+            return key.getDocument() + "-" + key.getFound() + "-" + key.getErr();
         }
 
         @Override
@@ -203,5 +209,12 @@ class ResolvedFieldsTest {
     void needsEveryResolver() {
         assertThrows(NullPointerException.class,
                 () -> new GraphLinkDataClient(new GLMongoAdapter(database), null, new Orders()));
+    }
+
+    @Test
+    void resolvesACompositeKeyWhoseFieldsAreNamedLikeGeneratedLocals() {
+        database.getCollection("users").updateMany(new Document(),
+                new Document("$set", new Document("document", "d").append("found", "f").append("err", "e")));
+        client.queries.userLabels(null).forEach(user -> assertEquals("d-f-e", user.getLabel()));
     }
 }

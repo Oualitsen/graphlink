@@ -45,6 +45,10 @@ func (r *resolvers) Stats(_ contextType, dbctx db.GLDbContext, key db.UserStatsK
 	return db.Stats{Visits: visits}, true, nil
 }
 
+func (r *resolvers) Label(_ contextType, _ db.GLDbContext, key db.UserLabelKey) (*string, bool, error) {
+	return p(key.Document + "-" + key.Found + "-" + key.Err), true, nil
+}
+
 func (r *resolvers) Password(_ contextType, _ db.GLDbContext, keys []string) (map[string]*string, error) {
 	r.calls = append(r.calls, fmt.Sprintf("password %d", len(keys)))
 	return map[string]*string{r.ann: p("secret")}, nil
@@ -221,4 +225,15 @@ func TestResolvedFieldsNeedsEveryResolver(t *testing.T) {
 	}()
 	db.NewGraphLinkDataClient(db.NewGLMongoAdapter(database), nil, r)
 	t.Fatal("expected a panic")
+}
+
+func TestResolvedFieldsResolvesACompositeKeyWhoseFieldsAreNamedLikeGeneratedLocals(t *testing.T) {
+	f := resolvedClient(t)
+	if _, err := f.database.Collection("users").UpdateMany(ctx, bson.M{},
+		bson.M{"$set": bson.M{"document": "d", "found": "f", "err": "e"}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, user := range must[[]db.User_DocumentErrFound_1nbg8zq](t)(f.client.Queries.UserLabels(ctx, nil)) {
+		equal(t, "d-f-e", *user.Label)
+	}
 }
