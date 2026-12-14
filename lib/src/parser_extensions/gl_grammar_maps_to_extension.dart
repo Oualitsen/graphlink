@@ -108,13 +108,16 @@ extension GLGrammarMapsToExtension on GLParser {
   List<ResolvedMapping> resolveMappings(GLTokenWithFields def, CodeGenerationMode mode) {
     final declared = def.mapsTo;
     if (declared.isEmpty) return const [];
-    if (mode == CodeGenerationMode.client && !generateMappers) return const [];
+    if (mode == CodeGenerationMode.client && !generateMappers && !storeSerialization) {
+      return const [];
+    }
 
     final result = <ResolvedMapping>[];
     final methodNames = <String, String>{};
     for (final m in declared) {
       final target = mappingToken(m.targetName)!;
       final isGenerated = mode == CodeGenerationMode.server ||
+          storeSerialization ||
           target.isExternalType ||
           projectedTypes.containsKey(m.targetName) ||
           inputs.containsKey(m.targetName);
