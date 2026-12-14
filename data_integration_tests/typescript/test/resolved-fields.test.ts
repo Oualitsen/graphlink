@@ -7,6 +7,7 @@ import { Mood } from '../lib/clients/resolved/enums/mood.js';
 import { Region } from '../lib/clients/resolved/enums/region.js';
 import type { OrderResolvers } from '../lib/clients/resolved/resolvers/order-resolvers.js';
 import type { UserResolvers } from '../lib/clients/resolved/resolvers/user-resolvers.js';
+import type { UserLabelKey } from '../lib/clients/resolved/resolvers/user-label-key.js';
 import type { UserStatsKey } from '../lib/clients/resolved/resolvers/user-stats-key.js';
 import { User } from '../lib/clients/resolved/types/user.js';
 import type { OrderRow } from '../lib/clients/resolved/types/order-row.js';
@@ -29,6 +30,9 @@ const users: UserResolvers = {
       found.set(row.userId, [...(found.get(row.userId) ?? []), row]);
     }
     return found;
+  },
+  async label(_context: GLDbContext, key: UserLabelKey) {
+    return `${key.document}-${key.found}-${key.err}`;
   },
   async stats(context: GLDbContext, key: UserStatsKey) {
     calls.push(`stats ${key.region} ${JSON.stringify(context.selection.paths())}`);
@@ -133,5 +137,12 @@ describe('@glResolved with hand-written resolvers against MongoDB', () => {
 
   test('needs every resolver', () => {
     expect(() => new GraphLinkDataClient(new GLMongoAdapter(database), null as never, orders)).toThrow('userResolvers is missing');
+  });
+
+  test('resolves a composite key whose fields are named like generated locals', async () => {
+    await database.collection('users').updateMany({}, { $set: { document: 'd', found: 'f', err: 'e' } });
+    for (const user of await client.queries.userLabels()) {
+      expect(user.label).toBe('d-f-e');
+    }
   });
 });

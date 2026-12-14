@@ -21,6 +21,9 @@ class Resolvers implements UserResolvers, OrderResolvers {
   }
 
   @override
+  Future<String?> label(GLDbContext context, UserLabelKey key) async => '${key.document}-${key.found}-${key.err}';
+
+  @override
   Future<Stats?> stats(GLDbContext context, UserStatsKey key) async {
     calls.add('stats ${key.region.toJson()} ${context.selection.paths()}');
     if (withoutStats) return null;
@@ -142,5 +145,12 @@ void main() {
     expect(
         () => Function.apply(GraphLinkDataClient.new, [GLMongoAdapter(db)], {#userResolvers: null, #orderResolvers: resolvers}),
         throwsA(isA<TypeError>()));
+  });
+
+  test('resolves a composite key whose fields are named like generated locals', () async {
+    await db.collection('users').updateMany(where.exists('_id'), modify.set('document', 'd').set('found', 'f').set('err', 'e'));
+    for (final user in await client.queries.userLabels()) {
+      expect(user.label, 'd-f-e');
+    }
   });
 }

@@ -14,6 +14,7 @@ import dev.graphlink.data.resolved.inputs.UserInput
 import dev.graphlink.data.resolved.inputs.UserPatch
 import dev.graphlink.data.resolved.resolvers.OrderResolvers
 import dev.graphlink.data.resolved.resolvers.UserResolvers
+import dev.graphlink.data.resolved.resolvers.UserLabelKey
 import dev.graphlink.data.resolved.resolvers.UserStatsKey
 import dev.graphlink.data.resolved.types.OrderRow
 import dev.graphlink.data.resolved.types.Stats
@@ -66,6 +67,8 @@ class ResolvedFieldsTest {
             calls.add("orders ${keys.size} ${context.selection.storePaths()}")
             return context.rows.findOrders(OrderFilter(userIdFilter = GlidFilter(in_ = keys))).groupBy { it.userId }
         }
+
+        override suspend fun label(context: GLDbContext, key: UserLabelKey): String? = "${key.document}-${key.found}-${key.err}"
 
         override suspend fun stats(context: GLDbContext, key: UserStatsKey): Stats? {
             calls.add("stats ${key.region} ${context.selection.paths()}")
@@ -166,5 +169,13 @@ class ResolvedFieldsTest {
             GraphLinkDataClient::class.java.constructors.first().newInstance(GLMongoAdapter(database), null, Orders())
         }
         assertTrue(failure.cause is NullPointerException)
+    }
+
+    @Test
+    fun resolvesACompositeKeyWhoseFieldsAreNamedLikeGeneratedLocals() = io {
+        database.getCollection("users", Document::class.java).updateMany(
+            Document(), Document("\$set", Document("document", "d").append("found", "f").append("err", "e"))
+        )
+        client.queries.userLabels().forEach { assertEquals("d-f-e", it.label) }
     }
 }

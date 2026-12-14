@@ -850,7 +850,7 @@ class GoDataSerializer {
   }
 
   String _keyPart(GLResolver resolver, GLField field) =>
-      'GLDbKeyPart(document, ${_literal(resolver.entity.token)}, ${_literal(grammar.storedNameOf(field))}, '
+      'GLDbKeyPart(glDocument__, ${_literal(resolver.entity.token)}, ${_literal(grammar.storedNameOf(field))}, '
       '${serializer.storeDecoder(_required(field.type), field: field)})';
 
   String _key(GLResolver resolver) {
@@ -860,12 +860,13 @@ class GoDataSerializer {
           '${serializer.storeDecoder(_required(field.type), field: field)})';
     }
     final name = resolver.keyClassName!;
-    return _utils.functionLiteral(['document $_doc'], [
-      for (final field in resolver.keyFields) ...[
-        '${field.codeName.firstLow}, found, err := ${_keyPart(resolver, field)}',
-        _utils.ifStatement(condition: 'err != nil || !found', ifBlockStatements: ['return $name{}, false, err']),
+    final fields = resolver.keyFields;
+    return _utils.functionLiteral(['glDocument__ $_doc'], [
+      for (var i = 0; i < fields.length; i++) ...[
+        'glKey${i}__, glFound__, glErr__ := ${_keyPart(resolver, fields[i])}',
+        _utils.ifStatement(condition: 'glErr__ != nil || !glFound__', ifBlockStatements: ['return $name{}, false, glErr__']),
       ],
-      'return $name{${resolver.keyFields.map((f) => '${f.codeName}: ${f.codeName.firstLow}').join(', ')}}, true, nil',
+      'return $name{${[for (var i = 0; i < fields.length; i++) '${fields[i].codeName}: glKey${i}__'].join(', ')}}, true, nil',
     ], returns: '($name, bool, error)');
   }
 

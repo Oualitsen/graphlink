@@ -34,6 +34,8 @@ String _declaration(String language, String name) {
   }
 }
 
+final clientFile = RegExp(r'(?:queries|mutations)', caseSensitive: false);
+
 void main() {
   const languages = {
     'dart': {'packageName': 'db'},
@@ -43,8 +45,6 @@ void main() {
     'python': <String, dynamic>{},
     'go': {'packageName': 'db'},
   };
-  final clientFile = RegExp(r'(?:queries|mutations)', caseSensitive: false);
-
   for (final entry in languages.entries) {
     for (final schema in _schemas) {
       test('${entry.key}: a data operation of ${schema.first} writes only reserved locals', () async {
@@ -79,4 +79,35 @@ void main() {
       });
     }
   }
+
+  test('go: a composite key extractor writes only reserved names, whatever its fields are called', () async {
+    final directory = Directory.systemTemp.createTempSync('reserved_locals');
+    try {
+      final config = GeneratorConfig.fromJson({
+        'outputDir': directory.path,
+        'typeMappings': {'DateTime': 'String'},
+        'mongodbConfig': {'go': {'packageName': 'db'}},
+      });
+      lastGeneratedFiles.clear();
+      final text = [
+        for (final name in ['resolved.graphql', 'resolved_operations.graphql']) File('data_integration_tests/schema/$name').readAsStringSync(),
+      ].join('\n');
+      final parser = createGrammar(config)..parse(text, validate: false);
+      parser.parse(buildExtraGql(parser, config)!);
+      final paths = await generateDatabaseClasses(parser, config, DateTime.now());
+      final generated = [for (final path in paths.where((path) => clientFile.hasMatch(path.split('/').last))) File(path).readAsStringSync()].join('\n');
+      final extractors = RegExp(r'func\((\w+) map\[string\]any\) \(\w+Key, bool, error\) \{(.*?)\n\t+return \w+Key\{(.*?)\}, true, nil', dotAll: true)
+          .allMatches(generated)
+          .toList();
+      expect(extractors, isNotEmpty);
+      for (final extractor in extractors) {
+        expect(extractor.group(1), startsWith('gl'));
+        for (final declaration in RegExp(r'^\s*(.+?) :=', multiLine: true).allMatches(extractor.group(2)!)) {
+          expect(declaration.group(1)!.split(', ').every((name) => name.startsWith('gl')), isTrue, reason: declaration.group(0));
+        }
+      }
+    } finally {
+      directory.deleteSync(recursive: true);
+    }
+  });
 }

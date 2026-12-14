@@ -30,6 +30,9 @@ class Resolvers:
             found.setdefault(row.user_id, []).append(row)
         return found
 
+    def label(self, context, key):
+        return f"{key.document}-{key.found}-{key.err}"
+
     def stats(self, context, key):
         self.calls.append(f"stats {key.region.value} {context.selection.paths()}")
         return None if self.without_stats else Stats(visits=3 if key.id == self.ann else 0)
@@ -134,3 +137,8 @@ class ResolvedFieldsTest(unittest.TestCase):
     def test_needs_every_resolver(self):
         with self.assertRaises((TypeError, ValueError)):
             GraphLinkDataClient(GLMongoAdapter(self.database), None, self.resolvers)
+
+    def test_resolves_a_composite_key_whose_fields_are_named_like_generated_locals(self):
+        self.database["users"].update_many({}, {"$set": {"document": "d", "found": "f", "err": "e"}})
+        for user in self.client.queries.user_labels():
+            self.assertEqual("d-f-e", user.label)
