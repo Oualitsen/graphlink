@@ -77,7 +77,7 @@ func load(t *testing.T) table {
 }
 
 // Through JSON text, as an adapter or an API would see the map.
-func wire(t *testing.T, write func() (generated.JsonObject, error)) doc {
+func written(t *testing.T, write func() (generated.JsonObject, error)) doc {
 	t.Helper()
 	object, err := write()
 	if err != nil {
@@ -89,7 +89,12 @@ func wire(t *testing.T, write func() (generated.JsonObject, error)) doc {
 	}
 	var result doc
 	parse(t, data, &result)
-	return untagLong(result).(doc)
+	return result
+}
+
+func wire(t *testing.T, write func() (generated.JsonObject, error)) doc {
+	t.Helper()
+	return untagLong(written(t, write)).(doc)
 }
 
 func untagLong(v any) any {
@@ -173,7 +178,7 @@ func TestDocumentsRoundTrip(t *testing.T) {
 			v := decode(t, m.fromStore, c.Store)
 			assertSame(t, expected, wire(t, v.ToStore), "ToStore")
 			assertSame(t, c.Json, wire(t, v.ToJson), "ToJson")
-			again := decode(t, m.fromStore, wire(t, v.ToStore))
+			again := decode(t, m.fromStore, written(t, v.ToStore))
 			assertSame(t, expected, wire(t, again.ToStore), "ToStore twice")
 			fromJson := decode(t, m.fromJson, wire(t, v.ToJson))
 			assertSame(t, expected, wire(t, fromJson.ToStore), "ToStore after FromJson")

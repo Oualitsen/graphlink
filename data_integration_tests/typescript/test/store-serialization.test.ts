@@ -70,7 +70,7 @@ describe('documents round trip', () => {
     const expected = normalize(c.toStore ?? c.store);
     expect(normalize(wire(model.toStore(value)))).toStrictEqual(expected);
     expect(normalize(wire(model.toJson(value)))).toStrictEqual(normalize(c.json));
-    expect(normalize(wire(model.toStore(model.fromStore(wire(model.toStore(value))))))).toStrictEqual(expected);
+    expect(normalize(wire(model.toStore(model.fromStore(model.toStore(value)))))).toStrictEqual(expected);
     expect(normalize(wire(model.toStore(model.fromJson(wire(model.toJson(value))))))).toStrictEqual(expected);
   });
 });

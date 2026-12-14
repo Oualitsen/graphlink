@@ -4,7 +4,45 @@ Goal: one release strong enough for production. The same probes were written for
 MongoDB (Swift has no MongoDB suite). Each failing test is a bug or a missing guard. Fix the generator and the test turns
 green. Do not change the test, except where a decision below says so.
 
-Round 1 (below "Round 1") is fixed: every language's full suite passed before round 2 started. Rounds 2 to 16 are fixed too.
+Round 1 (below "Round 1") is fixed: every language's full suite passed before round 2 started. Rounds 2 to 17 are fixed too.
+
+# Round 18 (data behaviour)
+
+Run on `main` with round 17 (#680) merged. Plan: `plans/data-layer-round18.md`.
+
+## What was done
+
+On a throwaway MongoDB 7 (removed afterwards):
+- **`isNull` in element edits** (the R10 `$not` form in array filters): `nights: {isNull: true}` finds a null and a
+  missing value; `nights: {ne: 2, isNull: false}` changes every stay but the one with 2; a nested edit
+  (`guests` inside `stays`) with `age: {isNull: true}` changes only that guest and leaves stays without guests alone.
+  Python client.
+- **Objects stored as columns**: an upsert of an entity whose required object is stored as columns (`ward_c`,
+  `ward_floor`, `ward_bed_number`, `rn_name`) inserts a document that reads back; a replace removes the columns the new
+  value lacks; an omitted optional object is left as is. Python client.
+- **Numbers and dates written by another app**: 16 BSON variants (an `Int` stored as int64, `42.0`, decimal; a `Long`
+  as int32, `5.0`, decimal; a `Float` as int32, int64, decimal; a decimal as int32, int64, double; a `DateTime` as
+  epoch milliseconds and as text; a `Boolean` as `1`) read through the real adapter in all six languages (Java and
+  Kotlin compiled and run, Go, Dart, Python, TypeScript). The six agree on every case and match the docs.
+- **`fromStore` on tagged Extended JSON**: 12 cross-tag cases through the store fixture in Python, Go, TypeScript, Dart
+  and Swift (Java and Kotlin read, not run), and `fromStore(toStore(x))` in TypeScript.
+
+## Findings
+
+| # | Finding | Severity |
+|---|---|---|
+| R18-1 | TypeScript `fromStore` refuses its own `toStore` output for every `Long` (`{"$numberLong": "5"}`: "5 is beyond 2^53") | Medium |
+| L18-1 | `fromStore` refuses a number tagged with another number type (`{"$numberLong": "42"}` for an `Int`), accepted untagged and through the adapters. All seven | Low |
+| L18-2 | Text in a number field: `Expected an integer, got 42` does not show it is text (Dart) | Low |
+
+## Decisions taken
+
+Numbers are read by value whatever their tag; limits from the declared GraphQL type (an `Int` is 32 bits in every
+language); no wrapper type, no strict read mode. Writes unchanged.
+
+## GA rule
+
+**Not met**: R18-1 is Medium. A round after its fix is needed.
 
 # Round 17 (aggregations, resolved fields, Swift, Kotlin compiled; one naming rule)
 

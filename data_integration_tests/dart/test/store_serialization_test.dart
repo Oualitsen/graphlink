@@ -24,7 +24,7 @@ class Model<T> {
     final expected = normalize(expectedStore);
     expect(normalize(wire(toStore(value))), expected, reason: 'toStore');
     expect(normalize(wire(toJson(value))), normalize(expectedJson), reason: 'toJson');
-    expect(normalize(wire(toStore(fromStore(wire(toStore(value)))))), expected, reason: 'toStore twice');
+    expect(normalize(wire(toStore(fromStore(toStore(value))))), expected, reason: 'toStore twice');
     expect(normalize(wire(toStore(fromJson(wire(toJson(value)))))), expected, reason: 'toStore after fromJson');
   }
 }

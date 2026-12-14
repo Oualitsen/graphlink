@@ -142,7 +142,7 @@ run("cases") { c in
     let value = try c.model.fromStore(c.store)
     try assertSame(c.toStore, c.model.toStore(value), "toStore")
     try assertSame(c.json, c.model.toJson(value), "toJson")
-    let again = try c.model.fromStore(wire(c.model.toStore(value)))
+    let again = try c.model.fromStore(c.model.toStore(value))
     try assertSame(c.toStore, c.model.toStore(again), "toStore twice")
     let fromJson = try c.model.fromJson(wire(c.model.toJson(value)))
     try assertSame(c.toStore, c.model.toStore(fromJson), "toStore after fromJson")

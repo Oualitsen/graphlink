@@ -44,7 +44,7 @@ class StoreSerializationTest(unittest.TestCase):
                 expected = normalize(case.get("toStore", case["store"]))
                 self.assertEqual(expected, normalize(wire(value.to_store())), "to_store")
                 self.assertEqual(normalize(case["json"]), normalize(wire(value.to_json())), "to_json")
-                again = model.from_store(wire(value.to_store()))
+                again = model.from_store(json.loads(json.dumps(value.to_store())))
                 self.assertEqual(expected, normalize(wire(again.to_store())), "to_store twice")
                 from_json = model.from_json(wire(value.to_json()))
                 self.assertEqual(expected, normalize(wire(from_json.to_store())), "to_store after from_json")

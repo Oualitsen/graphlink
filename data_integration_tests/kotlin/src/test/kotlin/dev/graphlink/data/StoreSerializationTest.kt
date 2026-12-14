@@ -41,7 +41,7 @@ private class Model<T>(
         val expected = normalize(expectedStore)
         assertEquals(expected, normalize(wire(toStore(value))), "toStore")
         assertEquals(normalize(expectedJson), normalize(wire(toJson(value))), "toJson")
-        assertEquals(expected, normalize(wire(toStore(fromStore(wire(toStore(value)))))), "toStore twice")
+        assertEquals(expected, normalize(wire(toStore(fromStore(toStore(value))))), "toStore twice")
         assertEquals(expected, normalize(wire(toStore(fromJson(wire(toJson(value)))))), "toStore after fromJson")
     }
 }
