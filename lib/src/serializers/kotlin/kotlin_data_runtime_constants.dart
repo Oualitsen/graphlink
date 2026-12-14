@@ -2,7 +2,7 @@
 const kotlinDataRuntime = <String, String>{
   'GLDbAdapter': r'''
 /**
- * Runs a command and returns its result. Values that JSON lacks are Extended JSON tags, such as {"$oid": "..."}.
+ * Runs a command and returns its result. Values that JSON lacks are GraphLink value tags, such as {"$glOid": "..."}.
  * A command written in the schema arrives as {"native": <command>} in MongoDB's own words; an adapter you write must
  * handle it too. find and aggregate return {"documents": [...]}, distinct {"values": [...]}, count {"n": ...}, update
  * {"matched", "modified", "upsertedId"}, delete {"deleted"} and findAndModify {"document"}.
@@ -117,7 +117,7 @@ object GLDbBinder {
             if (key == "\$and") {
                 (value as List<*>).forEach { equalities(it as Map<*, *>, out) }
             } else if (!key.startsWith("\$")) {
-                val tag = value is Map<*, *> && value.size == 1 && value.keys.first() in listOf("\$oid", "\$date", "\$numberDecimal", "\$numberLong", "\$numberInt", "\$numberDouble")
+                val tag = value is Map<*, *> && value.size == 1 && value.keys.first() in listOf("\$glOid", "\$glDate", "\$glDecimal", "\$glLong", "\$glInt", "\$glDouble")
                 val operators = value is Map<*, *> && !tag && value.isNotEmpty() && value.keys.all { (it as String).startsWith("\$") }
                 if (!operators || (value as Map<*, *>)["\$eq"] != null) out += key
             }
@@ -701,12 +701,12 @@ open class GLMongoAdapter(private val database: MongoDatabase) : GLDbAdapter {
         if (value is Map<*, *>) {
             val only = value.entries.singleOrNull()
             when (only?.key) {
-                "\$oid" -> return ObjectId(only.value as String)
-                "\$date" -> return Date.from(OffsetDateTime.parse(only.value as String).toInstant())
-                "\$numberDecimal" -> return Decimal128(BigDecimal(only.value as String))
-                "\$numberLong" -> return (only.value as String).toLong()
-                "\$numberInt" -> return (only.value as String).toInt()
-                "\$numberDouble" -> return (only.value as String).toDouble()
+                "\$glOid" -> return ObjectId(only.value as String)
+                "\$glDate" -> return Date.from(OffsetDateTime.parse(only.value as String).toInstant())
+                "\$glDecimal" -> return Decimal128(BigDecimal(only.value as String))
+                "\$glLong" -> return (only.value as String).toLong()
+                "\$glInt" -> return (only.value as String).toInt()
+                "\$glDouble" -> return (only.value as String).toDouble()
             }
             return document(value)
         }
@@ -717,9 +717,9 @@ open class GLMongoAdapter(private val database: MongoDatabase) : GLDbAdapter {
     private fun plainId(id: Any?): Any? = if (id is ObjectId) id.toHexString() else id
 
     private fun fromBson(value: Any?): Any? = when (value) {
-        is ObjectId -> mapOf("\$oid" to value.toHexString())
-        is Date -> mapOf("\$date" to value.toInstant().toString())
-        is Decimal128 -> mapOf("\$numberDecimal" to value.toString())
+        is ObjectId -> mapOf("\$glOid" to value.toHexString())
+        is Date -> mapOf("\$glDate" to value.toInstant().toString())
+        is Decimal128 -> mapOf("\$glDecimal" to value.toString())
         is Map<*, *> -> value.entries.associateTo(LinkedHashMap<String, Any?>()) { (key, inner) -> key as String to fromBson(inner) }
         is List<*> -> value.map { fromBson(it) }
         else -> value

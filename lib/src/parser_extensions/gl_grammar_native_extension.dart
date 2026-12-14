@@ -120,6 +120,15 @@ const _allowedKeys = {
   },
 };
 
+const _renamedTags = {
+  r'$oid': r'$glOid',
+  r'$date': r'$glDate',
+  r'$numberDecimal': r'$glDecimal',
+  r'$numberLong': r'$glLong',
+  r'$numberInt': r'$glInt',
+  r'$numberDouble': r'$glDouble',
+};
+
 const _unsupportedTags = {
   r'$binary', r'$regularExpression', r'$timestamp', r'$minKey',
   r'$maxKey', r'$code', r'$uuid',
@@ -471,7 +480,7 @@ extension GLGrammarNativeExtension on GLParser {
     bool equality(Object? value) {
       if (value is Map && !_isSlot(value) && value.keys.any((k) => (k as String).startsWith(r'$'))) {
         if (value.containsKey(r'$eq')) return equality(value[r'$eq']);
-        return value.keys.every((k) => const {r'$oid', r'$date', r'$numberDecimal', r'$numberLong', r'$numberInt', r'$numberDouble'}.contains(k));
+        return value.keys.every((k) => const {r'$glOid', r'$glDate', r'$glDecimal', r'$glLong', r'$glInt', r'$glDouble'}.contains(k));
       }
       return given(value);
     }
@@ -596,27 +605,27 @@ extension GLGrammarNativeExtension on GLParser {
     if (value is Map && value.containsKey(glSlotKey)) return;
     const number = r'^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$';
     final text = value is String ? value : null;
-    if (key == r'$numberLong' && !_isWholeText(value, '-9223372036854775808', '9223372036854775807')) {
-      fail('\$numberLong takes a whole number between -9223372036854775808 and 9223372036854775807, written as a string');
+    if (key == r'$glLong' && !_isWholeText(value, '-9223372036854775808', '9223372036854775807')) {
+      fail('\$glLong takes a whole number between -9223372036854775808 and 9223372036854775807, written as a string');
     }
-    if (key == r'$numberInt' && !_isWholeText(value, '-2147483648', '2147483647')) {
-      fail('\$numberInt takes a whole number between -2147483648 and 2147483647, written as a string');
+    if (key == r'$glInt' && !_isWholeText(value, '-2147483648', '2147483647')) {
+      fail('\$glInt takes a whole number between -2147483648 and 2147483647, written as a string');
     }
-    if (key == r'$numberDouble' && !(text != null && RegExp(number).hasMatch(text) && double.parse(text).isFinite)) {
-      fail('\$numberDouble takes a finite number, written as a string');
+    if (key == r'$glDouble' && !(text != null && RegExp(number).hasMatch(text) && double.parse(text).isFinite)) {
+      fail('\$glDouble takes a finite number, written as a string');
     }
-    if (key == r'$numberDecimal' && !(text != null && RegExp(number).hasMatch(text))) {
-      fail('\$numberDecimal takes a decimal number, written as a string');
+    if (key == r'$glDecimal' && !(text != null && RegExp(number).hasMatch(text))) {
+      fail('\$glDecimal takes a decimal number, written as a string');
     }
-    if (key == r'$numberDecimal' && !_fitsDecimal128(text!)) {
-      fail('\$numberDecimal "$text" does not fit a 128-bit decimal (34 digits)');
+    if (key == r'$glDecimal' && !_fitsDecimal128(text!)) {
+      fail('\$glDecimal "$text" does not fit a 128-bit decimal (34 digits)');
     }
-    if (key == r'$oid' && !(text != null && RegExp(r'^[0-9a-fA-F]{24}$').hasMatch(text))) {
-      fail('\$oid takes 24 hexadecimal digits, written as a string');
+    if (key == r'$glOid' && !(text != null && RegExp(r'^[0-9a-fA-F]{24}$').hasMatch(text))) {
+      fail('\$glOid takes 24 hexadecimal digits, written as a string');
     }
-    if (key == r'$date' && !_isStoredDate(value)) {
-      fail('\$date takes a date as RFC 3339 in upper case with an offset (Z or +hh:mm) and milliseconds at most, '
-          'in the calendar, written as a string, or a {"\$numberLong": "<milliseconds>"} within the years 0000 to 9999');
+    if (key == r'$glDate' && !_isStoredDate(value)) {
+      fail('\$glDate takes a date as RFC 3339 in upper case with an offset (Z or +hh:mm) and milliseconds at most, '
+          'in the calendar, written as a string, or a {"\$glLong": "<milliseconds>"} within the years 0000 to 9999');
     }
   }
 
@@ -670,7 +679,7 @@ extension GLGrammarNativeExtension on GLParser {
   /// A node that is only `{"$gl": name}` stays as it is; the others are copied.
   Object? _withSlots(Object? node) {
     final instant = node is Map ? _dateOfMilliseconds(node) : null;
-    if (instant != null) return {r'$date': instant};
+    if (instant != null) return {r'$glDate': instant};
     if (node is Map) return {for (final entry in node.entries) entry.key as String: _withSlots(entry.value)};
     if (node is List) return [for (final element in node) _withSlots(element)];
     return node;
@@ -679,11 +688,11 @@ extension GLGrammarNativeExtension on GLParser {
   static const _firstMillisecond = -62135596800000;
   static const _lastMillisecond = 253402300799999;
 
-  /// `{"$date": {"$numberLong": "<ms>"}}` as the date text every adapter reads; null for anything else.
+  /// `{"$glDate": {"$glLong": "<ms>"}}` as the date text every adapter reads; null for anything else.
   String? _dateOfMilliseconds(Map node) {
-    final content = node[r'$date'];
+    final content = node[r'$glDate'];
     if (node.length != 1 || content is! Map || content.length != 1) return null;
-    final text = content[r'$numberLong'];
+    final text = content[r'$glLong'];
     if (text is! String || !RegExp(r'^-?\d+$').hasMatch(text)) return null;
     final milliseconds = BigInt.parse(text);
     if (milliseconds < BigInt.from(_firstMillisecond) || milliseconds > BigInt.from(_lastMillisecond)) return null;
@@ -752,9 +761,12 @@ extension GLGrammarNativeExtension on GLParser {
       }
       for (final entry in node.entries) {
         final key = entry.key as String;
+        if (_renamedTags.containsKey(key)) {
+          fail("'$key' is MongoDB's name for a value GraphLink writes as '${_renamedTags[key]}': use ${_renamedTags[key]}");
+        }
         if (_unsupportedTags.contains(key)) {
-          fail("'$key' is not supported in a native command yet; use \$oid, \$date, \$numberDecimal, \$numberLong, "
-              '\$numberInt or \$numberDouble');
+          fail("'$key' is not supported in a native command yet; use \$glOid, \$glDate, \$glDecimal, \$glLong, "
+              '\$glInt or \$glDouble');
         }
         _checkTagContent(key, entry.value, fail);
         if (_writingStages.contains(key)) {

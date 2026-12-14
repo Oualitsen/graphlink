@@ -39,7 +39,7 @@ const expectKind = (body: () => unknown, kind: GLDbErrorKind): void => {
   throw new Error('expected a GLDbException');
 };
 
-const numberTags = ['$numberLong', '$numberInt', '$numberDouble'];
+const numberTags = ['$glLong', '$glInt', '$glDouble'];
 
 /** Through JSON text, as an adapter or an API would see the map; a number tag reads as its number, as the driver returns it. */
 const wire = (value: Doc): Doc =>

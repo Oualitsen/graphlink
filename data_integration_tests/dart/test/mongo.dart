@@ -15,11 +15,26 @@ Future<Db> connect(String name) async {
   return db;
 }
 
-/// The documents the command contract seeds, by collection, in Extended JSON.
-Map<String, dynamic> seed() =>
-    (jsonDecode(File('../cases/binder_cases.json').readAsStringSync()) as Map<String, dynamic>)['seed'] as Map<String, dynamic>;
+const _glTags = {
+  r'$oid': r'$glOid',
+  r'$date': r'$glDate',
+  r'$numberDecimal': r'$glDecimal',
+  r'$numberLong': r'$glLong',
+  r'$numberInt': r'$glInt',
+  r'$numberDouble': r'$glDouble',
+};
 
-/// Inserts Extended JSON documents, converted to BSON by the generated adapter.
+Object? _inGraphLinkTags(Object? value) {
+  if (value is List) return value.map(_inGraphLinkTags).toList();
+  if (value is Map) return <String, dynamic>{for (final e in value.entries) _glTags[e.key] ?? e.key as String: _inGraphLinkTags(e.value)};
+  return value;
+}
+
+/// The documents the command contract seeds, by collection, as the generated adapter takes them.
+Map<String, dynamic> seed() => _inGraphLinkTags(
+        (jsonDecode(File('../cases/binder_cases.json').readAsStringSync()) as Map<String, dynamic>)['seed']) as Map<String, dynamic>;
+
+/// Inserts documents in GraphLink's tags, converted to BSON by the generated adapter.
 Future<void> insert(Db db, String collection, List<dynamic> documents) =>
     GLMongoAdapter(db).execute({'insertMany': collection, 'documents': documents});
 

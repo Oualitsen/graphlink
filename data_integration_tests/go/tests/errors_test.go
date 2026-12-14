@@ -135,7 +135,7 @@ func TestErrorsADateWithALowercaseTOrZIsRefused(t *testing.T) {
 func TestErrorsAMalformedTagSentToTheAdapterIsAnInvalidArgument(t *testing.T) {
 	database := connect(t, "graphlink_go_errors")
 	_, err := db.NewGLMongoAdapter(database).Execute(ctx, map[string]any{
-		"find": "x", "filter": map[string]any{"at": map[string]any{"$date": map[string]any{"x": 1}}}})
+		"find": "x", "filter": map[string]any{"at": map[string]any{"$glDate": map[string]any{"x": 1}}}})
 	equal(t, db.GLDbInvalidArgument, kindOf(t, err))
 }
 

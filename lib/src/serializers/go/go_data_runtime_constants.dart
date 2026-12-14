@@ -7,8 +7,8 @@ import (
 	"strings"
 )
 
-// GLDbAdapter runs a command and returns its result. Values that JSON lacks are Extended JSON tags, such as
-// {"$oid": "..."}. A command written in the schema arrives as {"native": <command>} in MongoDB's own words; an adapter you write must
+// GLDbAdapter runs a command and returns its result. Values that JSON lacks are GraphLink value tags, such as
+// {"$glOid": "..."}. A command written in the schema arrives as {"native": <command>} in MongoDB's own words; an adapter you write must
 // handle it too. find and aggregate return {"documents": [...]}, distinct {"values": [...]}, count {"n": ...}, update
 // {"matched", "modified", "upsertedId"}, delete {"deleted"} and findAndModify {"document"}. Inside a native command,
 // an object of several keys is a JsonObject, which keeps their order.
@@ -147,7 +147,7 @@ func glDbEqualities(filter any, out map[string]bool) {
 		onlyOperators := isDocument && len(operators) > 0
 		if isDocument && len(operators) == 1 {
 			for name := range operators {
-				if name == "$oid" || name == "$date" || name == "$numberDecimal" || name == "$numberLong" || name == "$numberInt" || name == "$numberDouble" {
+				if name == "$glOid" || name == "$glDate" || name == "$glDecimal" || name == "$glLong" || name == "$glInt" || name == "$glDouble" {
 					onlyOperators = false
 				}
 			}
@@ -1639,7 +1639,7 @@ func glMongoWithId(document any) (any, any) {
 	return append(fields, bson.E{Key: "_id", Value: id}), glMongoPlain(id)
 }
 
-// glMongoCheck refuses a tag that holds something other than its type: {"$date": "yesterday"} is no date, and must not
+// glMongoCheck refuses a tag that holds something other than its type: {"$glDate": "yesterday"} is no date, and must not
 // be written as a document.
 func glMongoCheck(value any) error {
 	switch v := GLDbPlain(value).(type) {
@@ -1653,34 +1653,34 @@ func glMongoCheck(value any) error {
 		if len(v) == 1 {
 			for tag, content := range v {
 				switch tag {
-				case "$oid":
+				case "$glOid":
 					if _, err := bson.ObjectIDFromHex(fmt.Sprint(content)); err != nil {
 						return &GLDbError{Kind: GLDbInvalidArgument, Message: fmt.Sprintf("expected an id of 24 hexadecimal digits, got %q", content)}
 					}
 					return nil
-				case "$date":
+				case "$glDate":
 					if text, ok := content.(string); !ok {
 						return &GLDbError{Kind: GLDbInvalidArgument, Message: fmt.Sprintf("expected a date as RFC 3339 with an offset, got %v", content)}
 					} else if _, err := time.Parse(time.RFC3339Nano, text); err != nil {
 						return &GLDbError{Kind: GLDbInvalidArgument, Message: fmt.Sprintf("expected a date as RFC 3339 with an offset, got %q", text)}
 					}
 					return nil
-				case "$numberDecimal":
+				case "$glDecimal":
 					if _, err := bson.ParseDecimal128(fmt.Sprint(content)); err != nil {
 						return &GLDbError{Kind: GLDbInvalidArgument, Message: fmt.Sprintf("expected a decimal number, got %v", content)}
 					}
 					return nil
-				case "$numberLong":
+				case "$glLong":
 					if _, err := strconv.ParseInt(fmt.Sprint(content), 10, 64); err != nil {
 						return &GLDbError{Kind: GLDbInvalidArgument, Message: fmt.Sprintf("expected a 64-bit integer, got %v", content)}
 					}
 					return nil
-				case "$numberInt":
+				case "$glInt":
 					if _, err := strconv.ParseInt(fmt.Sprint(content), 10, 32); err != nil {
 						return &GLDbError{Kind: GLDbInvalidArgument, Message: fmt.Sprintf("expected a 32-bit integer, got %v", content)}
 					}
 					return nil
-				case "$numberDouble":
+				case "$glDouble":
 					if number, err := strconv.ParseFloat(fmt.Sprint(content), 64); err != nil || math.IsInf(number, 0) || math.IsNaN(number) {
 						return &GLDbError{Kind: GLDbInvalidArgument, Message: fmt.Sprintf("expected a finite number, got %v", content)}
 					}
@@ -1720,27 +1720,27 @@ func glMongoBson(value any) any {
 			for tag, content := range v {
 				if text, ok := content.(string); ok {
 					switch tag {
-					case "$oid":
+					case "$glOid":
 						if id, err := bson.ObjectIDFromHex(text); err == nil {
 							return id
 						}
-					case "$date":
+					case "$glDate":
 						if date, err := time.Parse(time.RFC3339Nano, text); err == nil {
 							return bson.NewDateTimeFromTime(date)
 						}
-					case "$numberDecimal":
+					case "$glDecimal":
 						if decimal, err := bson.ParseDecimal128(text); err == nil {
 							return decimal
 						}
-					case "$numberLong":
+					case "$glLong":
 						if long, err := strconv.ParseInt(text, 10, 64); err == nil {
 							return long
 						}
-					case "$numberInt":
+					case "$glInt":
 						if integer, err := strconv.ParseInt(text, 10, 32); err == nil {
 							return int32(integer)
 						}
-					case "$numberDouble":
+					case "$glDouble":
 						if number, err := strconv.ParseFloat(text, 64); err == nil {
 							return number
 						}
@@ -1783,7 +1783,7 @@ func glMongoBson(value any) any {
 	return value
 }
 
-// glMongoPlain turns what the driver returns into maps, lists and Extended JSON tags.
+// glMongoPlain turns what the driver returns into maps, lists and GraphLink value tags.
 func glMongoPlain(value any) any {
 	switch v := value.(type) {
 	case bson.D:
@@ -1817,11 +1817,11 @@ func glMongoPlain(value any) any {
 		}
 		return out
 	case bson.ObjectID:
-		return map[string]any{"$oid": v.Hex()}
+		return map[string]any{"$glOid": v.Hex()}
 	case bson.DateTime:
-		return map[string]any{"$date": glMongoIso(v.Time())}
+		return map[string]any{"$glDate": glMongoIso(v.Time())}
 	case bson.Decimal128:
-		return map[string]any{"$numberDecimal": v.String()}
+		return map[string]any{"$glDecimal": v.String()}
 	case int32:
 		return int64(v)
 	}

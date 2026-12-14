@@ -387,11 +387,27 @@ void main() {
           "'\$binary' is not supported");
     });
 
-    test('a \$numberLong takes a 64-bit whole number written as a string', () {
-      parse(r'a: [Order!]! @glData(native: """{ "find": "orders", "filter": { "x": {"$numberLong": "9223372036854775807"} } }""")');
+    test('a \$glLong takes a 64-bit whole number written as a string', () {
+      parse(r'a: [Order!]! @glData(native: """{ "find": "orders", "filter": { "x": {"$glLong": "9223372036854775807"} } }""")');
       for (final bad in ['"x"', '"1.5"', '"9223372036854775808"', '5']) {
-        rejected('a: [Order!]! @glData(native: """{ "find": "orders", "filter": { "x": {"\$numberLong": $bad} } }""")',
-            '\$numberLong takes a whole number');
+        rejected('a: [Order!]! @glData(native: """{ "find": "orders", "filter": { "x": {"\$glLong": $bad} } }""")',
+            '\$glLong takes a whole number');
+      }
+    });
+
+    test("MongoDB's tag names are refused and the GraphLink one is named", () {
+      const renamed = {
+        r'$oid': r'$glOid',
+        r'$date': r'$glDate',
+        r'$numberDecimal': r'$glDecimal',
+        r'$numberLong': r'$glLong',
+        r'$numberInt': r'$glInt',
+        r'$numberDouble': r'$glDouble',
+      };
+      for (final entry in renamed.entries) {
+        expect(
+            () => parse('a: [Order!]! @glData(native: """{ "find": "orders", "filter": { "x": {"${entry.key}": "1"} } }""")'),
+            rejects("'${entry.key}' is MongoDB's name for a value GraphLink writes as '${entry.value}'"));
       }
     });
 
@@ -399,23 +415,23 @@ void main() {
       String filter(String tag, String value) =>
           'a: [Order!]! @glData(native: """{ "find": "orders", "filter": { "x": {"\$$tag": $value} } }""")';
       const good = {
-        'oid': ['"65f100000000000000000001"'],
-        'date': ['"2026-01-01T10:00:00Z"', '"2026-01-01T10:00:00.123+02:00"', '{"\$numberLong": "1767261600000"}'],
-        'numberDecimal': ['"1.50"', '"-2e3"'],
-        'numberInt': ['"-2147483648"', '"2147483647"'],
-        'numberDouble': ['"2"', '"-2.5e10"'],
+        'glOid': ['"65f100000000000000000001"'],
+        'glDate': ['"2026-01-01T10:00:00Z"', '"2026-01-01T10:00:00.123+02:00"', '{"\$glLong": "1767261600000"}'],
+        'glDecimal': ['"1.50"', '"-2e3"'],
+        'glInt': ['"-2147483648"', '"2147483647"'],
+        'glDouble': ['"2"', '"-2.5e10"'],
       };
       const bad = {
-        'oid': ['"xyz"', '"65f10000000000000000000"', '5'],
-        'date': [
-          '"yesterday"', '"2026-01-01"', '"2026-01-01T10:00:00"', '5', '{"\$numberLong": "x"}',
+        'glOid': ['"xyz"', '"65f10000000000000000000"', '5'],
+        'glDate': [
+          '"yesterday"', '"2026-01-01"', '"2026-01-01T10:00:00"', '5', '{"\$glLong": "x"}',
           '"2026-02-30T00:00:00Z"', '"2026-01-01t10:00:00Z"', '"2026-01-01T10:00:00z"', '"2026-01-01T10:00:00.1234Z"',
-          '{"\$numberLong": "253402300800000"}', '{"\$numberLong": "-62135596800001"}', '"0000-01-01T00:00:00Z"',
+          '{"\$glLong": "253402300800000"}', '{"\$glLong": "-62135596800001"}', '"0000-01-01T00:00:00Z"',
           '"0001-01-01T00:00:00+01:00"', '"9999-12-31T23:59:59.999-01:00"',
         ],
-        'numberDecimal': ['"abc"', '5', '""', '"1.0000000000000000000000000000000000001"', '"12345678901234567890123456789012345"', '"1e7000"', '"1e-7000"'],
-        'numberInt': ['"2147483648"', '"1.5"', '5'],
-        'numberDouble': ['"abc"', '"Infinity"', '"NaN"', '5'],
+        'glDecimal': ['"abc"', '5', '""', '"1.0000000000000000000000000000000000001"', '"12345678901234567890123456789012345"', '"1e7000"', '"1e-7000"'],
+        'glInt': ['"2147483648"', '"1.5"', '5'],
+        'glDouble': ['"abc"', '"Infinity"', '"NaN"', '5'],
       };
       for (final entry in good.entries) {
         for (final value in entry.value) {
@@ -431,12 +447,12 @@ void main() {
 
     test('a date in milliseconds is rewritten as its date text', () {
       String filter(String milliseconds) =>
-          'a: [Order!]! @glData(native: """{ "find": "orders", "filter": { "x": {"\$gte": {"\$date": {"\$numberLong": "$milliseconds"}}} } }""")';
+          'a: [Order!]! @glData(native: """{ "find": "orders", "filter": { "x": {"\$gte": {"\$glDate": {"\$glLong": "$milliseconds"}}} } }""")';
       Object? written(String milliseconds) => (operation(parse(filter(milliseconds)), 'a').template['filter'] as Map)['x'];
-      expect(written('86400000'), {r'$gte': {r'$date': '1970-01-02T00:00:00Z'}});
-      expect(written('1767261600123'), {r'$gte': {r'$date': '2026-01-01T10:00:00.123Z'}});
-      expect(written('-62135596800000'), {r'$gte': {r'$date': '0001-01-01T00:00:00Z'}});
-      expect(written('253402300799999'), {r'$gte': {r'$date': '9999-12-31T23:59:59.999Z'}});
+      expect(written('86400000'), {r'$gte': {r'$glDate': '1970-01-02T00:00:00Z'}});
+      expect(written('1767261600123'), {r'$gte': {r'$glDate': '2026-01-01T10:00:00.123Z'}});
+      expect(written('-62135596800000'), {r'$gte': {r'$glDate': '0001-01-01T00:00:00Z'}});
+      expect(written('253402300799999'), {r'$gte': {r'$glDate': '9999-12-31T23:59:59.999Z'}});
     });
 
     test('the allow-empty-filter directive', () {

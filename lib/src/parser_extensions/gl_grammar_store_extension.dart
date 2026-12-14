@@ -7,7 +7,7 @@ import 'package:graphlink/src/model/gl_type_definition.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_native_extension.dart';
 
-/// A value the store holds in a type JSON lacks: `toStore` writes it as an Extended JSON tag.
+/// A value the store holds in a type JSON lacks: `toStore` writes it as a GraphLink value tag.
 enum GLStoreTag {
   objectId('oid', 'readOid'),
   dateTime('date', 'readDate'),

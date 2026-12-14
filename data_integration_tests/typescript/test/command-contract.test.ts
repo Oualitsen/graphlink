@@ -13,16 +13,16 @@ afterAll(() => mongo.close());
 
 /** Numbers by value, and every BSON type in the Extended JSON form of the table. */
 function comparable(value: unknown): unknown {
-  if (value instanceof ObjectId) return { $oid: value.toHexString() };
-  if (value instanceof Date) return { $date: value.toISOString().replace('.000Z', 'Z') };
-  if (value instanceof Decimal128) return { $numberDecimal: value.toString() };
+  if (value instanceof ObjectId) return { $glOid: value.toHexString() };
+  if (value instanceof Date) return { $glDate: value.toISOString().replace('.000Z', 'Z') };
+  if (value instanceof Decimal128) return { $glDecimal: value.toString() };
   if (value instanceof Long) return value.toString();
   if (typeof value === 'number') return String(value);
   if (Array.isArray(value)) return value.map(comparable);
   if (value !== null && typeof value === 'object') {
     const object = value as Json;
     const keys = Object.keys(object);
-    if (keys.length === 1 && keys[0] === '$numberLong') return String(object.$numberLong);
+    if (keys.length === 1 && keys[0] === '$glLong') return String(object.$glLong);
     return Object.fromEntries(keys.map((key) => [key, comparable(object[key])]));
   }
   return value;

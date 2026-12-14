@@ -13,7 +13,7 @@ _LITERAL = "$glLiteral"
 
 
 class GLDbAdapter(Protocol):
-    """Runs a command and returns its result. Values that JSON lacks are Extended JSON tags, such as {"$oid": "..."}.
+    """Runs a command and returns its result. Values that JSON lacks are GraphLink value tags, such as {"$glOid": "..."}.
 
     A command written in the schema arrives as {"native": <command>} in MongoDB's own words; an adapter you write must
     handle it too. find and aggregate return {"documents": [...]}, distinct {"values": [...]}, count {"n": ...}, update
@@ -118,7 +118,7 @@ def _equalities(filter: Optional[Doc]) -> Any:
             for part in value:
                 yield from _equalities(part)
         elif not key.startswith("$"):
-            tag = isinstance(value, dict) and len(value) == 1 and next(iter(value)) in ("$oid", "$date", "$numberDecimal", "$numberLong", "$numberInt", "$numberDouble")
+            tag = isinstance(value, dict) and len(value) == 1 and next(iter(value)) in ("$glOid", "$glDate", "$glDecimal", "$glLong", "$glInt", "$glDouble")
             operators = isinstance(value, dict) and not tag and len(value) > 0 and all(name.startswith("$") for name in value)
             if not operators or value.get("$eq") is not None:
                 yield key
@@ -692,17 +692,17 @@ def _to_bson(value: Any) -> Any:
         return value
     if len(value) == 1:
         tag, content = next(iter(value.items()))
-        if tag == "$oid":
+        if tag == "$glOid":
             return ObjectId(content)
-        if tag == "$date":
+        if tag == "$glDate":
             return datetime.fromisoformat(content.replace("Z", "+00:00"))
-        if tag == "$numberDecimal":
+        if tag == "$glDecimal":
             return Decimal128(content)
-        if tag == "$numberLong":
+        if tag == "$glLong":
             return Int64(int(content))
-        if tag == "$numberInt":
+        if tag == "$glInt":
             return int(content)
-        if tag == "$numberDouble":
+        if tag == "$glDouble":
             return float(content)
     return {key: _to_bson(item) for key, item in value.items()}
 
@@ -713,11 +713,11 @@ def _plain_id(value: Any) -> Any:
 
 def _from_bson(value: Any) -> Any:
     if isinstance(value, ObjectId):
-        return {"$oid": str(value)}
+        return {"$glOid": str(value)}
     if isinstance(value, datetime):
-        return {"$date": _iso(value)}
+        return {"$glDate": _iso(value)}
     if isinstance(value, Decimal128):
-        return {"$numberDecimal": str(value)}
+        return {"$glDecimal": str(value)}
     if isinstance(value, list):
         return [_from_bson(item) for item in value]
     if isinstance(value, dict):

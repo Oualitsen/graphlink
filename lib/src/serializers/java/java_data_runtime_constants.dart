@@ -4,7 +4,7 @@ const javaDataRuntime = <String, String>{
 import java.util.Map;
 
 /**
- * Runs a command and returns its result. Values that JSON lacks are Extended JSON tags, such as {"$oid": "..."}.
+ * Runs a command and returns its result. Values that JSON lacks are GraphLink value tags, such as {"$glOid": "..."}.
  * A command written in the schema arrives as {"native": <command>} in MongoDB's own words; an adapter you write must
  * handle it too. find and aggregate return {"documents": [...]}, distinct {"values": [...]}, count {"n": ...}, update
  * {"matched", "modified", "upsertedId"}, delete {"deleted"} and findAndModify {"document"}.
@@ -212,7 +212,7 @@ public final class GLDbBinder {
                 }
             } else if (!key.startsWith("$")) {
                 boolean tag = value instanceof Map && ((Map<?, ?>) value).size() == 1
-                        && Arrays.asList("$oid", "$date", "$numberDecimal", "$numberLong", "$numberInt", "$numberDouble").contains(((Map<?, ?>) value).keySet().iterator().next());
+                        && Arrays.asList("$glOid", "$glDate", "$glDecimal", "$glLong", "$glInt", "$glDouble").contains(((Map<?, ?>) value).keySet().iterator().next());
                 boolean operators = value instanceof Map && !tag && !((Map<?, ?>) value).isEmpty()
                         && ((Map<?, ?>) value).keySet().stream().allMatch(name -> ((String) name).startsWith("$"));
                 if (!operators || ((Map<?, ?>) value).get("$eq") != null) {
@@ -1137,22 +1137,22 @@ public class GLMongoAdapter implements GLDbAdapter {
             Map<?, ?> map = (Map<?, ?>) value;
             if (map.size() == 1) {
                 Map.Entry<?, ?> only = map.entrySet().iterator().next();
-                if ("$oid".equals(only.getKey())) {
+                if ("$glOid".equals(only.getKey())) {
                     return new ObjectId((String) only.getValue());
                 }
-                if ("$date".equals(only.getKey())) {
+                if ("$glDate".equals(only.getKey())) {
                     return Date.from(OffsetDateTime.parse((String) only.getValue()).toInstant());
                 }
-                if ("$numberDecimal".equals(only.getKey())) {
+                if ("$glDecimal".equals(only.getKey())) {
                     return new Decimal128(new BigDecimal((String) only.getValue()));
                 }
-                if ("$numberLong".equals(only.getKey())) {
+                if ("$glLong".equals(only.getKey())) {
                     return Long.parseLong((String) only.getValue());
                 }
-                if ("$numberInt".equals(only.getKey())) {
+                if ("$glInt".equals(only.getKey())) {
                     return Integer.parseInt((String) only.getValue());
                 }
-                if ("$numberDouble".equals(only.getKey())) {
+                if ("$glDouble".equals(only.getKey())) {
                     return Double.parseDouble((String) only.getValue());
                 }
             }
@@ -1174,13 +1174,13 @@ public class GLMongoAdapter implements GLDbAdapter {
 
     private static Object fromBson(Object value) {
         if (value instanceof ObjectId) {
-            return result("$oid", ((ObjectId) value).toHexString());
+            return result("$glOid", ((ObjectId) value).toHexString());
         }
         if (value instanceof Date) {
-            return result("$date", ((Date) value).toInstant().toString());
+            return result("$glDate", ((Date) value).toInstant().toString());
         }
         if (value instanceof Decimal128) {
-            return result("$numberDecimal", value.toString());
+            return result("$glDecimal", value.toString());
         }
         if (value instanceof Map) {
             Map<String, Object> map = new LinkedHashMap<>();

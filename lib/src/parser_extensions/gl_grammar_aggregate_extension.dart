@@ -217,7 +217,7 @@ extension GLGrammarAggregateExtension on GLParser {
   Object? _emptyValue(GLField field, GLAggregateFn fn) {
     if (fn.collects) return const <Object?>[];
     if (!fn.emptyIsZero) return null;
-    return valueKindOf(field.type.token) == GLValueKind.decimal ? {r'$numberDecimal': '0'} : 0;
+    return valueKindOf(field.type.token) == GLValueKind.decimal ? {r'$glDecimal': '0'} : 0;
   }
 
   GLGroupKey _keyOf(GLField field, String? sourcePath, String? trunc, String? part, GLTypeDefinition entity,

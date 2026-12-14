@@ -75,7 +75,7 @@ class CommandContractTest {
         is Number -> BigDecimal(value.toString()).stripTrailingZeros()
         is List<*> -> value.map(::comparable)
         is Map<*, *> ->
-            if (value.size == 1 && value.containsKey("\$numberLong")) comparable((value["\$numberLong"] as String).toLong())
+            if (value.size == 1 && value.containsKey("\$glLong")) comparable((value["\$glLong"] as String).toLong())
             else value.entries.associate { it.key to comparable(it.value) }
         else -> value
     }

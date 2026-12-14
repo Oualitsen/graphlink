@@ -160,7 +160,7 @@ class ErrorsTest {
     void aMalformedTagSentToTheAdapterIsAnInvalidArgument() {
         java.util.Map<String, Object> command = new java.util.LinkedHashMap<>();
         command.put("find", "x");
-        command.put("filter", Collections.singletonMap("at", Collections.singletonMap("$date", Collections.singletonMap("x", 1))));
+        command.put("filter", Collections.singletonMap("at", Collections.singletonMap("$glDate", Collections.singletonMap("x", 1))));
         GLDbException error = assertThrows(GLDbException.class,
                 () -> new dev.graphlink.data.users.adapters.GLMongoAdapter(database).execute(command));
         assertEquals(GLDbErrorKind.INVALID_ARGUMENT, error.getKind());

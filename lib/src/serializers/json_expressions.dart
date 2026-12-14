@@ -89,7 +89,7 @@ mixin JsonExpressions on GLSerializer {
 
   String flatEnd(Iterable<GLField> fields) => flatStart(fields).isEmpty ? '' : ')';
 
-  /// Writes a value with its Extended JSON tag through the generated store runtime.
+  /// Writes a value with its GraphLink value tag through the generated store runtime.
   String writeTagged(GLStoreTag tag, String value) => 'GLStore.${tag.write}($value)';
 
   /// Reads a tagged value back to its JSON value through the generated store runtime.

@@ -9,7 +9,7 @@ import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.da
 import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 
-const _taggedValues = {r'$oid', r'$date', r'$numberDecimal', r'$numberLong', r'$numberInt', r'$numberDouble'};
+const _taggedValues = {r'$glOid', r'$glDate', r'$glDecimal', r'$glLong', r'$glInt', r'$glDouble'};
 const _strings = {'String', 'ID'};
 const _slotTags = {
   GLValueKind.int32: GLStoreTag.whole,
@@ -51,7 +51,7 @@ extension GLGrammarNativeWriteTypesExtension on GLParser {
     return check.slotTags;
   }
 
-  /// The update with every number literal written as the tag of its field (`$numberInt`, `$numberLong`, `$numberDouble`),
+  /// The update with every number literal written as the tag of its field (`$glInt`, `$glLong`, `$glDouble`),
   /// so that every language stores the same BSON type, whatever a driver picks for a bare number.
   Object? tagNumberLiterals(GLField field, GLTypeDefinition entity, Object? update) =>
       _NativeWriteTypes(this, field, entity, (message) => throw StateError(message)).tagged(update);
@@ -227,9 +227,9 @@ class _NativeWriteTypes {
     if (type.isList) return value is List ? [for (final element in value) _tag(element, type.inlineType)] : value;
     final token = type.firstType.token;
     final kind = _kindOf(type);
-    if (value is int && kind == GLValueKind.int64) return {r'$numberLong': value.toString()};
-    if (value is int && kind == GLValueKind.int32) return {r'$numberInt': value.toString()};
-    if (value is num && kind == GLValueKind.real) return {r'$numberDouble': value.toString()};
+    if (value is int && kind == GLValueKind.int64) return {r'$glLong': value.toString()};
+    if (value is int && kind == GLValueKind.int32) return {r'$glInt': value.toString()};
+    if (value is num && kind == GLValueKind.real) return {r'$glDouble': value.toString()};
     final embedded = grammar.types[token];
     if (value is Map && embedded != null && !_isExpression(value)) {
       return {
@@ -420,23 +420,23 @@ class _NativeWriteTypes {
     final kind = _kindOf(type);
     switch (kind) {
       case GLValueKind.int32:
-        if (value is Map && value.containsKey(r'$numberInt')) return null;
+        if (value is Map && value.containsKey(r'$glInt')) return null;
         if (value is! int) return 'a whole number is expected, got ${_kind(value)}';
         return value >= -2147483648 && value <= 2147483647
             ? null
             : '$value does not fit 32 bits: declare the field as Long, or write a number between -2147483648 and 2147483647';
       case GLValueKind.int64:
-        if (value is Map && value.containsKey(r'$numberLong')) return null;
+        if (value is Map && value.containsKey(r'$glLong')) return null;
         return value is int ? null : 'a whole number is expected, got ${_kind(value)}';
       case GLValueKind.real:
-        if (value is Map && value.containsKey(r'$numberDouble')) return null;
+        if (value is Map && value.containsKey(r'$glDouble')) return null;
         return value is num ? null : 'a number is expected, got ${_kind(value)}';
       case GLValueKind.decimal:
-        return value is Map && value.containsKey(r'$numberDecimal')
+        return value is Map && value.containsKey(r'$glDecimal')
             ? null
-            : 'a decimal is expected, written {"\$numberDecimal": "..."}, got ${_kind(value)}';
+            : 'a decimal is expected, written {"\$glDecimal": "..."}, got ${_kind(value)}';
       case GLValueKind.objectId:
-        return value is Map && value.containsKey(r'$oid') ? null : 'an object id is expected, written {"\$oid": "..."}, got ${_kind(value)}';
+        return value is Map && value.containsKey(r'$glOid') ? null : 'an object id is expected, written {"\$glOid": "..."}, got ${_kind(value)}';
       case GLValueKind.text:
         return value is String ? null : 'a string is expected, got ${_kind(value)}';
       case GLValueKind.boolean:
@@ -453,8 +453,8 @@ class _NativeWriteTypes {
       if (value is! String) return 'an enum value is expected, got ${_kind(value)}';
       return enumeration.values.any((v) => v.wireName == value) ? null : "'$value' is not a value of $token";
     }
-    if (_isDate(token) && !(value is Map && value.containsKey(r'$date'))) {
-      return 'a date is expected, written {"\$date": ...}, got ${_kind(value)}';
+    if (_isDate(token) && !(value is Map && value.containsKey(r'$glDate'))) {
+      return 'a date is expected, written {"\$glDate": ...}, got ${_kind(value)}';
     }
     final embedded = grammar.types[token];
     if (embedded != null) return _document(value, embedded, expression);

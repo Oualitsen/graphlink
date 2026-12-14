@@ -356,7 +356,7 @@ extend type Mutation {
   hit(filter: CounterFilter!, patch: CounterPatch!): Counter @glData(entity: "Counter")
   saveCounter(filter: CounterFilter!, patch: CounterPatch!): GLUpsertResult! @glData(entity: "Counter")
   setCounterHits(id: Int!): GLUpdateResult! @glData(entity: "Counter", native: """
-    { "update": "counters", "updates": [ { "q": { "_id": {"$gl": "id"} }, "u": { "$set": { "hits": {"$numberLong": "5"} } } } ] }
+    { "update": "counters", "updates": [ { "q": { "_id": {"$gl": "id"} }, "u": { "$set": { "hits": {"$glLong": "5"} } } } ] }
   """)
   setCounterHitsLiteral(id: Int!): GLUpdateResult! @glData(entity: "Counter", native: """
     { "update": "counters", "updates": [ { "q": { "_id": {"$gl": "id"} }, "u": { "$set": { "hits": 5 } } } ] }

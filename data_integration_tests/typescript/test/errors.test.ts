@@ -135,7 +135,7 @@ describe('errors', () => {
   });
 
   test('a malformed tag sent to the adapter is an invalid argument', async () => {
-    const error = await failure(new GLMongoAdapter(database).execute({ find: 'x', filter: { at: { $date: { x: 1 } } } }));
+    const error = await failure(new GLMongoAdapter(database).execute({ find: 'x', filter: { at: { $glDate: { x: 1 } } } }));
     expect(error).toBeInstanceOf(GLDbException);
     expect((error as GLDbException).kind).toBe(GLDbErrorKind.INVALID_ARGUMENT);
   });

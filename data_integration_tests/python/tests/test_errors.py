@@ -127,7 +127,7 @@ class ErrorsTest(unittest.TestCase):
 
     def test_a_malformed_tag_sent_to_the_adapter_is_an_invalid_argument(self):
         with self.assertRaises(GLDbException) as raised:
-            GLMongoAdapter(self.database).execute({"find": "x", "filter": {"at": {"$date": {"x": 1}}}})
+            GLMongoAdapter(self.database).execute({"find": "x", "filter": {"at": {"$glDate": {"x": 1}}}})
         self.assertEqual(GLDbErrorKind.INVALID_ARGUMENT, raised.exception.kind)
 
     def seed_taken(self):

@@ -7,7 +7,7 @@ export { GLDbErrorKind, GLDbException };
 type Doc = Record<string, unknown>;
 
 /**
- * Runs a command and returns its result. Values that JSON lacks are Extended JSON tags, such as {"$oid": "..."}.
+ * Runs a command and returns its result. Values that JSON lacks are GraphLink value tags, such as {"$glOid": "..."}.
  * A command written in the schema arrives as {"native": <command>} in MongoDB's own words; an adapter you write must
  * handle it too. find and aggregate return {"documents": [...]}, distinct {"values": [...]}, count {"n": ...}, update
  * {"matched", "modified", "upsertedId"}, delete {"deleted"} and findAndModify {"document"}.
@@ -116,7 +116,7 @@ function* equalities(filter: Doc | null): Generator<string> {
       for (const part of value as Doc[]) yield* equalities(part);
     } else if (!key.startsWith('$')) {
       const names = isDoc(value) ? Object.keys(value) : [];
-      const tag = names.length === 1 && ['$oid', '$date', '$numberDecimal', '$numberLong', '$numberInt', '$numberDouble'].includes(names[0]);
+      const tag = names.length === 1 && ['$glOid', '$glDate', '$glDecimal', '$glLong', '$glInt', '$glDouble'].includes(names[0]);
       const operators = !tag && names.length > 0 && names.every((name) => name.startsWith('$'));
       if (!operators || ((value as Doc)['$eq'] ?? null) !== null) yield key;
     }
@@ -749,18 +749,18 @@ function toBson(value: unknown): unknown {
   const entries = Object.entries(value as Doc);
   if (entries.length === 1) {
     const [tag, content] = entries[0];
-    if (tag === '$oid') return new ObjectId(content as string);
-    if (tag === '$date') {
+    if (tag === '$glOid') return new ObjectId(content as string);
+    if (tag === '$glDate') {
       const date = new Date(content as string);
       if (Number.isNaN(date.getTime())) {
         throw new GLDbException(`Expected a date as RFC 3339 with an offset, got "${content}"`);
       }
       return date;
     }
-    if (tag === '$numberDecimal') return Decimal128.fromString(content as string);
-    if (tag === '$numberLong') return Long.fromString(content as string);
-    if (tag === '$numberInt') return new Int32(Number(content));
-    if (tag === '$numberDouble') return new Double(Number(content));
+    if (tag === '$glDecimal') return Decimal128.fromString(content as string);
+    if (tag === '$glLong') return Long.fromString(content as string);
+    if (tag === '$glInt') return new Int32(Number(content));
+    if (tag === '$glDouble') return new Double(Number(content));
   }
   return Object.fromEntries(entries.map(([key, inner]) => [key, toBson(inner)]));
 }
@@ -770,10 +770,10 @@ function plainId(id: unknown): unknown {
 }
 
 function fromBson(value: unknown): unknown {
-  if (value instanceof ObjectId) return { $oid: value.toHexString() };
-  if (value instanceof Date) return { $date: value.toISOString().replace('.000Z', 'Z') };
-  if (value instanceof Decimal128) return { $numberDecimal: value.toString() };
-  if (value instanceof Long) return { $numberLong: value.toString() };
+  if (value instanceof ObjectId) return { $glOid: value.toHexString() };
+  if (value instanceof Date) return { $glDate: value.toISOString().replace('.000Z', 'Z') };
+  if (value instanceof Decimal128) return { $glDecimal: value.toString() };
+  if (value instanceof Long) return { $glLong: value.toString() };
   if (value instanceof Int32 || value instanceof Double) return value.value;
   if (Array.isArray(value)) return value.map(fromBson);
   if (value !== null && typeof value === 'object') {

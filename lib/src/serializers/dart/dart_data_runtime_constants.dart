@@ -4,7 +4,7 @@ import 'graph_link_store.dart';
 
 export 'graph_link_store.dart' show GLDbErrorKind, GLDbException;
 
-/// Runs a command and returns its result. Values that JSON lacks are Extended JSON tags, such as {"$oid": "..."}.
+/// Runs a command and returns its result. Values that JSON lacks are GraphLink value tags, such as {"$glOid": "..."}.
 /// A command written in the schema arrives as {"native": <command>} in MongoDB's own words; an adapter you write must
 /// handle it too. find and aggregate return {"documents": [...]}, distinct {"values": [...]}, count {"n": ...}, update
 /// {"matched", "modified", "upsertedId"}, delete {"deleted"} and findAndModify {"document"}.
@@ -91,7 +91,7 @@ class GLDbBinder {
         }
       } else if (!entry.key.startsWith(r'$')) {
         final value = entry.value;
-        final tag = value is Map && value.length == 1 && const {r'$oid', r'$date', r'$numberDecimal', r'$numberLong', r'$numberInt', r'$numberDouble'}.contains(value.keys.first);
+        final tag = value is Map && value.length == 1 && const {r'$glOid', r'$glDate', r'$glDecimal', r'$glLong', r'$glInt', r'$glDouble'}.contains(value.keys.first);
         final operators = value is Map && !tag && value.isNotEmpty && value.keys.every((key) => (key as String).startsWith(r'$'));
         if (!operators || value.containsKey(r'$eq') && value[r'$eq'] != null) yield entry.key;
       }
@@ -755,20 +755,20 @@ Object? _toBson(Object? value) {
   if (value.length == 1) {
     final tag = value.keys.first;
     final content = value.values.first;
-    if (tag == r'$oid') return ObjectId.fromHexString(content as String);
-    if (tag == r'$date') return DateTime.parse(content as String).toUtc();
-    if (tag == r'$numberDecimal') return Decimal.parse(content as String);
-    if (tag == r'$numberLong') return Int64.parseInt(content as String);
-    if (tag == r'$numberInt') return int.parse(content as String);
-    if (tag == r'$numberDouble') return double.parse(content as String);
+    if (tag == r'$glOid') return ObjectId.fromHexString(content as String);
+    if (tag == r'$glDate') return DateTime.parse(content as String).toUtc();
+    if (tag == r'$glDecimal') return Decimal.parse(content as String);
+    if (tag == r'$glLong') return Int64.parseInt(content as String);
+    if (tag == r'$glInt') return int.parse(content as String);
+    if (tag == r'$glDouble') return double.parse(content as String);
   }
   return <String, dynamic>{for (final entry in value.entries) entry.key as String: _toBson(entry.value)};
 }
 
 Object? _fromBson(Object? value) {
-  if (value is ObjectId) return {r'$oid': value.oid};
-  if (value is DateTime) return {r'$date': value.toUtc().toIso8601String().replaceFirst('.000Z', 'Z')};
-  if (value is Decimal) return {r'$numberDecimal': value.toString()};
+  if (value is ObjectId) return {r'$glOid': value.oid};
+  if (value is DateTime) return {r'$glDate': value.toUtc().toIso8601String().replaceFirst('.000Z', 'Z')};
+  if (value is Decimal) return {r'$glDecimal': value.toString()};
   if (value is Int64) return value.toInt();
   if (value is List) return [for (final item in value) _fromBson(item)];
   if (value is Map) return <String, dynamic>{for (final entry in value.entries) entry.key as String: _fromBson(entry.value)};

@@ -131,14 +131,14 @@ class StoreSerializationTest {
         }
         if (value instanceof Map) {
             Map<?, ?> map = (Map<?, ?>) value;
-            if (map.size() == 1 && map.get("$numberLong") instanceof String) {
-                return Long.parseLong((String) map.get("$numberLong"));
+            if (map.size() == 1 && map.get("$glLong") instanceof String) {
+                return Long.parseLong((String) map.get("$glLong"));
             }
-            if (map.size() == 1 && map.get("$numberInt") instanceof String) {
-                return Long.parseLong((String) map.get("$numberInt"));
+            if (map.size() == 1 && map.get("$glInt") instanceof String) {
+                return Long.parseLong((String) map.get("$glInt"));
             }
-            if (map.size() == 1 && map.get("$numberDouble") instanceof String) {
-                return Double.parseDouble((String) map.get("$numberDouble"));
+            if (map.size() == 1 && map.get("$glDouble") instanceof String) {
+                return Double.parseDouble((String) map.get("$glDouble"));
             }
             Map<Object, Object> result = new LinkedHashMap<>();
             for (Map.Entry<?, ?> entry : map.entrySet()) {

@@ -176,7 +176,7 @@ void main() {
 
     test('a long beyond the double precision reads exactly', () async {
       await insert(db, 'counters', [
-        {'_id': 1, 'hits': {'\$numberLong': '9007199254740993'}}
+        {'_id': 1, 'hits': {'\$glLong': '9007199254740993'}}
       ]);
       final counter = await complexClient.queries.findCounter(filter: const complex.CounterFilter(id: 1));
       expect(counter?.hits, 9007199254740993);
@@ -252,7 +252,7 @@ void main() {
 
     test('an int beyond 32 bits in the store is DECODE', () async {
       await insert(db, 'Product', [
-        {'_id': 'p', 'title': 't', 'price': {'\$numberDecimal': '1.00'}, 'stock': {'\$numberLong': '3000000000'}}
+        {'_id': 'p', 'title': 't', 'price': {'\$glDecimal': '1.00'}, 'stock': {'\$glLong': '3000000000'}}
       ]);
       await expectLater(
           complexClient.queries.findProduct(filter: const complex.ProductFilter(sku: 'p')),
