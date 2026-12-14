@@ -260,6 +260,12 @@ final months = await db.queries.revenueByMonth(options: GLRevenueByMonthOptions(
   `"db": { "store": "long", "epoch": "millis" }` (or `"seconds"`). Such a scalar is written as a 64-bit integer in every
   language (`"int"` as 32 bits, `"double"` as a double), and a value another program stored as an int32 or a double is
   cut too.
+- A scalar stored as a number (`"store"`: `int`, `long`, `double` or `decimal`, or no `db` and `"jsonType": "Int"` /
+  `"Double"`) works like `Int`, `Long`, `Float` and `BigDecimal` everywhere: range filters, sort, `min` / `max`, `inc` /
+  `mul`, `SUM`, `AVG`, `STD_DEV_*`. A `SUM` field is typed as the scalar or as the built-in of its kind (`Long`, `Float`,
+  `BigDecimal`); `AVG` and `STD_DEV_*` stay `Float` (`BigDecimal` for a decimal). A time scalar (`epoch`) keeps its date cuts
+  and takes no `SUM`. `"ordered"` is only for a scalar that is neither a number nor a date (a `string` store that sorts);
+  `"ordered": false` on a number or date store is refused.
 - A filter of the result type (`@glFilter(entity: "CustomerRevenue")`) runs after the grouping, like `HAVING`.
 - Grouped results take `sort`, `skip` and `limit` options. Nothing matching gives an empty list, or for a result with no
   key one row: counts and sums `0`, collections empty, the others `null`.
@@ -320,11 +326,14 @@ written to an embedded field needs the embedded type's required fields). A null 
 that names no stored field stays allowed.
 
 A number written in a native command is stored as the BSON type of its field in every language: `glink` rewrites a literal on
-an `Int` field to `{"$numberInt": "5"}`, on a `Long` field to `{"$numberLong": "5"}` and on a `Float` field to
-`{"$numberDouble": "5"}`, in `$set`, `$setOnInsert`, `$min`, `$max`, `$inc`, `$mul`, `$push`, `$addToSet`, `$pullAll`, in an
-embedded document and in the literals of a pipeline update. A literal beyond 32 bits on an `Int` field is refused. Write the
-tag yourself when you prefer; both are the same. An expression, a filter and a field of another type are left as written.
-In TypeScript an integer literal beyond 2^53 is rounded; write it as `{"$numberLong": "..."}`.
+a field stored as a 32-bit integer (an `Int`, or a scalar whose `db.store` is `int`) to `{"$numberInt": "5"}`, on a 64-bit
+one (a `Long`, a scalar stored as `long`, or a scalar with `"jsonType": "Int"` and no `db`) to `{"$numberLong": "5"}`, and on
+a double (a `Float`, or a scalar stored as `double`) to `{"$numberDouble": "5"}`, in `$set`, `$setOnInsert`, `$min`, `$max`,
+`$inc`, `$mul`, `$push`, `$addToSet`, `$pullAll`, in an embedded document and in the literals of a pipeline update. A literal
+beyond 32 bits on a 32-bit field is refused. A decimal field (a `BigDecimal`, or a scalar stored as `decimal`) needs
+`{"$numberDecimal": "12.5"}`, an object id scalar needs `{"$oid": "..."}`, and a bare number or string is refused there.
+Write the tag yourself when you prefer; both are the same. An expression, a filter and a key that names no stored field are
+left as written. In TypeScript an integer literal beyond 2^53 is rounded; write it as `{"$numberLong": "..."}`.
 The bare equalities of an upsert filter are tagged the same way, because an upsert copies them into the inserted document.
 
 An argument is stored by the type of the field it is written to: an `Int` argument written to a `Long` field is a 64-bit

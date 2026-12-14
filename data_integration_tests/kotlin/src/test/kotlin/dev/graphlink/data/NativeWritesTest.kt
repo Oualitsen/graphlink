@@ -196,6 +196,15 @@ class NativeWritesTest {
     }
 
     @Test
+    fun aNumberLiteralOnAScalarStoredAsANumberIsStoredInItsDeclaredType() = io {
+        val timers = database.getCollection("timers", Document::class.java)
+        timers.insertOne(Document())
+        client.mutations.resetDeadlines()
+        assertEquals(1L, timers.countDocuments(Document("deadline", Document("\$type", "long"))))
+        assertEquals(86400000L, (timers.find().first()["deadline"] as Number).toLong())
+    }
+
+    @Test
     fun aNativeDeleteWithALiteralNullDeletesOnlyTheMatchingDocuments() = io {
         orders.updateOne(Document("_id", firstId), Document("\$set", Document("paidAt", date(AT))))
         assertEquals(1L, client.mutations.purgeUnpaid(OrderStatus.NEW).deleted)

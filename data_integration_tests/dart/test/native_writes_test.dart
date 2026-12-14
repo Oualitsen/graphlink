@@ -174,6 +174,14 @@ void main() {
     expect(after['status'], 'DONE');
   });
 
+  test('a number literal on a scalar stored as a number is stored in its declared type', () async {
+    final timers = db.collection('timers');
+    await timers.insertOne({});
+    await client.mutations.resetDeadlines();
+    expect(await timers.count({'deadline': {r'$type': 'long'}}), 1);
+    expect((await stored(db, 'timers', {}))['deadline'].toString(), '86400000');
+  });
+
   test('a native delete with a literal null deletes only the matching documents', () async {
     await db.collection('orders').updateOne({'_id': first}, {r'$set': {'paidAt': DateTime.parse(at)}});
     expect((await client.mutations.purgeUnpaid(status: OrderStatus.new_)).deleted, 1);

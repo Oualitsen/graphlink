@@ -13,6 +13,7 @@ from clients.complex.client.graph_link_data import GLDbErrorKind as ComplexKind,
 from clients.complex.client.graph_link_store import GLStore as ComplexStore
 from clients.complex.inputs.counter_filter import CounterFilter
 from clients.complex.inputs.counter_input import CounterInput
+from clients.complex.inputs.tally_input import TallyInput
 from clients.complex.inputs.counter_patch import CounterPatch
 from clients.complex.inputs.customer_filter import CustomerFilter
 from clients.complex.inputs.customer_input import CustomerInput
@@ -193,6 +194,10 @@ class EdgeCasesTest(unittest.TestCase):
         self.complex.mutations.save_counter(CounterFilter(id=4), CounterPatch(hits=7))
         self.assertEqual(1, self.database["counters"].count_documents({"_id": 3, "hits": {"$type": "long"}}))
         self.assertEqual(1, self.database["counters"].count_documents({"_id": 4, "hits": {"$type": "long"}}))
+
+    def test_a_scalar_with_an_int_json_type_is_stored_as_a_64_bit_integer(self):
+        self.complex.mutations.create_tally(TallyInput(id=1, n=5))
+        self.assertEqual(1, self.database["tallies"].count_documents({"_id": 1, "n": {"$type": "long"}}))
 
     def test_a_long_written_in_a_native_command_is_stored_as_a_64_bit_integer(self):
         self.complex.mutations.create_counter(CounterInput(id=3, hits=1))

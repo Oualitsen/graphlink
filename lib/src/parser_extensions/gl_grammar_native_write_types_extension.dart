@@ -9,9 +9,13 @@ import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.da
 import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 
-const _numbers = {'Int', 'Long', 'Float'};
 const _taggedValues = {r'$oid', r'$date', r'$numberDecimal', r'$numberLong', r'$numberInt', r'$numberDouble'};
 const _strings = {'String', 'ID'};
+const _slotTags = {
+  GLValueKind.int32: GLStoreTag.whole,
+  GLValueKind.int64: GLStoreTag.wide,
+  GLValueKind.real: GLStoreTag.real,
+};
 final _positionalStep = RegExp(r'^(\d+|\$|\$\[[A-Za-z0-9]*\])$');
 
 class _Reach {
@@ -209,13 +213,23 @@ class _NativeWriteTypes {
     };
   }
 
+  GLValueKind? _kindOf(GLType type) => grammar.valueKindOf(type.firstType.token);
+
+  GLValueKind? _numberKind(GLType type) {
+    final kind = _kindOf(type);
+    return _slotTags.containsKey(kind) ? kind : null;
+  }
+
+  bool _isNumber(GLType type) => _kindOf(type)?.isNumber ?? false;
+
   Object? _tag(Object? value, GLType type) {
     if (value == null || _isSlot(value)) return value;
     if (type.isList) return value is List ? [for (final element in value) _tag(element, type.inlineType)] : value;
     final token = type.firstType.token;
-    if (value is int && token == 'Long') return {r'$numberLong': value.toString()};
-    if (value is int && token == 'Int') return {r'$numberInt': value.toString()};
-    if (value is num && token == 'Float') return {r'$numberDouble': value.toString()};
+    final kind = _kindOf(type);
+    if (value is int && kind == GLValueKind.int64) return {r'$numberLong': value.toString()};
+    if (value is int && kind == GLValueKind.int32) return {r'$numberInt': value.toString()};
+    if (value is num && kind == GLValueKind.real) return {r'$numberDouble': value.toString()};
     final embedded = grammar.types[token];
     if (value is Map && embedded != null && !_isExpression(value)) {
       return {
@@ -284,7 +298,7 @@ class _NativeWriteTypes {
       case r'$inc':
       case r'$mul':
         _eachKey(value, (path, target, one) {
-          if (target.element || target.field.type.isList || !_numbers.contains(target.type.firstType.token)) {
+          if (target.element || target.field.type.isList || !_isNumber(target.type)) {
             fail("'$path' is ${target.label}, which is not a number: $name needs a number field");
           }
           _value(one, target.type, target.label, path, expression: false);
@@ -403,18 +417,37 @@ class _NativeWriteTypes {
           ? null
           : 'a string is expected, got ${_kind(value)}';
     }
-    if (token == 'Long' && value is Map && value.containsKey(r'$numberLong')) return null;
-    if (token == 'Int' && value is Map && value.containsKey(r'$numberInt')) return null;
-    if (token == 'Float' && value is Map && value.containsKey(r'$numberDouble')) return null;
-    if (token == 'Int') {
-      if (value is! int) return 'a whole number is expected, got ${_kind(value)}';
-      return value >= -2147483648 && value <= 2147483647
-          ? null
-          : '$value does not fit 32 bits: declare the field as Long, or write a number between -2147483648 and 2147483647';
+    final kind = _kindOf(type);
+    switch (kind) {
+      case GLValueKind.int32:
+        if (value is Map && value.containsKey(r'$numberInt')) return null;
+        if (value is! int) return 'a whole number is expected, got ${_kind(value)}';
+        return value >= -2147483648 && value <= 2147483647
+            ? null
+            : '$value does not fit 32 bits: declare the field as Long, or write a number between -2147483648 and 2147483647';
+      case GLValueKind.int64:
+        if (value is Map && value.containsKey(r'$numberLong')) return null;
+        return value is int ? null : 'a whole number is expected, got ${_kind(value)}';
+      case GLValueKind.real:
+        if (value is Map && value.containsKey(r'$numberDouble')) return null;
+        return value is num ? null : 'a number is expected, got ${_kind(value)}';
+      case GLValueKind.decimal:
+        return value is Map && value.containsKey(r'$numberDecimal')
+            ? null
+            : 'a decimal is expected, written {"\$numberDecimal": "..."}, got ${_kind(value)}';
+      case GLValueKind.objectId:
+        return value is Map && value.containsKey(r'$oid') ? null : 'an object id is expected, written {"\$oid": "..."}, got ${_kind(value)}';
+      case GLValueKind.text:
+        return value is String ? null : 'a string is expected, got ${_kind(value)}';
+      case GLValueKind.boolean:
+        return value is bool ? null : 'a boolean is expected, got ${_kind(value)}';
+      case GLValueKind.document:
+        return value is Map ? null : 'an object is expected, got ${_kind(value)}';
+      case GLValueKind.list:
+        return value is List ? null : 'a list is expected, got ${_kind(value)}';
+      default:
+        break;
     }
-    if (token == 'Long') return value is int ? null : 'a whole number is expected, got ${_kind(value)}';
-    if (token == 'Float') return value is num ? null : 'a number is expected, got ${_kind(value)}';
-    if (token == 'Boolean') return value is bool ? null : 'a boolean is expected, got ${_kind(value)}';
     final enumeration = grammar.enums[token];
     if (enumeration != null) {
       if (value is! String) return 'an enum value is expected, got ${_kind(value)}';
@@ -429,9 +462,9 @@ class _NativeWriteTypes {
   }
 
   bool _isDate(String token) {
-    final store = grammar.scalarCodecs[token]?.db?.store;
-    if (store != null) return store == 'dateTime' || store == 'date';
-    return token == 'DateTime' && grammar.scalars.containsKey(token);
+    if (!grammar.scalars.containsKey(token)) return false;
+    final kind = grammar.valueKindOf(token);
+    return kind == GLValueKind.dateTime || (kind == GLValueKind.isoDate && grammar.scalarCodecs[token]?.db != null);
   }
 
   String? _document(Object? value, GLTypeDefinition type, bool expression) {
@@ -471,23 +504,21 @@ class _NativeWriteTypes {
     if (name is! String || from == null) return;
     final target = to.firstType.token;
     final source = from.firstType.token;
-    if (!_numbers.contains(target) || !_numbers.contains(source)) return;
+    final targetKind = _numberKind(to);
+    final sourceKind = _numberKind(from);
+    if (targetKind == null || sourceKind == null) return;
     final previous = _slotTargets[name];
     if (previous != null && previous != target) {
       fail("the slot '$name' is written to a $previous and to a $target field, which store different number types: "
           'use one argument per field type');
     }
     _slotTargets[name] = target;
-    if (source == target) return;
+    if (sourceKind == targetKind) return;
     if (name.contains('.')) {
       fail("the slot '$name' is $source and is written to a $target field, which would store another number type: "
           'declare it as $target');
     }
-    slotTags[name] = target == 'Long'
-        ? GLStoreTag.wide
-        : target == 'Float'
-            ? GLStoreTag.real
-            : GLStoreTag.whole;
+    slotTags[name] = _slotTags[targetKind]!;
   }
 
   /// Whether a value of type [from] can be stored in a field of type [to]. A [strict] fit keeps the number type, for the
@@ -502,9 +533,13 @@ class _NativeWriteTypes {
     final b = to.firstType.token;
     if (a == b) return true;
     if (_strings.contains(a) && _strings.contains(b)) return true;
-    if (strict && _numbers.contains(a) && _numbers.contains(b)) return false;
-    if (a == 'Int' && (b == 'Long' || b == 'Float')) return true;
-    if (a == 'Long' && b == 'Float') return true;
+    final fromKind = _numberKind(from);
+    final toKind = _numberKind(to);
+    if (fromKind != null && toKind != null) {
+      if (fromKind == toKind) return true;
+      if (strict) return false;
+      return fromKind == GLValueKind.int32 || (fromKind == GLValueKind.int64 && toKind == GLValueKind.real);
+    }
     final input = grammar.inputs[a];
     final embedded = grammar.types[b];
     if (input == null || embedded == null || !visiting.add('$a>$b')) return false;

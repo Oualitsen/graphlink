@@ -38,6 +38,64 @@ const _tagsByStore = {
 
 const _numericTags = {GLStoreTag.real, GLStoreTag.whole, GLStoreTag.wide};
 
+/// What a value is in the store, whatever the scalar or built-in type that holds it.
+enum GLValueKind {
+  int32,
+  int64,
+  real,
+  decimal,
+  dateTime,
+  isoDate,
+  objectId,
+  text,
+  boolean,
+  document,
+  list;
+
+  bool get isNumber => this == int32 || this == int64 || this == real || this == decimal;
+}
+
+const _kindsByBuiltIn = {
+  'Int': GLValueKind.int32,
+  'Long': GLValueKind.int64,
+  'Float': GLValueKind.real,
+  'BigDecimal': GLValueKind.decimal,
+  'DateTime': GLValueKind.dateTime,
+  'Date': GLValueKind.isoDate,
+  'String': GLValueKind.text,
+  'ID': GLValueKind.text,
+  'Boolean': GLValueKind.boolean,
+};
+
+const _kindsByStore = {
+  'int': GLValueKind.int32,
+  'long': GLValueKind.int64,
+  'double': GLValueKind.real,
+  'decimal': GLValueKind.decimal,
+  'dateTime': GLValueKind.dateTime,
+  'date': GLValueKind.isoDate,
+  'objectId': GLValueKind.objectId,
+  'string': GLValueKind.text,
+  'bool': GLValueKind.boolean,
+  'document': GLValueKind.document,
+  'array': GLValueKind.list,
+};
+
+const _kindsByJsonType = {
+  'Int': GLValueKind.int64,
+  'Double': GLValueKind.real,
+  'String': GLValueKind.text,
+  'Bool': GLValueKind.boolean,
+  'Map': GLValueKind.document,
+  'List': GLValueKind.list,
+};
+
+const _tagsByKind = {
+  GLValueKind.int32: GLStoreTag.whole,
+  GLValueKind.int64: GLStoreTag.wide,
+  GLValueKind.real: GLStoreTag.real,
+};
+
 const _jsonTypeByStore = {
   'string': 'String',
   'int': 'Int',
@@ -85,15 +143,32 @@ extension GLGrammarStoreExtension on GLParser {
   /// Whether [def] gets `toStore` / `fromStore`, which accept only the values the schema declares.
   bool hasStoreForm(GLEnumDefinition def) => storeEnums.contains(def);
 
+  /// What a value of [token] is in the store: a custom scalar by its `db.store`, else its `jsonType`; built-ins by name.
+  /// Null for an enum, an embedded type, or a scalar with neither.
+  GLValueKind? valueKindOf(String token) {
+    final codec = scalarCodecs[token];
+    if (codec?.db != null) return _kindsByStore[codec!.db!.store];
+    final builtIn = _kindsByBuiltIn[token];
+    if (builtIn != null) return builtIn;
+    if (!scalars.containsKey(token)) return null;
+    return _kindsByJsonType[codec?.jsonType];
+  }
+
+  /// Whether range filters, sort and `min` / `max` apply to [token]: numbers, dates, and what `db.ordered` declares.
+  bool isOrderedToken(String token) {
+    final kind = valueKindOf(token);
+    if (kind != null && (kind.isNumber || kind == GLValueKind.dateTime || kind == GLValueKind.isoDate)) return true;
+    return scalarCodecs[token]?.db?.ordered ?? false;
+  }
+
   /// The tag of [field]'s values (of its elements, for a list), or null when they are stored as their JSON value.
   GLStoreTag? storeTagOf(GLField field) {
     final token = field.type.firstType.token;
     if (field.hasDirective(glId) && token == 'ID') return GLStoreTag.objectId;
     final db = scalarCodecs[token]?.db;
     if (db != null) return _tagsByStore[db.store];
-    if (token == 'Float') return GLStoreTag.real;
-    if (token == 'Int') return GLStoreTag.whole;
-    if (token == 'Long') return GLStoreTag.wide;
+    final numeric = _tagsByKind[valueKindOf(token)];
+    if (numeric != null) return numeric;
     return scalars.containsKey(token) ? _builtInTags[token] : null;
   }
 

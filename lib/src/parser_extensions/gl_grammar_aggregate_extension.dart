@@ -1,3 +1,4 @@
+import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/exceptions/parse_exception.dart';
 import 'package:graphlink/src/model/built_in_dirctive_definitions.dart';
 import 'package:graphlink/src/model/gl_argument.dart';
@@ -7,7 +8,6 @@ import 'package:graphlink/src/model/gl_type.dart';
 import 'package:graphlink/src/model/gl_type_definition.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
-import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
@@ -217,7 +217,7 @@ extension GLGrammarAggregateExtension on GLParser {
   Object? _emptyValue(GLField field, GLAggregateFn fn) {
     if (fn.collects) return const <Object?>[];
     if (!fn.emptyIsZero) return null;
-    return field.type.token == 'BigDecimal' ? {r'$numberDecimal': '0'} : 0;
+    return valueKindOf(field.type.token) == GLValueKind.decimal ? {r'$numberDecimal': '0'} : 0;
   }
 
   GLGroupKey _keyOf(GLField field, String? sourcePath, String? trunc, String? part, GLTypeDefinition entity,
@@ -255,8 +255,8 @@ extension GLGrammarAggregateExtension on GLParser {
         break;
       case GLAggregateFn.sum:
         _requireNumeric(source, fn, sourcePath, fail);
-        _expectType(field, source.kind == _Kind.integer ? 'Long' : (source.kind == _Kind.float ? 'Float' : 'BigDecimal'), fail,
-            nullable: false);
+        final builtIn = source.kind == _Kind.integer ? 'Long' : (source.kind == _Kind.float ? 'Float' : 'BigDecimal');
+        _expectType(field, null, fail, anyOf: {builtIn, if (_isScalar(source.token)) source.token}.toList(), nullable: false);
         break;
       case GLAggregateFn.avg:
         _requireNumeric(source, fn, sourcePath, fail);
@@ -289,7 +289,7 @@ extension GLGrammarAggregateExtension on GLParser {
       source.numeric ||
       source.kind == _Kind.time ||
       source.kind == _Kind.text ||
-      (source.kind == _Kind.other && isOrderedType(source.token));
+      (source.kind == _Kind.other && isOrderedToken(source.token));
 
   /// [token], or one of [anyOf], as a plain value; [nullable] null accepts both.
   void _expectType(GLField field, String? token, Never Function(String) fail,
@@ -336,18 +336,17 @@ extension GLGrammarAggregateExtension on GLParser {
   _Kind _kindOf(String token, GLDateForm? form) {
     if (form != null) return _Kind.time;
     if (enums.containsKey(token)) return _Kind.enumeration;
-    switch (token) {
-      case 'String':
-      case 'ID':
+    switch (valueKindOf(token)) {
+      case GLValueKind.text:
         return _Kind.text;
-      case 'Boolean':
+      case GLValueKind.boolean:
         return _Kind.boolean;
-      case 'Int':
-      case 'Long':
+      case GLValueKind.int32:
+      case GLValueKind.int64:
         return _Kind.integer;
-      case 'Float':
+      case GLValueKind.real:
         return _Kind.float;
-      case 'BigDecimal':
+      case GLValueKind.decimal:
         return _Kind.decimal;
       default:
         return _Kind.other;

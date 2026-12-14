@@ -6,7 +6,14 @@
   "typeMappings": {
     "DateTime": "string",
     "ID": "string",
-    "Long": "int64"
+    "Long": "int64",
+    "Millis": {
+      "type": "int64",
+      "db": {
+        "store": "long",
+        "epoch": "millis"
+      }
+    }
   },
   "outputDir": "clients/nativew",
   "mongodbConfig": {

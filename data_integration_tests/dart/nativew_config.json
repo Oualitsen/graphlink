@@ -4,7 +4,14 @@
     "../schema/native_writes_operations.graphql"
   ],
   "typeMappings": {
-    "DateTime": "String"
+    "DateTime": "String",
+    "Millis": {
+      "type": "int",
+      "db": {
+        "store": "long",
+        "epoch": "millis"
+      }
+    }
   },
   "outputDir": "lib/clients/nativew",
   "mongodbConfig": {

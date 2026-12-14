@@ -274,6 +274,12 @@ func TestEdgeCasesASmallLongIsStoredAsA64BitInteger(t *testing.T) {
 	equal(t, int64(1), e.count(t, "counters", bson.M{"_id": 4, "hits": bson.M{"$type": "long"}}))
 }
 
+func TestEdgeCasesAScalarWithAnIntJSONTypeIsStoredAsA64BitInteger(t *testing.T) {
+	e := edgeCases(t)
+	must[int](t)(e.complex.Mutations.CreateTally(ctx, complexdb.TallyInput{Id: 1, N: 5}))
+	equal(t, int64(1), e.count(t, "tallies", bson.M{"_id": 1, "n": bson.M{"$type": "long"}}))
+}
+
 func TestEdgeCasesALongWrittenInANativeCommandIsStoredAsA64BitInteger(t *testing.T) {
 	e := edgeCases(t)
 	must[int](t)(e.complex.Mutations.CreateCounter(ctx, complexdb.CounterInput{Id: 3, Hits: 1}))

@@ -165,6 +165,13 @@ class NativeWritesTest(unittest.TestCase):
         self.assertIsNone(stored["worker"])
         self.assertEqual("DONE", stored["status"])
 
+    def test_a_number_literal_on_a_scalar_stored_as_a_number_is_stored_in_its_declared_type(self):
+        timers = self.database["timers"]
+        timers.insert_one({})
+        self.mutations.reset_deadlines()
+        self.assertEqual(1, timers.count_documents({"deadline": {"$type": "long"}}))
+        self.assertEqual(86400000, timers.find_one({})["deadline"])
+
     def test_a_native_delete_with_a_literal_null_deletes_only_the_matching_documents(self):
         self.database["orders"].update_one({"_id": self.first}, {"$set": {"paidAt": date(AT)}})
         self.assertEqual(1, self.mutations.purge_unpaid(OrderStatus.NEW).deleted)

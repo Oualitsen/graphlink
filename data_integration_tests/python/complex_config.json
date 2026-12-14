@@ -29,7 +29,13 @@
       }
     },
     "ID": "str",
-    "Long": "int"
+    "Long": "int",
+    "Count": {
+      "type": "int",
+      "jsonType": "Int",
+      "toJson": "{}",
+      "fromJson": "{}"
+    }
   },
   "outputDir": "clients/complex",
   "mongodbConfig": {

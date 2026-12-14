@@ -9,6 +9,7 @@ mutation setFirstItem($id: ID!, $item: OrderItemInput!) { setFirstItem(id: $id, 
 mutation saveTotals($id: ID!, $total: Float) { saveTotals(id: $id, total: $total) { matched modified upsertedId } }
 mutation rename($id: ID!, $total: Float, $status: OrderStatus) { rename(id: $id, total: $total, status: $status) { matched modified } }
 mutation recompute($id: ID!, $total: Float) { recompute(id: $id, total: $total) { matched modified } }
+mutation resetDeadlines { resetDeadlines { matched modified } }
 mutation docUpdate($document: String!) { docUpdate(document: $document) { matched modified } }
 mutation docUpsert($document: String!, $decoded: String!) { docUpsert(document: $document, decoded: $decoded) { matched modified upsertedId } }
 mutation docDelete($document: String!) { docDelete(document: $document) { deleted } }

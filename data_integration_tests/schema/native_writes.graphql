@@ -1,4 +1,5 @@
 scalar DateTime
+scalar Millis
 
 enum OrderStatus { NEW PAID CANCELLED }
 enum Priority { LOW HIGH }
@@ -30,6 +31,11 @@ type Job @glEntity(name: "jobs") @glJson(toJson: true, fromJson: true) {
   worker: String
   orderId: ID
   order: Order @glResolved(by: ["orderId"])
+}
+
+type Timer @glEntity(name: "timers") @glJson(toJson: true, fromJson: true) {
+  id: ID! @glId
+  deadline: Millis
 }
 
 type JobState { status: JobStatus! }
@@ -117,6 +123,10 @@ extend type Mutation @glData(entity: "Order") {
   unassign(id: ID!, status: JobStatus): GLUpdateResult! @glData(entity: "Job", native: """
     { "update": "jobs", "updates": [ { "q": { "_id": {"$gl": "id"} },
         "u": { "$set": { "worker": null, "status": {"$gl": "status"} } } } ] }
+  """)
+
+  resetDeadlines: GLUpdateResult! @glData(entity: "Timer", native: """
+    { "update": "timers", "updates": [ { "q": { "deadline": null }, "u": { "$set": { "deadline": 86400000 } }, "multi": true } ] }
   """)
 
   docUpdate(document: String!): GLUpdateResult! @glData(entity: "Job", native: """

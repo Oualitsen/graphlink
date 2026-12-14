@@ -194,6 +194,11 @@ void main() {
       expect(await db.collection('counters').count({'_id': 4, 'hits': {'\$type': 'long'}}), 1);
     });
 
+    test('a scalar with an Int JSON type is stored as a 64-bit integer', () async {
+      await complexClient.mutations.createTally(document: const complex.TallyInput(id: 1, n: 5));
+      expect(await db.collection('tallies').count({'_id': 1, 'n': {'\$type': 'long'}}), 1);
+    });
+
     test('a Long written in a native command is stored as a 64-bit integer', () async {
       await complexClient.mutations.createCounter(document: const complex.CounterInput(id: 3, hits: 1));
       await complexClient.mutations.setCounterHits(id: 3);
