@@ -225,14 +225,13 @@ class DartDataSerializer {
     final name = _present(field);
     final type = field.type;
     final String value;
-    var key = _literal(operator == GLFilterOperator.isNull ? '' : grammar.store.dialect.filterOperator(operator));
+    var key = _literal(operator == GLFilterOperator.isNull ? grammar.store.dialect.isNullKey : grammar.store.dialect.filterOperator(operator));
     switch (operator) {
       case GLFilterOperator.isNull:
-        key = _utils.ternaryOp(
+        value = _utils.ternaryOp(
             condition: name,
-            positiveStatement: _literal(grammar.store.dialect.isNullOperator),
-            negativeStatement: _literal(grammar.store.dialect.isNotNullOperator));
-        value = 'null';
+            positiveStatement: '{${_literal(grammar.store.dialect.isNullCondition(true).keys.single)}: null}',
+            negativeStatement: '{${_literal(grammar.store.dialect.isNullCondition(false).keys.single)}: null}');
         break;
       case GLFilterOperator.size:
       case GLFilterOperator.regex:

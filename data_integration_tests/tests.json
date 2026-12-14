@@ -59,7 +59,10 @@
     "an upsert that inserts a document it cannot read back is refused",
     "a failed batch reports the ids it wrote",
     "pop returns null when nothing matches",
-    "renaming to the same value still returns the document"
+    "renaming to the same value still returns the document",
+    "isNull combines with ne",
+    "isNull combines with eq",
+    "an update with isNull and ne leaves the excluded document"
   ],
   "aggregate-hardening": [
     "a limit of zero returns no row",

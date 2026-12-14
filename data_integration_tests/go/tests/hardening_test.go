@@ -290,3 +290,33 @@ func TestHardeningRenamingToTheSameValueStillReturnsTheDocument(t *testing.T) {
 		t.Fatalf("expected bob, got %v", renamed)
 	}
 }
+
+func hSeedNames(t *testing.T, database *mongo.Database) {
+	t.Helper()
+	if _, err := database.Collection("users").DeleteMany(ctx, bson.M{}); err != nil {
+		t.Fatal(err)
+	}
+	missing := hRaw("x")
+	delete(missing, "user_name")
+	hInsert(t, database, hRaw("bob"), hRaw("ann"), hRaw(nil), missing)
+}
+
+func TestHardeningIsNullCombinesWithNe(t *testing.T) {
+	client, database := hardeningClient(t)
+	hSeedNames(t, database)
+	equalSlices(t, []string{"ann"}, userNames(t, client, db.UserFilter{NameFilter: &db.GlStringFilter{Ne: p("bob"), IsNull: p(false)}}))
+}
+
+func TestHardeningIsNullCombinesWithEq(t *testing.T) {
+	client, database := hardeningClient(t)
+	hSeedNames(t, database)
+	equalSlices(t, []string{}, userNames(t, client, db.UserFilter{NameFilter: &db.GlStringFilter{Eq: p("bob"), IsNull: p(true)}}))
+}
+
+func TestHardeningAnUpdateWithIsNullAndNeLeavesTheExcludedDocument(t *testing.T) {
+	client, database := hardeningClient(t)
+	hSeedNames(t, database)
+	must[db.GlUpdateResult](t)(client.Mutations.BanUsers(ctx,
+		db.UserFilter{NameFilter: &db.GlStringFilter{Ne: p("bob"), IsNull: p(false)}}, db.UserPatch{Status: p(db.UserStatusBanned)}))
+	equalSlices(t, []string{"ann"}, userNames(t, client, db.UserFilter{Status: p(db.UserStatusBanned)}))
+}

@@ -113,7 +113,8 @@ void main() {
       ]);
       expect([GLFilterMemberKind.and, GLFilterMemberKind.or, GLFilterMemberKind.not].map(dialect.logicalOperator),
           [r'$and', r'$or', r'$nor']);
-      expect([dialect.isNullOperator, dialect.isNotNullOperator], [r'$eq', r'$ne']);
+      expect(dialect.isNullKey, r'$not');
+      expect([dialect.isNullCondition(true), dialect.isNullCondition(false)], [{r'$ne': null}, {r'$eq': null}]);
       expect(dialect.elementMatch, r'$elemMatch');
     });
 

@@ -55,10 +55,11 @@ abstract class GLStoreDialect {
 
   String filterOperator(GLFilterOperator operator);
 
-  /// The operator that matches a missing or null value, and the one that matches a present one; both take null.
-  String get isNullOperator;
+  /// `isNull` gets a key of its own so it never replaces `eq` or `ne` on the same field.
+  String get isNullKey;
 
-  String get isNotNullOperator;
+  /// What `isNull: true` and `isNull: false` write under [isNullKey].
+  Map<String, Object?> isNullCondition(bool isNull);
 
   /// The name of `and`, `or` or `not`.
   String logicalOperator(GLFilterMemberKind kind);

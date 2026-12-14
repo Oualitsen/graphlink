@@ -245,4 +245,29 @@ class HardeningTest {
         assertNotNull(bob)
         assertEquals("bob", bob.name)
     }
+
+    private suspend fun seedNames() {
+        users.deleteMany(Document())
+        users.insertMany(listOf(raw("bob"), raw("ann"), raw(null), Document("status", "ACTIVE").append("tags", emptyList<String>())
+            .append("createdAt", java.util.Date(0))))
+    }
+
+    @Test
+    fun isNullCombinesWithNe() = io {
+        seedNames()
+        assertEquals(listOf<String?>("ann"), names(UserFilter(nameFilter = GlStringFilter(ne = "bob", isNull = false))))
+    }
+
+    @Test
+    fun isNullCombinesWithEq() = io {
+        seedNames()
+        assertEquals(emptyList<String?>(), names(UserFilter(nameFilter = GlStringFilter(eq = "bob", isNull = true))))
+    }
+
+    @Test
+    fun anUpdateWithIsNullAndNeLeavesTheExcludedDocument() = io {
+        seedNames()
+        client.mutations.banUsers(UserFilter(nameFilter = GlStringFilter(ne = "bob", isNull = false)), UserPatch(status = UserStatus.BANNED))
+        assertEquals(listOf<String?>("ann"), names(UserFilter(status = UserStatus.BANNED)))
+    }
 }

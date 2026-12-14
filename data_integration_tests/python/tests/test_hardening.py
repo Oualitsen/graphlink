@@ -207,5 +207,25 @@ class HardeningTest(unittest.TestCase):
         self.assertEqual("bob", self.client.mutations.rename_user(UserFilter(id=BOB), UserPatch(name="bob")).name)
 
 
+    def seed_names(self):
+        self.users.delete_many({})
+        missing = raw("x")
+        del missing["user_name"]
+        self.users.insert_many([raw("bob"), raw("ann"), raw(None), missing])
+
+    def test_is_null_combines_with_ne(self):
+        self.seed_names()
+        self.assertEqual(["ann"], self.names(UserFilter(name=GlStringFilter(ne="bob", is_null=False))))
+
+    def test_is_null_combines_with_eq(self):
+        self.seed_names()
+        self.assertEqual([], self.names(UserFilter(name=GlStringFilter(eq="bob", is_null=True))))
+
+    def test_an_update_with_is_null_and_ne_leaves_the_excluded_document(self):
+        self.seed_names()
+        self.client.mutations.ban_users(UserFilter(name=GlStringFilter(ne="bob", is_null=False)), UserPatch(status=UserStatus.BANNED))
+        self.assertEqual(["ann"], self.names(UserFilter(status=UserStatus.BANNED)))
+
+
 if __name__ == "__main__":
     unittest.main()

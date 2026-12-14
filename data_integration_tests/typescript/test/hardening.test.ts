@@ -203,4 +203,27 @@ describe('edge cases of reads and writes', () => {
   test('renaming to the same value still returns the document', async () => {
     expect((await client.mutations.renameUser({ id: BOB }, { name: 'bob' }))?.name).toBe('bob');
   });
+
+  const seedNames = async () => {
+    await users.deleteMany({});
+    const missing: Record<string, unknown> = raw('x');
+    delete missing.user_name;
+    await users.insertMany([raw('bob'), raw('ann'), raw(null), missing]);
+  };
+
+  test('isNull combines with ne', async () => {
+    await seedNames();
+    expect(await names({ name: { ne: 'bob', isNull: false } })).toEqual(['ann']);
+  });
+
+  test('isNull combines with eq', async () => {
+    await seedNames();
+    expect(await names({ name: { eq: 'bob', isNull: true } })).toEqual([]);
+  });
+
+  test('an update with isNull and ne leaves the excluded document', async () => {
+    await seedNames();
+    await client.mutations.banUsers({ name: { ne: 'bob', isNull: false } }, { status: UserStatus.Banned });
+    expect(await names({ status: UserStatus.Banned })).toEqual(['ann']);
+  });
 });

@@ -223,15 +223,15 @@ class GLMongoDialect extends GLStoreDialect {
 
   @override
   String filterOperator(GLFilterOperator operator) {
-    if (operator == GLFilterOperator.isNull) throw ArgumentError('isNull is written with isNullOperator or isNotNullOperator');
+    if (operator == GLFilterOperator.isNull) throw ArgumentError('isNull is written with isNullKey and isNullCondition');
     return operator == GLFilterOperator.regexOptions ? r'$options' : '\$${operator.memberName}';
   }
 
   @override
-  String get isNullOperator => r'$eq';
+  String get isNullKey => r'$not';
 
   @override
-  String get isNotNullOperator => r'$ne';
+  Map<String, Object?> isNullCondition(bool isNull) => isNull ? {r'$ne': null} : {r'$eq': null};
 
   /// MongoDB has no top level `$not`; `$nor` of one filter is its negation.
   @override

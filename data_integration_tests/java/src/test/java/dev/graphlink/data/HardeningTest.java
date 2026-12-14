@@ -310,4 +310,30 @@ class HardeningTest {
         assertNotNull(bob);
         assertEquals("bob", bob.getName());
     }
+
+    private static void seedNames() {
+        users.deleteMany(new Document());
+        users.insertMany(Arrays.asList(raw("bob"), raw("ann"), raw(null), new Document("status", "ACTIVE")
+                .append("tags", Collections.emptyList()).append("createdAt", new Date(0))));
+    }
+
+    @Test
+    void isNullCombinesWithNe() {
+        seedNames();
+        assertEquals(Collections.singletonList("ann"), names(new UserFilter().nameFilter(new GlStringFilter().ne("bob").isNull(false))));
+    }
+
+    @Test
+    void isNullCombinesWithEq() {
+        seedNames();
+        assertEquals(Collections.emptyList(), names(new UserFilter().nameFilter(new GlStringFilter().eq("bob").isNull(true))));
+    }
+
+    @Test
+    void anUpdateWithIsNullAndNeLeavesTheExcludedDocument() {
+        seedNames();
+        client.mutations.banUsers(new UserFilter().nameFilter(new GlStringFilter().ne("bob").isNull(false)),
+                new UserPatch().status(UserStatus.BANNED));
+        assertEquals(Collections.singletonList("ann"), names(new UserFilter().status(UserStatus.BANNED)));
+    }
 }

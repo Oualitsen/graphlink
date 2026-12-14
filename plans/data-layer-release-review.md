@@ -4,7 +4,68 @@ Goal: one release strong enough for production. The same probes were written for
 MongoDB (Swift has no MongoDB suite). Each failing test is a bug or a missing guard. Fix the generator and the test turns
 green. Do not change the test, except where a decision below says so.
 
-Round 1 (below "Round 1") is fixed: every language's full suite passed before round 2 started. Rounds 2 to 8 are fixed too.
+Round 1 (below "Round 1") is fixed: every language's full suite passed before round 2 started. Rounds 2 to 9 are fixed too.
+
+# Round 11 (writes, upserts, element edits, aggregations)
+
+Run on `main` at round 9 (#673), with round 10 (R10-1, `isNull`) planned but not merged; filters were round 10's scope.
+
+## What was done
+
+- Patches and update operators (`inc`, `mul`, `min`, `max`, `unset`, `setOnInsert`, list operators, custom scalars such as
+  `Cents`) compared in the generated clients; refusals run through the generated Python client with a recording adapter.
+- Upsert guard: generated test schemas with required embedded objects, merge patches and embedded filters.
+- Element edits (array filters, the "matches every element" check), the empty-filter guard on deletes, sorts on
+  renamed fields, `findOneAndUpdate` in the six adapters, native argument conversion and slot dropping.
+- Aggregations: 20 wrong result types, nullability cases and shapes run through the IR.
+- Stored-name clashes (two fields renamed to one name, a rename onto another field or onto `_id`).
+
+No problem in any of these: `setOnInsert` outside an upsert is refused, an upsert that could insert a document without a
+required embedded object is refused at generation, every adapter returns the document after `findOneAndUpdate`,
+the aggregation result rules refuse every wrong type tried, and clashing stored names are refused.
+
+## Findings
+
+| # | Finding | Severity |
+|---|---|---|
+| L11-1 | A list whose elements may be null (`nicknames: [String]!`) gets the update type of `[String!]`: `push`, `pushAll`, `pull` and `pullAll` cannot add or remove a null element (refused by the type). `set` of the whole list still works | Low |
+
+## Decisions to take
+
+None. L11-1 can wait.
+
+## GA rule
+
+Not met yet. Round 11 found only a Low issue, but it ran without the R10-1 fix. GA needs R10-1 merged, then one more round on top of it that finds only Low issues.
+
+# Round 10 (filters built at run time)
+
+Implementation plan: `plans/data-layer-round10.md`. Round 9 (#673) is merged. Filters are built by each language's
+generated `toStore()`, not from a shared template; this round compared what they send.
+
+## What was done
+
+- Generated every client in all six languages and compared the filter `toStore()` code operator by operator; ran the
+  suspect filters through the generated Python client.
+- Checked the current and the proposed `isNull` forms on a throwaway MongoDB 7 (removed afterwards).
+- Also checked, no problem: stored names with `.`, `$`, quotes or control characters are refused at generation;
+  `upsertedId` is read per id type; an empty `in` list matches nothing and is tested in all six.
+
+## Findings
+
+| # | Finding | Severity |
+|---|---|---|
+| R10-1 | `isNull` is written into the same `$eq` / `$ne` key as `eq` / `ne` and replaces them (all six): `{ne: "bob", isNull: false}` sends `{"$ne": null}`, so reads return bob and updates and deletes change him too | High |
+
+Test gap: no test combines `isNull` with `eq` or `ne` (T1).
+
+## Decisions to take
+
+None.
+
+## GA rule
+
+Not met: R10-1 is High.
 
 # Round 9 (stored values read outside `fromStore`)
 
