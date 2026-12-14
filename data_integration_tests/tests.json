@@ -160,7 +160,8 @@
     "a literal null in a native filter is kept",
     "a native date literal in milliseconds runs",
     "a distinct value of the wrong type is DECODE",
-    "a native command holds an integer literal beyond 32 bits"
+    "a native command holds an integer literal beyond 32 bits",
+    "arguments named like generated code are passed as given"
   ],
   "native-writes": [
     "updates one",

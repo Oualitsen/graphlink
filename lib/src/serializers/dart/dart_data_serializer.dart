@@ -539,7 +539,7 @@ class DartDataSerializer {
   String _constantName(GLDataProjection projection) => '_gl${methodName(projection).firstUp}';
 
   String _parameter(GLDataProjection projection, GLArgumentDefinition argument) {
-    if (projection.operation.native != null) return argument.token.replaceFirst(r'$', '');
+    if (projection.operation.native != null) return argument.codeName;
     if (argument == projection.operation.filter) return 'filter';
     if (argument == projection.operation.patch) return 'patch';
     if (argument == projection.operation.having) return 'having';
@@ -591,7 +591,7 @@ class DartDataSerializer {
     final native = projection.operation.native != null;
     final aggregate = projection.operation.aggregate != null;
     final writes = projection.operation.native?.command.isWrite ?? false;
-    final command = 'GLDbBinder.bind(${_constantName(projection)}, variables)';
+    final command = 'GLDbBinder.bind(${_constantName(projection)}, glVariables__)';
     final arguments = _arguments(projection);
     return _utils.createMethod(
         async: true,
@@ -599,10 +599,10 @@ class DartDataSerializer {
         arguments: arguments.isEmpty ? [] : arguments,
         returnType: 'Future<${_returnType(projection)}>',
         statements: [
-          _utils.constDecl('variables', '<String, dynamic>{}'),
+          _utils.constDecl('glVariables__', '<String, dynamic>{}'),
           if (native) ...[
             ..._bindNative(projection),
-            if (writes) _utils.constDecl('bound', '$command'),
+            if (writes) _utils.constDecl('glBound__', '$command'),
             ..._guardNative(projection),
           ] else ...[
             ..._bindFilter(projection),
@@ -611,7 +611,7 @@ class DartDataSerializer {
             ..._bindDocument(projection),
             ..._bindOptions(projection),
           ],
-          _utils.constDecl('result', 'await _adapter.execute(${native || aggregate ? "{'native': ${writes ? 'bound' : command}}" : command})'),
+          _utils.constDecl('glResult__', 'await _adapter.execute(${native || aggregate ? "{'native': ${writes ? 'glBound__' : command}}" : command})'),
           ..._decode(projection),
         ]);
   }
@@ -622,7 +622,7 @@ class DartDataSerializer {
     if (!native.command.isWrite) return const [];
     final statements = native.statementKey == null ? 'null' : _literal(native.statementKey!);
     String guard(String method, String key) =>
-        'GLDbBinder.$method(GLDbBinder.part(bound, $statements, ${_literal(key)}), ${_literal(methodName(projection))});';
+        'GLDbBinder.$method(GLDbBinder.part(glBound__, $statements, ${_literal(key)}), ${_literal(methodName(projection))});';
     return [
       if (projection.operation.rejectsEmptyFilter) guard('requireFilter', native.filterKey),
       if (native.updateKey != null) guard('requireUpdate', native.updateKey!),
@@ -644,14 +644,14 @@ class DartDataSerializer {
       if (operation.rejectsEmptyFilter)
         _throwIf(nullable ? 'where == null || GLQuery.matchesAll(where)' : 'GLQuery.matchesAll(where)',
             '${methodName(projection)}: the filter is empty or matches every document'),
-      "variables['filter'] = where;",
+      "glVariables__['filter'] = where;",
     ];
   }
 
   List<String> _bindHaving(GLDataProjection projection) {
     final having = projection.operation.having;
     if (!projection.passes(having)) return const [];
-    return ["variables['$glHavingSlot'] = ${having!.type.nullable ? 'having?.toStore()' : 'having.toStore()'};"];
+    return ["glVariables__['$glHavingSlot'] = ${having!.type.nullable ? 'having?.toStore()' : 'having.toStore()'};"];
   }
 
   String _nativeValue(GLDataProjection projection, GLArgumentDefinition argument, String name) {
@@ -664,7 +664,7 @@ class DartDataSerializer {
 
   List<String> _bindNative(GLDataProjection projection) => [
         for (final argument in grammar.parametersOf(projection))
-          'variables[${_literal(_parameter(projection, argument))}] = ${_nativeValue(projection, argument, _parameter(projection, argument))};'
+          'glVariables__[${_literal(argument.bareName)}] = ${_nativeValue(projection, argument, _parameter(projection, argument))};'
       ];
 
   List<String> _bindPatch(GLDataProjection projection) {
@@ -677,15 +677,15 @@ class DartDataSerializer {
         "patch.writeTo(update, '');",
         if (operation.kind == GLOperationKind.upsert) 'update.refuseInsert(${_literal(methodName(projection))});',
         _utils.constDecl('changes', 'update.toMap()'),
-        "variables['$glArrayFiltersSlot'] = update.arrayFilters();",
-        "variables['filter'] = update.guard(where);",
+        "glVariables__['$glArrayFiltersSlot'] = update.arrayFilters();",
+        "glVariables__['filter'] = update.guard(where);",
       ] else
         _utils.constDecl('changes', 'patch.toStore()'),
       if (operation.rejectsSetOnInsert)
         _throwIf('changes.containsKey(${_literal(setOnInsert)})', '${methodName(projection)}: setOnInsert only applies to an upsert'),
       if (operation.kind == GLOperationKind.upsert)
         'GLDbBinder.requireInsertable(where, changes, ${_dartLiteral(grammar.requiredStoredPathsOf(operation.entity))}, ${_literal(methodName(projection))});',
-      "variables['patch'] = changes;",
+      "glVariables__['patch'] = changes;",
     ];
   }
 
@@ -694,11 +694,11 @@ class DartDataSerializer {
     if (document == null) return const [];
     final name = _parameter(projection, document);
     if (projection.operation.kind == GLOperationKind.insertOne) {
-      return ["variables['$glDocumentSlot'] = $name.toStore();"];
+      return ["glVariables__['$glDocumentSlot'] = $name.toStore();"];
     }
     return [
       _utils.ifStatement(condition: '$name.isEmpty', ifBlockStatements: ['return [];']),
-      "variables['$glDocumentsSlot'] = [for (final item in $name) item.toStore()];",
+      "glVariables__['$glDocumentsSlot'] = [for (final item in $name) item.toStore()];",
     ];
   }
 
@@ -707,11 +707,11 @@ class DartDataSerializer {
     if (options == null) return const [];
     return [
       _utils.constDecl('store', 'GLDbBinder.options(options?.toStore(), ${_dartLiteral(options.tieBreakers)})'),
-      "variables['options'] = store;",
+      "glVariables__['options'] = store;",
       if (options.paging) _utils.ifStatement(condition: 'GLDbBinder.noRows(store)', ifBlockStatements: ['return [];']),
-      if (projection.operation.aggregate?.grouped ?? false) "variables['$glSortDocumentSlot'] = GLDbBinder.sortDocument(store?['sort']);",
+      if (projection.operation.aggregate?.grouped ?? false) "glVariables__['$glSortDocumentSlot'] = GLDbBinder.sortDocument(store?['sort']);",
       if (projection.operation.kind == GLOperationKind.findOne)
-        "variables['$glMatchLimitSlot'] = store != null && store['sort'] != null ? 1 : 2;",
+        "glVariables__['$glMatchLimitSlot'] = store != null && store['sort'] != null ? 1 : 2;",
     ];
   }
 
@@ -723,9 +723,9 @@ class DartDataSerializer {
   String _decodeAll(String type, String documents) => 'return [for (final document in $documents) $type.fromStore(document)];';
 
   List<String> _decodeFirst(GLDataProjection projection, String type, String documents, String tooMany) => [
-        _utils.constDecl('documents', 'GLDbBinder.documents(result)'),
-        _throwIf('documents.length > 1', '${methodName(projection)}: $tooMany', decode: true),
-        'return ${_utils.ternaryOp(condition: 'documents.isEmpty', positiveStatement: 'null', negativeStatement: '$type.fromStore($documents.first)')};',
+        _utils.constDecl('glDocuments__', 'GLDbBinder.documents(glResult__)'),
+        _throwIf('glDocuments__.length > 1', '${methodName(projection)}: $tooMany', decode: true),
+        'return ${_utils.ternaryOp(condition: 'glDocuments__.isEmpty', positiveStatement: 'null', negativeStatement: '$type.fromStore($documents.first)')};',
       ];
 
   List<String> _decode(GLDataProjection projection) {
@@ -736,52 +736,52 @@ class DartDataSerializer {
     final type = projection.resultType?.codeName;
     switch (operation.resultKind) {
       case GLOperationKind.findMany:
-        return [_decodeAll(type!, resolved('GLDbBinder.documents(result)'))];
+        return [_decodeAll(type!, resolved('GLDbBinder.documents(glResult__)'))];
       case GLOperationKind.findOne:
-        return _decodeFirst(projection, type!, resolved('documents'), 'more than one match');
+        return _decodeFirst(projection, type!, resolved('glDocuments__'), 'more than one match');
       case GLOperationKind.updateOne:
       case GLOperationKind.deleteOne:
         final one = resolves ? '${resolved('[document]')}.first' : 'document';
         return [
-          _utils.constDecl('document', 'GLDbBinder.document(result)'),
+          _utils.constDecl('document', 'GLDbBinder.document(glResult__)'),
           'return ${_utils.ternaryOp(condition: 'document == null', positiveStatement: 'null', negativeStatement: '$type.fromStore($one)')};',
         ];
       case GLOperationKind.count:
-        return ["return (result['n'] as num).toInt();"];
+        return ["return (glResult__['n'] as num).toInt();"];
       case GLOperationKind.exists:
-        return ['return GLDbBinder.documents(result).isNotEmpty;'];
+        return ['return GLDbBinder.documents(glResult__).isNotEmpty;'];
       case GLOperationKind.insertOne:
-        return ["return ${_readId(projection, "result['insertedId']")};"];
+        return ["return ${_readId(projection, "glResult__['insertedId']")};"];
       case GLOperationKind.insertMany:
-        return ["return [for (final id in result['insertedIds'] as List<dynamic>) ${_readId(projection, 'id')}];"];
+        return ["return [for (final id in glResult__['insertedIds'] as List<dynamic>) ${_readId(projection, 'id')}];"];
       case GLOperationKind.updateMany:
       case GLOperationKind.deleteMany:
-        return ['return ${_returnType(projection)}.fromJson(result);'];
+        return ['return ${_returnType(projection)}.fromJson(glResult__);'];
       case GLOperationKind.upsert:
         final tag = grammar.storeTagOf(grammar.idFieldOf(operation.entity));
-        const upsertedId = "result['upsertedId']";
+        const upsertedId = "glResult__['upsertedId']";
         final read = tag == null ? upsertedId : serializer.readTagged(tag, upsertedId);
         return [
           _utils.constDecl('upsertedId', '$read'),
-          "return ${_returnType(projection)}.fromJson({...result, 'upsertedId': upsertedId?.toString()});",
+          "return ${_returnType(projection)}.fromJson({...glResult__, 'upsertedId': upsertedId?.toString()});",
         ];
       case GLOperationKind.aggregate:
-        if (field.type.isList) return [_decodeAll(type!, 'GLDbBinder.documents(result)')];
+        if (field.type.isList) return [_decodeAll(type!, 'GLDbBinder.documents(glResult__)')];
         return [
-          _utils.constDecl('documents', 'GLDbBinder.documents(result)'),
-          'return $type.fromStore(${_utils.ternaryOp(condition: 'documents.isEmpty', positiveStatement: _dartLiteral(operation.aggregate!.emptyRow), negativeStatement: 'documents.first')});',
+          _utils.constDecl('glDocuments__', 'GLDbBinder.documents(glResult__)'),
+          'return $type.fromStore(${_utils.ternaryOp(condition: 'glDocuments__.isEmpty', positiveStatement: _dartLiteral(operation.aggregate!.emptyRow), negativeStatement: 'glDocuments__.first')});',
         ];
       case GLOperationKind.native:
         final native = operation.native!;
-        if (native.command == GLNativeCommand.count) return ["return (result['n'] as num).toInt();"];
+        if (native.command == GLNativeCommand.count) return ["return (glResult__['n'] as num).toInt();"];
         if (native.returnsDocuments) {
-          if (field.type.isList) return [_decodeAll(type!, resolved('GLDbBinder.documents(result)'))];
-          return _decodeFirst(projection, type!, resolved('documents'), 'more than one result');
+          if (field.type.isList) return [_decodeAll(type!, resolved('GLDbBinder.documents(glResult__)'))];
+          return _decodeFirst(projection, type!, resolved('glDocuments__'), 'more than one result');
         }
         final context = field.type.token == 'ID'
             ? grammar.idFieldOf(operation.entity)
             : GLField(name: field.name, type: field.type, arguments: [], directives: []);
-        const values = "result['values']";
+        const values = "glResult__['values']";
         final read = serializer.inStoreForm(() => serializer.forField(context, () => serializer.fromJsonExpr(field.type, values)));
         return ["return GLStore.field('${operation.valuesPath}', $values, () => $read);"];
     }

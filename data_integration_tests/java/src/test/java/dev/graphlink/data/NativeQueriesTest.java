@@ -163,4 +163,11 @@ class NativeQueriesTest {
     void aNativeCommandHoldsAnIntegerLiteralBeyond32Bits() {
         assertEquals(4, client.queries.smallOrderCount());
     }
+
+    @Test
+    void argumentsNamedLikeGeneratedCodeArePassedAsGiven() {
+        assertEquals(3, client.queries.ordersOfCustomer("c1").size());
+        assertEquals(3, client.queries.countOfCustomer("c1"));
+        assertEquals(4, client.queries.ordersMatching("c1", "c2", "zz"));
+    }
 }

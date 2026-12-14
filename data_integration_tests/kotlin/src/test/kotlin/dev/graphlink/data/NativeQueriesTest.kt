@@ -125,4 +125,11 @@ class NativeQueriesTest {
     fun aNativeCommandHoldsAnIntegerLiteralBeyond32Bits() = io {
         assertEquals(4, client.queries.smallOrderCount())
     }
+
+    @Test
+    fun argumentsNamedLikeGeneratedCodeArePassedAsGiven() = io {
+        assertEquals(3, client.queries.ordersOfCustomer("c1").size)
+        assertEquals(3, client.queries.countOfCustomer("c1"))
+        assertEquals(4, client.queries.ordersMatching("c1", "c2", "zz"))
+    }
 }

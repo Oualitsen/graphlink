@@ -58,6 +58,19 @@ extend type Query @glData(entity: "Order") {
     { "count": "orders", "query": { "amount": { "$lt": 3000000000 } } }
   """)
 
+  ordersOfCustomer(variables: String!): [Order!]! @glData(native: """
+    { "find": "orders", "filter": { "customerId": {"$gl": "variables"} } }
+  """)
+
+  countOfCustomer(result: String!): Int! @glData(native: """
+    { "count": "orders", "query": { "customerId": {"$gl": "result"} } }
+  """)
+
+  ordersMatching(this: String!, self: String!, adapter: String!): Int! @glData(native: """
+    { "count": "orders", "query": { "$or": [
+      { "customerId": {"$gl": "this"} }, { "customerId": {"$gl": "self"} }, { "customerId": {"$gl": "adapter"} } ] } }
+  """)
+
   paidCount(since: DateTime!): Int! @glData(native: """
     { "count": "orders", "query": { "paidAt": { "$gte": {"$gl": "since"} } } }
   """)

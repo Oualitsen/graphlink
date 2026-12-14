@@ -97,4 +97,10 @@ describe('native operations against MongoDB', () => {
   test('a native command holds an integer literal beyond 32 bits', async () => {
     expect(await client.queries.smallOrderCount()).toBe(4);
   });
+
+  test('arguments named like generated code are passed as given', async () => {
+    expect((await client.queries.ordersOfCustomer('c1')).length).toBe(3);
+    expect(await client.queries.countOfCustomer('c1')).toBe(3);
+    expect(await client.queries.ordersMatching('c1', 'c2', 'zz')).toBe(4);
+  });
 });

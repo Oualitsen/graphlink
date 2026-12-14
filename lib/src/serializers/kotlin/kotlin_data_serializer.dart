@@ -439,7 +439,7 @@ class KotlinDataSerializer {
 
   /// The name of the method parameter that fills [argument].
   String _parameter(GLDataProjection projection, GLArgumentDefinition argument) {
-    if (projection.operation.native != null) return argument.token.replaceFirst(r'$', '');
+    if (projection.operation.native != null) return argument.codeName;
     if (argument == projection.operation.filter) return 'filter';
     if (argument == projection.operation.patch) return 'patch';
     if (argument == projection.operation.having) return 'having';
@@ -492,13 +492,13 @@ class KotlinDataSerializer {
     final native = projection.operation.native != null;
     final aggregate = projection.operation.aggregate != null;
     final writes = projection.operation.native?.command.isWrite ?? false;
-    final command = 'GLDbBinder.bind(${_constantName(projection)}, variables)';
+    final command = 'GLDbBinder.bind(${_constantName(projection)}, glVariables__)';
     return [
       _utils.suspendFun(name: methodName(projection), arguments: arguments, returnType: _returnType(projection), statements: [
-        _utils.constDecl('variables', 'LinkedHashMap<String, Any?>()'),
+        _utils.constDecl('glVariables__', 'LinkedHashMap<String, Any?>()'),
         if (native) ...[
           ..._bindNative(projection),
-          if (writes) _utils.constDecl('bound', '$command'),
+          if (writes) _utils.constDecl('glBound__', '$command'),
           ..._guardNative(projection),
         ] else ...[
           ..._bindFilter(projection),
@@ -507,7 +507,7 @@ class KotlinDataSerializer {
           ..._bindDocument(projection),
           ..._bindOptions(projection),
         ],
-        _utils.constDecl('result', 'adapter.execute(${native || aggregate ? 'mapOf("native" to ${writes ? 'bound' : command})' : command})'),
+        _utils.constDecl('glResult__', 'this.adapter.execute(${native || aggregate ? 'mapOf("native" to ${writes ? 'glBound__' : command})' : command})'),
         ..._decode(projection),
       ]),
     ];
@@ -519,7 +519,7 @@ class KotlinDataSerializer {
     if (!native.command.isWrite) return const [];
     final statements = native.statementKey == null ? 'null' : _literal(native.statementKey!);
     String guard(String method, String key) =>
-        'GLDbBinder.$method(GLDbBinder.part(bound, $statements, ${_literal(key)}), ${_literal(methodName(projection))})';
+        'GLDbBinder.$method(GLDbBinder.part(glBound__, $statements, ${_literal(key)}), ${_literal(methodName(projection))})';
     return [
       if (projection.operation.rejectsEmptyFilter) guard('requireFilter', native.filterKey),
       if (native.updateKey != null) guard('requireUpdate', native.updateKey!),
@@ -540,7 +540,7 @@ class KotlinDataSerializer {
       if (operation.rejectsEmptyFilter)
         _throwIf('where == null || GLQuery.matchesAll(where)', 'GLDbException',
             '${methodName(projection)}: the filter is empty or matches every document'),
-      'variables["filter"] = where',
+      'glVariables__["filter"] = where',
     ];
   }
 
@@ -556,7 +556,7 @@ class KotlinDataSerializer {
 
   List<String> _bindNative(GLDataProjection projection) => [
         for (final argument in grammar.parametersOf(projection))
-          'variables[${_literal(_parameter(projection, argument))}] = '
+          'glVariables__[${_literal(argument.bareName)}] = '
               '${_nativeValue(projection, argument, _parameter(projection, argument))}'
       ];
 
@@ -570,8 +570,8 @@ class KotlinDataSerializer {
         'patch.writeTo(update, "")',
         if (operation.kind == GLOperationKind.upsert) 'update.refuseInsert(${_literal(methodName(projection))})',
         _utils.constDecl('changes', 'update.toMap()'),
-        'variables["$glArrayFiltersSlot"] = update.arrayFilters()',
-        'variables["filter"] = update.guard(where)',
+        'glVariables__["$glArrayFiltersSlot"] = update.arrayFilters()',
+        'glVariables__["filter"] = update.guard(where)',
       ] else
         _utils.constDecl('changes', 'patch.toStore()'),
       if (operation.rejectsSetOnInsert)
@@ -579,7 +579,7 @@ class KotlinDataSerializer {
             '${methodName(projection)}: setOnInsert only applies to an upsert'),
       if (operation.kind == GLOperationKind.upsert)
         'GLDbBinder.requireInsertable(where, changes, ${kotlinLiteral(grammar.requiredStoredPathsOf(operation.entity))}, ${_literal(methodName(projection))})',
-      'variables["patch"] = changes',
+      'glVariables__["patch"] = changes',
     ];
   }
 
@@ -588,18 +588,18 @@ class KotlinDataSerializer {
     if (document == null) return const [];
     final name = _parameter(projection, document);
     if (projection.operation.kind == GLOperationKind.insertOne) {
-      return ['variables["$glDocumentSlot"] = $name.toStore()'];
+      return ['glVariables__["$glDocumentSlot"] = $name.toStore()'];
     }
     return [
       _utils.ifStatement(condition: '$name.isEmpty()', ifBlockStatements: ['return emptyList()']),
-      'variables["$glDocumentsSlot"] = ${KotlinCodeGenUtils.mapCall(receiver: name, param: 'item', body: 'item.toStore()')}',
+      'glVariables__["$glDocumentsSlot"] = ${KotlinCodeGenUtils.mapCall(receiver: name, param: 'item', body: 'item.toStore()')}',
     ];
   }
 
   List<String> _bindHaving(GLDataProjection projection) {
     final having = projection.operation.having;
     if (!projection.passes(having)) return const [];
-    return ['variables["$glHavingSlot"] = having?.toStore()'];
+    return ['glVariables__["$glHavingSlot"] = having?.toStore()'];
   }
 
   List<String> _bindOptions(GLDataProjection projection) {
@@ -607,17 +607,17 @@ class KotlinDataSerializer {
     if (options == null) return const [];
     return [
       _utils.constDecl('store', 'GLDbBinder.options(options?.toStore(), ${kotlinLiteral(options.tieBreakers)})'),
-      'variables["options"] = store',
+      'glVariables__["options"] = store',
       if (options.paging) _utils.ifStatement(condition: 'GLDbBinder.noRows(store)', ifBlockStatements: ['return emptyList()']),
       if (projection.operation.aggregate?.grouped ?? false)
-        'variables["$glSortDocumentSlot"] = GLDbBinder.sortDocument(store?.get("sort"))',
+        'glVariables__["$glSortDocumentSlot"] = GLDbBinder.sortDocument(store?.get("sort"))',
       if (projection.operation.kind == GLOperationKind.findOne)
-        'variables["$glMatchLimitSlot"] = ${_either('store?.get("sort") != null', '1', '2')}',
+        'glVariables__["$glMatchLimitSlot"] = ${_either('store?.get("sort") != null', '1', '2')}',
     ];
   }
 
   String _count(GLField field) {
-    const value = '(result["n"] as Number).toLong()';
+    const value = '(glResult__["n"] as Number).toLong()';
     return 'return ${_countType(field) == 'Int' ? 'Math.toIntExact($value)' : value}';
   }
 
@@ -631,9 +631,9 @@ class KotlinDataSerializer {
       'return ${KotlinCodeGenUtils.mapCall(receiver: documents, param: 'document', body: '$type.fromStore(document)')}';
 
   List<String> _decodeFirst(GLDataProjection projection, String type, String documents, String tooMany) => [
-        _utils.constDecl('documents', 'GLDbBinder.documents(result)'),
-        _throwIf('documents.size > 1', 'GLDbException.decode', '${methodName(projection)}: $tooMany'),
-        'return ${_utils.ternaryOp(condition: 'documents.isEmpty()', positiveStatement: 'null', negativeStatement: '$type.fromStore($documents[0])')}',
+        _utils.constDecl('glDocuments__', 'GLDbBinder.documents(glResult__)'),
+        _throwIf('glDocuments__.size > 1', 'GLDbException.decode', '${methodName(projection)}: $tooMany'),
+        'return ${_utils.ternaryOp(condition: 'glDocuments__.isEmpty()', positiveStatement: 'null', negativeStatement: '$type.fromStore($documents[0])')}',
       ];
 
   List<String> _decode(GLDataProjection projection) {
@@ -644,55 +644,55 @@ class KotlinDataSerializer {
     final resultType = projection.resultType?.codeName;
     switch (operation.resultKind) {
       case GLOperationKind.findMany:
-        return [_decodeAll(resultType!, resolved('GLDbBinder.documents(result)'))];
+        return [_decodeAll(resultType!, resolved('GLDbBinder.documents(glResult__)'))];
       case GLOperationKind.findOne:
-        return _decodeFirst(projection, resultType!, resolved('documents'), 'more than one match');
+        return _decodeFirst(projection, resultType!, resolved('glDocuments__'), 'more than one match');
       case GLOperationKind.updateOne:
       case GLOperationKind.deleteOne:
         final one = resolves ? '${resolved('listOf(document)')}[0]' : 'document';
         return [
-          _utils.constDecl('document', 'GLDbBinder.document(result)'),
+          _utils.constDecl('document', 'GLDbBinder.document(glResult__)'),
           'return ${_utils.ternaryOp(condition: 'document == null', positiveStatement: 'null', negativeStatement: '$resultType.fromStore($one)')}',
         ];
       case GLOperationKind.count:
         return [_count(field)];
       case GLOperationKind.exists:
-        return ['return GLDbBinder.documents(result).isNotEmpty()'];
+        return ['return GLDbBinder.documents(glResult__).isNotEmpty()'];
       case GLOperationKind.insertOne:
-        return ['return ${_readId(projection, 'result["insertedId"]')}'];
+        return ['return ${_readId(projection, 'glResult__["insertedId"]')}'];
       case GLOperationKind.insertMany:
         return [
-          'return ${KotlinCodeGenUtils.mapCall(receiver: '(result["insertedIds"] as List<*>)', param: 'id', body: _readId(projection, 'id'))}'
+          'return ${KotlinCodeGenUtils.mapCall(receiver: '(glResult__["insertedIds"] as List<*>)', param: 'id', body: _readId(projection, 'id'))}'
         ];
       case GLOperationKind.updateMany:
       case GLOperationKind.deleteMany:
-        return ['return ${_returnType(projection)}.fromJson(result)'];
+        return ['return ${_returnType(projection)}.fromJson(glResult__)'];
       case GLOperationKind.upsert:
         final tag = grammar.storeTagOf(grammar.idFieldOf(operation.entity));
-        const upsertedId = 'result["upsertedId"]';
+        const upsertedId = 'glResult__["upsertedId"]';
         final read = tag == null ? upsertedId : serializer.readTagged(tag, upsertedId);
         return [
-          _utils.constDecl('decoded', 'LinkedHashMap<String, Any?>(result)'),
+          _utils.constDecl('decoded', 'LinkedHashMap<String, Any?>(glResult__)'),
           'decoded["upsertedId"] = $read?.toString()',
           'return ${_returnType(projection)}.fromJson(decoded)',
         ];
       case GLOperationKind.aggregate:
-        if (field.type.isList) return [_decodeAll(resultType!, 'GLDbBinder.documents(result)')];
+        if (field.type.isList) return [_decodeAll(resultType!, 'GLDbBinder.documents(glResult__)')];
         return [
-          _utils.constDecl('documents', 'GLDbBinder.documents(result)'),
-          'return $resultType.fromStore(${_utils.ternaryOp(condition: 'documents.isEmpty()', positiveStatement: kotlinLiteral(operation.aggregate!.emptyRow), negativeStatement: 'documents[0]')})',
+          _utils.constDecl('glDocuments__', 'GLDbBinder.documents(glResult__)'),
+          'return $resultType.fromStore(${_utils.ternaryOp(condition: 'glDocuments__.isEmpty()', positiveStatement: kotlinLiteral(operation.aggregate!.emptyRow), negativeStatement: 'glDocuments__[0]')})',
         ];
       case GLOperationKind.native:
         final native = operation.native!;
         if (native.command == GLNativeCommand.count) return [_count(field)];
         if (native.returnsDocuments) {
-          if (field.type.isList) return [_decodeAll(resultType!, resolved('GLDbBinder.documents(result)'))];
-          return _decodeFirst(projection, resultType!, resolved('documents'), 'more than one result');
+          if (field.type.isList) return [_decodeAll(resultType!, resolved('GLDbBinder.documents(glResult__)'))];
+          return _decodeFirst(projection, resultType!, resolved('glDocuments__'), 'more than one result');
         }
         final context = field.type.token == 'ID'
             ? grammar.idFieldOf(operation.entity)
             : GLField(name: field.name, type: field.type, arguments: [], directives: []);
-        const values = 'result["values"]';
+        const values = 'glResult__["values"]';
         final read = serializer.inStoreForm(() => serializer.forField(context, () => serializer.fromJsonExpr(field.type, values)));
         return ['return GLStore.field("${operation.valuesPath}", $values) { $read }'];
     }
@@ -702,6 +702,7 @@ class KotlinDataSerializer {
   String kotlinLiteral(Object? value) {
     if (value == null) return 'null';
     if (value is String) return _literal(value);
+    if (value == -9223372036854775808) return 'Long.MIN_VALUE';
     if (value is List) return 'listOf<Any?>(${value.map(kotlinLiteral).join(', ')})';
     if (value is Map) {
       return 'mapOf<String, Any?>(${[for (final e in value.entries) '${kotlinLiteral(e.key)} to ${kotlinLiteral(e.value)}'].join(', ')})';

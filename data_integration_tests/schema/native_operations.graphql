@@ -12,6 +12,12 @@ query customersLike($re: String!) { customersLike(re: $re) }
 
 query smallOrderCount { smallOrderCount }
 
+query ordersOfCustomer($variables: String!) { ordersOfCustomer(variables: $variables) { id customerId } }
+
+query countOfCustomer($result: String!) { countOfCustomer(result: $result) }
+
+query ordersMatching($this: String!, $self: String!, $adapter: String!) { ordersMatching(this: $this, self: $self, adapter: $adapter) }
+
 query paidCount($since: DateTime!) { paidCount(since: $since) }
 
 query orderById($id: ID!) { orderById(id: $id) { id total } }

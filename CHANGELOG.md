@@ -865,3 +865,4 @@
 - **Data layer (Dart): a `findOneAndUpdate` or `findOneAndDelete` refused by the server (duplicate key, update error) now throws `GLDbException` instead of returning `null`.**
 - **Data layer (Dart): a count or a native distinct the server refuses now throws `GLDbException` instead of returning `0` or an empty list.**
 - **Data layer (Java): an integer literal beyond 32 bits in a native command is written as a `long`; the generated client failed to compile.**
+- **Data layer: an operation argument named like generated code (`variables`, `result`, `adapter`, `this`, `self`, ...) no longer breaks the client or sends the wrong value** — the locals the generator writes are reserved names (`glVariables__`, `glResult__`, ...) and a keyword is renamed in a database-only output too. Kotlin also accepts the smallest `Long` in a native command.

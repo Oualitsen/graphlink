@@ -98,3 +98,8 @@ class NativeQueriesTest(unittest.TestCase):
 
     def test_a_native_command_holds_an_integer_literal_beyond_32_bits(self):
         self.assertEqual(4, self.client.queries.small_order_count())
+
+    def test_arguments_named_like_generated_code_are_passed_as_given(self):
+        self.assertEqual(3, len(self.client.queries.orders_of_customer("c1")))
+        self.assertEqual(3, self.client.queries.count_of_customer("c1"))
+        self.assertEqual(4, self.client.queries.orders_matching("c1", "c2", "zz"))

@@ -75,14 +75,14 @@ void main() {
     expect(queries,
         contains('suspend fun findUsers(filter: UserFilter? = null, options: GLFindUsersOptions? = null): List<User> {'));
     expect(queries, contains('suspend fun countUsers(filter: UserFilter? = null): Int {'));
-    expect(queries, contains('return Math.toIntExact((result["n"] as Number).toLong())'));
+    expect(queries, contains('return Math.toIntExact((glResult__["n"] as Number).toLong())'));
   });
 
   test('a native operation binds its arguments in store form and escapes the dollar of its template', () {
     final queries = files['client/GraphLinkDataQueries.kt']!;
     expect(queries, contains(r'mapOf<String, Any?>("status" to mapOf<String, Any?>("\$gl" to "status"))'));
-    expect(queries, contains('variables["status"] = status?.toStore()'));
-    expect(queries, contains('val result = adapter.execute(mapOf("native" to GLDbBinder.bind(GL_byStatus, variables)))'));
+    expect(queries, contains('glVariables__["status"] = status?.toStore()'));
+    expect(queries, contains('val glResult__ = this.adapter.execute(mapOf("native" to GLDbBinder.bind(GL_byStatus, glVariables__)))'));
   });
 
   test('filters and patches write stored names and tags', () {
