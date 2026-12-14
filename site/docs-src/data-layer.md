@@ -208,7 +208,9 @@ Each of these fails in the generated code, before the database is called.
   document ...`). A whole number stored as a double (`2.0`) reads as an integer; one with a fraction does not. Every
   read error names the entity and the field, a date stored as text and an `Int` beyond 32 bits included. A decimal
   stored as a double (`price: 1.5`) reads as its shortest text (`1.5`, a whole `2.0` reads `2`), and one stored as an
-  integer reads as its digits.
+  integer reads as its digits. A number is read by its value, plain or tagged with any of `$numberInt`, `$numberLong`
+  and `$numberDouble` (`{"$numberLong": "42"}` reads as 42 in an `Int` field): the declared GraphQL type decides what is
+  accepted, so an `Int` is 32 bits in every language. Writes always use the declared type.
 - **Resolvers.** A client with `@glResolved` fields refuses to be built with a missing resolver (`GraphLinkDataClient:
   userResolvers is missing`): `null` in Java, Kotlin, TypeScript, Python and Dart, and a nil or typed nil in Go, which panics.
 

@@ -67,7 +67,7 @@ class StoreSerializationTest {
             assertEquals(expectedStore, normalize(wire(model.toStore.apply(value))), "toStore");
             assertEquals(expectedJson, normalize(wire(model.toJson.apply(value))), "toJson");
 
-            Object again = model.fromStore.apply(wire(model.toStore.apply(value)));
+            Object again = model.fromStore.apply(model.toStore.apply(value));
             assertEquals(expectedStore, normalize(wire(model.toStore.apply(again))), "toStore twice");
             Object fromJson = model.fromJson.apply(wire(model.toJson.apply(value)));
             assertEquals(expectedStore, normalize(wire(model.toStore.apply(fromJson))), "toStore after fromJson");

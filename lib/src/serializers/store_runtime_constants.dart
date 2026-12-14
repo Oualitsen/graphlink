@@ -157,7 +157,7 @@ class GLStore {
     if (value is double && value.isFinite && value == value.truncateToDouble()) {
       return BigInt.from(value);
     }
-    throw GLDbException('Expected an integer, got $value');
+    throw GLDbException('Expected an integer, got ${value is String ? '"$value"' : value}');
   }
 
   static dynamic whole(Object? value) {
@@ -190,12 +190,16 @@ class GLStore {
     return {r'$numberLong': number.toString()};
   }
 
-  static Object? _untagged(String tag, Object? value, num Function(String) parse) {
-    if (value is Map && value.length == 1 && value[tag] is String) {
-      try {
-        return parse(value[tag] as String);
-      } on FormatException {
-        throw GLDbException('Expected a number in {"$tag": ...}, got "${value[tag]}"');
+  static Object? _untagged(Object? value) {
+    if (value is Map && value.length == 1) {
+      final tag = value.keys.first;
+      final text = value[tag];
+      if (text is String && (tag == r'$numberInt' || tag == r'$numberLong' || tag == r'$numberDouble')) {
+        try {
+          return tag == r'$numberDouble' ? double.parse(text) : int.parse(text);
+        } on FormatException {
+          throw GLDbException('Expected a number in {"$tag": ...}, got "$text"');
+        }
       }
     }
     return value;
@@ -210,7 +214,7 @@ class GLStore {
   }
 
   static dynamic readReal(Object? value) => _decoding(() {
-        final plain = _untagged(r'$numberDouble', value, double.parse);
+        final plain = _untagged(value);
         if (plain != null) {
           _finite(plain);
         }
@@ -218,17 +222,17 @@ class GLStore {
       });
 
   static dynamic readWhole(Object? value) => _decoding(() {
-        final plain = _readIntegral(r'$numberInt', value);
+        final plain = _readIntegral(value);
         if (plain is num && (plain < -2147483648 || plain > 2147483647)) {
           throw GLDbException('Expected an integer between -2147483648 and 2147483647, got $plain');
         }
         return plain;
       });
 
-  static dynamic readWide(Object? value) => _decoding(() => _readIntegral(r'$numberLong', value));
+  static dynamic readWide(Object? value) => _decoding(() => _readIntegral(value));
 
-  static Object? _readIntegral(String tag, Object? value) {
-    final plain = _untagged(tag, value, int.parse);
+  static Object? _readIntegral(Object? value) {
+    final plain = _untagged(value);
     if (plain != null) {
       _integral(plain);
     }
@@ -240,6 +244,7 @@ class GLStore {
   static dynamic readDate(Object? value) => _read(r'$date', value);
 
   static dynamic readDecimal(Object? value) {
+    value = _decoding(() => _untagged(value));
     if (value is double && value.isFinite) return _plain(value);
     if (value is int) return value.toString();
     return _read(r'$numberDecimal', value);
@@ -477,7 +482,7 @@ public final class GLStore {
             }
         }
         if (exact == null || (exact.signum() != 0 && exact.stripTrailingZeros().scale() > 0)) {
-            throw new GLDbException("Expected an integer, got " + value);
+            throw new GLDbException("Expected an integer, got " + (value instanceof String ? "\"" + value + "\"" : value));
         }
         return exact.toBigInteger();
     }
@@ -508,13 +513,17 @@ public final class GLStore {
         return tag("$numberLong", number.toString());
     }
 
-    private static Object untag(String name, Object value) {
-        if (value instanceof Map && ((Map<?, ?>) value).size() == 1 && ((Map<?, ?>) value).get(name) instanceof String) {
-            String text = (String) ((Map<?, ?>) value).get(name);
-            try {
-                return "$numberDouble".equals(name) ? (Object) Double.valueOf(text) : (Object) Long.valueOf(text);
-            } catch (NumberFormatException error) {
-                throw new GLDbException("Expected a number in {\"" + name + "\": ...}, got \"" + text + "\"");
+    private static Object untag(Object value) {
+        if (value instanceof Map && ((Map<?, ?>) value).size() == 1) {
+            Object name = ((Map<?, ?>) value).keySet().iterator().next();
+            Object content = ((Map<?, ?>) value).get(name);
+            if (content instanceof String && ("$numberInt".equals(name) || "$numberLong".equals(name) || "$numberDouble".equals(name))) {
+                String text = (String) content;
+                try {
+                    return "$numberDouble".equals(name) ? (Object) Double.valueOf(text) : (Object) Long.valueOf(text);
+                } catch (NumberFormatException error) {
+                    throw new GLDbException("Expected a number in {\"" + name + "\": ...}, got \"" + text + "\"");
+                }
             }
         }
         return value;
@@ -522,7 +531,7 @@ public final class GLStore {
 
     public static Object readReal(Object value) {
         try {
-            Object plain = untag("$numberDouble", value);
+            Object plain = untag(value);
             if (plain != null) {
                 finite(plain);
             }
@@ -533,16 +542,16 @@ public final class GLStore {
     }
 
     public static Object readWhole(Object value) {
-        return readIntegral("$numberInt", value, 31);
+        return readIntegral(value, 31);
     }
 
     public static Object readWide(Object value) {
-        return readIntegral("$numberLong", value, 63);
+        return readIntegral(value, 63);
     }
 
-    private static Object readIntegral(String name, Object value, int bits) {
+    private static Object readIntegral(Object value, int bits) {
         try {
-            Object plain = untag(name, value);
+            Object plain = untag(value);
             if (plain != null && integral(plain).bitLength() > bits) {
                 throw new GLDbException(bits == 31
                         ? "Expected an integer between -2147483648 and 2147483647, got " + plain
@@ -562,7 +571,16 @@ public final class GLStore {
         return read("$date", value);
     }
 
+    private static Object untagged(Object value) {
+        try {
+            return untag(value);
+        } catch (GLDbException error) {
+            throw GLDbException.decode(error.getMessage(), error);
+        }
+    }
+
     public static Object readDecimal(Object value) {
+        value = untagged(value);
         if (value instanceof Double && !((Double) value).isNaN() && !((Double) value).isInfinite()) {
             return new BigDecimal(Double.toString((Double) value)).stripTrailingZeros().toPlainString();
         }
@@ -734,7 +752,7 @@ object GLStore {
     private fun integral(value: Any?): java.math.BigInteger {
         val exact = if (value is Number) value.toString().toBigDecimalOrNull() else null
         if (exact == null || (exact.signum() != 0 && exact.stripTrailingZeros().scale() > 0)) {
-            throw GLDbException("Expected an integer, got $value")
+            throw GLDbException("Expected an integer, got ${if (value is String) "\"$value\"" else value}")
         }
         return exact.toBigInteger()
     }
@@ -763,9 +781,13 @@ object GLStore {
         return tag("\$numberLong", number.toString())
     }
 
-    private fun untag(name: String, value: Any?): Any? {
-        val text = if (value is Map<*, *> && value.size == 1) value[name] else null
-        if (text !is String) {
+    private fun untag(value: Any?): Any? {
+        if (value !is Map<*, *> || value.size != 1) {
+            return value
+        }
+        val name = value.keys.first()
+        val text = value[name]
+        if (text !is String || (name != "\$numberInt" && name != "\$numberLong" && name != "\$numberDouble")) {
             return value
         }
         return (if (name == "\$numberDouble") text.toDoubleOrNull() else text.toLongOrNull())
@@ -783,19 +805,19 @@ object GLStore {
     }
 
     fun readReal(value: Any?): Any? = decoding {
-        val plain = untag("\$numberDouble", value)
+        val plain = untag(value)
         if (plain != null) {
             finite(plain)
         }
         plain
     }
 
-    fun readWhole(value: Any?): Any? = readIntegral("\$numberInt", value, 31)
+    fun readWhole(value: Any?): Any? = readIntegral(value, 31)
 
-    fun readWide(value: Any?): Any? = readIntegral("\$numberLong", value, 63)
+    fun readWide(value: Any?): Any? = readIntegral(value, 63)
 
-    private fun readIntegral(name: String, value: Any?, bits: Int): Any? = decoding {
-        val plain = untag(name, value)
+    private fun readIntegral(value: Any?, bits: Int): Any? = decoding {
+        val plain = untag(value)
         if (plain != null && integral(plain).bitLength() > bits) {
             throw GLDbException(
                 if (bits == 31) "Expected an integer between -2147483648 and 2147483647, got $plain" else "$plain does not fit 64 bits")
@@ -807,7 +829,9 @@ object GLStore {
 
     fun readDate(value: Any?): Any? = read("\$date", value)
 
-    fun readDecimal(value: Any?): Any? = when {
+    fun readDecimal(value: Any?): Any? = readDecimalOf(decoding { untag(value) })
+
+    private fun readDecimalOf(value: Any?): Any? = when {
         value is Double && value.isFinite() -> BigDecimal(value.toString()).stripTrailingZeros().toPlainString()
         value is Int || value is Long -> value.toString()
         else -> read("\$numberDecimal", value)
@@ -918,10 +942,10 @@ function plainNumber(value: number): string {
   return `${exponent[1]}${digits.padEnd(point, '0')}${digits.length > point ? '.' + digits.slice(point) : ''}`;
 }
 
-function unwrapNumber(name: string, value: unknown, path?: string): unknown {
+function unwrapNumber(value: unknown, path?: string): unknown {
   if (value !== null && typeof value === 'object' && !Array.isArray(value) && Object.keys(value as object).length === 1) {
-    const content = (value as Record<string, unknown>)[name];
-    if (typeof content === 'string') {
+    const [name, content] = Object.entries(value as Record<string, unknown>)[0];
+    if (typeof content === 'string' && (name === '$numberInt' || name === '$numberLong' || name === '$numberDouble')) {
       const number = Number(content);
       if (content.trim() === '' || Number.isNaN(number)) {
         throw GLDbException.decode(`${path ? path + ': ' : ''}Expected a number in {"${name}": ...}, got "${content}"`);
@@ -932,8 +956,8 @@ function unwrapNumber(name: string, value: unknown, path?: string): unknown {
   return value;
 }
 
-function readInteger(name: string, value: unknown, path?: string): unknown {
-  const plain = unwrapNumber(name, value, path);
+function readInteger(value: unknown, path?: string): unknown {
+  const plain = unwrapNumber(value, path);
   if (typeof plain === 'number' && !Number.isInteger(plain)) {
     throw GLDbException.decode(`${path ? path + ': ' : ''}Expected an integer, got ${plain}`);
   }
@@ -1020,7 +1044,7 @@ export const GLStore = {
       return value;
     }
     if (typeof value !== 'number' || !Number.isInteger(value)) {
-      throw new GLDbException(`Expected an integer, got ${value}`);
+      throw new GLDbException(`Expected an integer, got ${typeof value === 'string' ? JSON.stringify(value) : value}`);
     }
     if (value < -2147483648 || value > 2147483647) {
       throw new GLDbException(`Expected an integer between -2147483648 and 2147483647, got ${value}`);
@@ -1029,26 +1053,27 @@ export const GLStore = {
   },
   wide: (value: unknown): unknown => {
     if (value === null || value === undefined) return value;
-    if (typeof value !== 'number' || !Number.isInteger(value)) throw new GLDbException(`Expected an integer, got ${value}`);
+    if (typeof value !== 'number' || !Number.isInteger(value)) throw new GLDbException(`Expected an integer, got ${typeof value === 'string' ? JSON.stringify(value) : value}`);
     if (!Number.isSafeInteger(value)) throw new GLDbException(`${value} is beyond 2^53 and would lose digits`);
     return tag('$numberLong', String(value));
   },
   readWide: (value: unknown, path?: string): unknown => {
-    const long = value !== null && typeof value === 'object' ? (value as Record<string, unknown>)['$numberLong'] : undefined;
-    if (typeof long === 'string') {
-      throw GLDbException.decode(`${path ? path + ': ' : ''}${long} is beyond 2^53 and cannot be read exactly in TypeScript`);
+    const plain = readInteger(value, path);
+    if (typeof plain === 'number' && !Number.isSafeInteger(plain)) {
+      const shown = value !== null && typeof value === 'object' ? Object.values(value as Record<string, unknown>)[0] : plain;
+      throw GLDbException.decode(`${path ? path + ': ' : ''}${shown} is beyond 2^53 and cannot be read exactly in TypeScript`);
     }
-    return readInteger('$numberLong', value, path);
+    return plain;
   },
   readReal: (value: unknown, path?: string): unknown => {
-    const plain = unwrapNumber('$numberDouble', value, path);
+    const plain = unwrapNumber(value, path);
     if (typeof plain === 'number' && !Number.isFinite(plain)) {
       throw GLDbException.decode(`${path ? path + ': ' : ''}${nonFinite(plain)} is not a Float`);
     }
     return plain;
   },
   readWhole: (value: unknown, path?: string): unknown => {
-    const plain = readInteger('$numberInt', value, path);
+    const plain = readInteger(value, path);
     if (typeof plain === 'number' && (plain < -2147483648 || plain > 2147483647)) {
       throw GLDbException.decode(`${path ? path + ': ' : ''}Expected an integer between -2147483648 and 2147483647, got ${plain}`);
     }
@@ -1057,6 +1082,7 @@ export const GLStore = {
   readOid: (value: unknown, path?: string): unknown => read('$oid', value, path),
   readDate: (value: unknown, path?: string): unknown => read('$date', value, path),
   readDecimal: (value: unknown, path?: string): unknown => {
+    value = unwrapNumber(value, path);
     if (typeof value === 'number' && Number.isFinite(value)) return plainNumber(value);
     return read('$numberDecimal', value, path);
   },
@@ -1259,18 +1285,20 @@ class GLStore:
         return {"$numberLong": str(number)}
 
     @staticmethod
-    def _untag(tag: str, value: Any, parse: Any) -> Any:
-        if isinstance(value, dict) and len(value) == 1 and isinstance(value.get(tag), str):
-            try:
-                return parse(value[tag])
-            except ValueError:
-                raise GLDbException(f'Expected a number in {{"{tag}": ...}}, got {value[tag]!r}') from None
+    def _untag(value: Any) -> Any:
+        if isinstance(value, dict) and len(value) == 1:
+            (tag, text), = value.items()
+            if tag in ("$numberInt", "$numberLong", "$numberDouble") and isinstance(text, str):
+                try:
+                    return float(text) if tag == "$numberDouble" else int(text)
+                except ValueError:
+                    raise GLDbException(f'Expected a number in {{"{tag}": ...}}, got {text!r}') from None
         return value
 
     @staticmethod
     def read_real(value: Any, path: Optional[str] = None) -> Any:
         try:
-            plain = GLStore._untag("$numberDouble", value, float)
+            plain = GLStore._untag(value)
             if plain is not None:
                 GLStore._finite(plain)
             return plain
@@ -1279,16 +1307,16 @@ class GLStore:
 
     @staticmethod
     def read_whole(value: Any, path: Optional[str] = None) -> Any:
-        return GLStore._read_integral("$numberInt", value, path, 31)
+        return GLStore._read_integral(value, path, 31)
 
     @staticmethod
     def read_wide(value: Any, path: Optional[str] = None) -> Any:
-        return GLStore._read_integral("$numberLong", value, path, 63)
+        return GLStore._read_integral(value, path, 63)
 
     @staticmethod
-    def _read_integral(tag: str, value: Any, path: Optional[str], bits: int) -> Any:
+    def _read_integral(value: Any, path: Optional[str], bits: int) -> Any:
         try:
-            plain = GLStore._untag(tag, value, int)
+            plain = GLStore._untag(value)
             if plain is not None:
                 number = GLStore._integral(plain)
                 if not -(2**bits) <= number <= 2**bits - 1:
@@ -1309,6 +1337,10 @@ class GLStore:
 
     @staticmethod
     def read_decimal(value: Any, path: Optional[str] = None) -> Any:
+        try:
+            value = GLStore._untag(value)
+        except GLDbException as error:
+            raise _decode(f"{path}: {error}" if path else str(error)) from None
         if isinstance(value, float) and math.isfinite(value):
             plain = format(decimal.Decimal(repr(value)), "f")
             return plain.rstrip("0").rstrip(".") if "." in plain else plain
@@ -1499,7 +1531,7 @@ public enum GLStore {
             return Int(number)
         }
         if let number = present as? Double, number.isFinite, number == number.rounded(), abs(number) < 9.2e18 { return Int(number) }
-        throw refuse("Expected an integer, got \(present)")
+        throw refuse("Expected an integer, got \(present is String ? "\"\(present)\"" : "\(present)")")
     }
 
     public static func real(_ value: Any??) throws -> Any? {
@@ -1528,7 +1560,7 @@ public enum GLStore {
     }
 
     public static func readReal(_ value: Any??) throws -> Any? {
-        let plain = try readNumber("$numberDouble", value) { Double($0) }
+        let plain = try readNumber(value)
         if let number = plain as? Double, !number.isFinite {
             throw GLDbException("\(nonFinite(number)) is not a Float")
         }
@@ -1536,7 +1568,7 @@ public enum GLStore {
     }
 
     public static func readWhole(_ value: Any??) throws -> Any? {
-        let plain = try readNumber("$numberInt", value) { Int($0) }
+        let plain = try readNumber(value)
         if let present = plain, let number = (present as? Int) ?? (present as? Double).flatMap({ $0 == $0.rounded() && abs($0) < 9.2e18 ? Int($0) : nil }),
            number < -2147483648 || number > 2147483647 {
             throw GLDbException("Expected an integer between -2147483648 and 2147483647, got \(present)")
@@ -1544,15 +1576,17 @@ public enum GLStore {
         return plain
     }
 
-    public static func readWide(_ value: Any??) throws -> Any? { try readNumber("$numberLong", value) { Int($0) } }
+    public static func readWide(_ value: Any??) throws -> Any? { try readNumber(value) }
 
-    private static func readNumber(_ name: String, _ value: Any??, _ parse: (String) -> Any?) throws -> Any? {
+    private static func readNumber(_ value: Any??) throws -> Any? {
         guard let present = glPresent(value) else { return nil }
-        if let map = present as? [String: Any?], map.count == 1, let text = glPresent(map[name]) as? String {
-            guard let number = parse(text) else {
+        if let map = present as? [String: Any?], map.count == 1, let (name, content) = map.first,
+           ["$numberInt", "$numberLong", "$numberDouble"].contains(name), let text = glPresent(content) as? String {
+            let number: Any? = name == "$numberDouble" ? Double(text) : Int(text)
+            guard let parsed = number else {
                 throw GLDbException("Expected a number in {\"\(name)\": ...}, got \"\(text)\"")
             }
-            return number
+            return parsed
         }
         return present
     }
@@ -1562,6 +1596,7 @@ public enum GLStore {
     public static func readDate(_ value: Any??) throws -> Any? { try read("$date", value) }
 
     public static func readDecimal(_ value: Any??) throws -> Any? {
+        let value = try readNumber(value)
         if let present = glPresent(value), !(present is Bool) {
             if let number = present as? Int { return "\(number)" }
             if let number = present as? Double, number.isFinite { return Decimal(string: "\(number)")?.description }
@@ -1822,7 +1857,7 @@ func glFinite(value any) (float64, error) {
 	if text, ok := value.(interface{ String() string }); ok && reflect.ValueOf(value).Kind() == reflect.String {
 		parsed, err := strconv.ParseFloat(text.String(), 64)
 		if err != nil {
-			return 0, glInvalid("expected a number, got %v", value)
+			return 0, glInvalid("expected a number, got %v", glShown(value))
 		}
 		value = parsed
 	}
@@ -1836,12 +1871,19 @@ func glFinite(value any) (float64, error) {
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
 		number = float64(reflected.Uint())
 	default:
-		return 0, glInvalid("expected a number, got %v", value)
+		return 0, glInvalid("expected a number, got %v", glShown(value))
 	}
 	if math.IsNaN(number) || math.IsInf(number, 0) {
 		return 0, glInvalid("%s is not a Float", glNonFinite(number))
 	}
 	return number, nil
+}
+
+func glShown(value any) any {
+	if text, ok := value.(string); ok {
+		return strconv.Quote(text)
+	}
+	return value
 }
 
 func glIntegral(value any) (*big.Int, error) {
@@ -1870,7 +1912,7 @@ func glIntegral(value any) (*big.Int, error) {
 		integer, _ := new(big.Float).SetFloat64(number).Int(nil)
 		return integer, nil
 	}
-	return nil, glInvalid("expected an integer, got %v", value)
+	return nil, glInvalid("expected an integer, got %v", glShown(value))
 }
 
 func GLStoreReal(value any) (any, error) {
@@ -1912,19 +1954,23 @@ func GLStoreWide(value any) (any, error) {
 	return glTagValue("$numberLong", number.String())
 }
 
-func glUntagNumber(tag string, value any) (any, error) {
+func glUntagNumber(value any) (any, error) {
 	if m, ok := value.(map[string]any); ok && len(m) == 1 {
-		if content, ok := m[tag].(string); ok {
+		for tag, content := range m {
+			text, isText := content.(string)
+			if !isText || (tag != "$numberInt" && tag != "$numberLong" && tag != "$numberDouble") {
+				break
+			}
 			if tag == "$numberDouble" {
-				number, err := strconv.ParseFloat(content, 64)
+				number, err := strconv.ParseFloat(text, 64)
 				if err != nil {
-					return nil, glDecode("expected a number in {%q: ...}, got %q", tag, content)
+					return nil, glDecode("expected a number in {%q: ...}, got %q", tag, text)
 				}
 				return number, nil
 			}
-			number, err := strconv.ParseInt(content, 10, 64)
+			number, err := strconv.ParseInt(text, 10, 64)
 			if err != nil {
-				return nil, glDecode("expected a number in {%q: ...}, got %q", tag, content)
+				return nil, glDecode("expected a number in {%q: ...}, got %q", tag, text)
 			}
 			return number, nil
 		}
@@ -1933,7 +1979,7 @@ func glUntagNumber(tag string, value any) (any, error) {
 }
 
 func GLStoreReadReal(value any) (any, error) {
-	plain, err := glUntagNumber("$numberDouble", value)
+	plain, err := glUntagNumber(value)
 	if err != nil || plain == nil {
 		return plain, err
 	}
@@ -1943,8 +1989,8 @@ func GLStoreReadReal(value any) (any, error) {
 	return plain, nil
 }
 
-func glReadIntegral(tag string, value any, bits int) (any, error) {
-	plain, err := glUntagNumber(tag, value)
+func glReadIntegral(value any, bits int) (any, error) {
+	plain, err := glUntagNumber(value)
 	if err != nil || plain == nil {
 		return plain, err
 	}
@@ -1962,15 +2008,19 @@ func glReadIntegral(tag string, value any, bits int) (any, error) {
 	return plain, nil
 }
 
-func GLStoreReadWhole(value any) (any, error) { return glReadIntegral("$numberInt", value, 31) }
+func GLStoreReadWhole(value any) (any, error) { return glReadIntegral(value, 31) }
 
-func GLStoreReadWide(value any) (any, error) { return glReadIntegral("$numberLong", value, 63) }
+func GLStoreReadWide(value any) (any, error) { return glReadIntegral(value, 63) }
 
 func GLStoreReadOid(value any) (any, error) { return glUntagValue("$oid", value) }
 
 func GLStoreReadDate(value any) (any, error) { return glUntagValue("$date", value) }
 
 func GLStoreReadDecimal(value any) (any, error) {
+	value, err := glUntagNumber(value)
+	if err != nil {
+		return nil, err
+	}
 	switch number := value.(type) {
 	case float64:
 		if !math.IsNaN(number) && !math.IsInf(number, 0) {
