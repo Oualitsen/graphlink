@@ -4,7 +4,41 @@ Goal: one release strong enough for production. The same probes were written for
 MongoDB (Swift has no MongoDB suite). Each failing test is a bug or a missing guard. Fix the generator and the test turns
 green. Do not change the test, except where a decision below says so.
 
-Round 1 (below "Round 1") is fixed: every language's full suite passed before round 2 started. Rounds 2 to 12 are fixed too.
+Round 1 (below "Round 1") is fixed: every language's full suite passed before round 2 started. Rounds 2 to 13 are fixed too.
+
+# Round 14 (literals, operation shapes, other adapters)
+
+Implementation plan: `plans/data-layer-round14.md`. Round 13 (#676) is merged.
+
+## What was done
+
+- Go, Java and Kotlin adapters read for the R12/R13 pattern (a server error turned into an answer): none; Go checks
+  every driver error, the Java and Kotlin drivers throw.
+- A native command with tricky literals (escapes, unicode, `$`, `-0.0`, exponents, 32-bit, 53-bit and 64-bit integers)
+  generated in all six; Java compiled with `javac`.
+- Operation shapes: aliases (refused), fragments and inline fragments (right projection), unions and interfaces in an
+  entity (refused), an empty batch insert (returns `[]` without the database in all six), a required resolved field
+  without a value (already tested).
+
+## Findings
+
+| # | Finding | Severity |
+|---|---|---|
+| R14-1 | Java: an integer literal beyond 32 bits in a native command is written without `L`; the generated client does not compile | Medium |
+| L14-1 | TypeScript: an integer literal beyond 2^53 in a native command is rounded with no error (the documented `Long` limit, met in a literal) | Low |
+
+Also seen, outside the data layer: an alias on an object field (`where: address { city }`) is refused by the shared
+fragment pass with a stack trace, before the data layer's own "aliases are not supported" message. Low.
+
+Test gap: no native command holds an integer beyond 32 bits (T1).
+
+## Decisions to take
+
+None.
+
+## GA rule
+
+Not met: R14-1 is Medium.
 
 # Round 13 (server errors on every operation)
 

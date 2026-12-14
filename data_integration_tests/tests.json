@@ -159,7 +159,8 @@
     "an empty pipeline stage is dropped",
     "a literal null in a native filter is kept",
     "a native date literal in milliseconds runs",
-    "a distinct value of the wrong type is DECODE"
+    "a distinct value of the wrong type is DECODE",
+    "a native command holds an integer literal beyond 32 bits"
   ],
   "native-writes": [
     "updates one",

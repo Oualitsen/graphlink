@@ -120,4 +120,9 @@ class NativeQueriesTest {
             database.getCollection("orders", Document::class.java).deleteOne(Document("_id", id))
         }
     }
+
+    @Test
+    fun aNativeCommandHoldsAnIntegerLiteralBeyond32Bits() = io {
+        assertEquals(4, client.queries.smallOrderCount())
+    }
 }
