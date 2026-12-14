@@ -10,6 +10,9 @@ import { GLDbException as ComplexException } from '../lib/clients/complex/client
 import { GLMongoAdapter as NativeAdapter } from '../lib/clients/nativew/adapters/gl-mongo-adapter.js';
 import { GraphLinkDataClient as NativeClient } from '../lib/clients/nativew/client/graph-link-data-client.js';
 import { GLDbException as NativeException } from '../lib/clients/nativew/client/graph-link-data.js';
+import { GLMongoAdapter as NativeQueryAdapter } from '../lib/clients/native/adapters/gl-mongo-adapter.js';
+import { GraphLinkDataClient as NativeQueryClient } from '../lib/clients/native/client/graph-link-data-client.js';
+import { GLDbErrorKind as NativeQueryKind, GLDbException as NativeQueryException } from '../lib/clients/native/client/graph-link-data.js';
 import { OrderState } from '../lib/clients/complex/enums/order-state.js';
 import { connect } from './mongo.js';
 
@@ -159,6 +162,23 @@ describe('errors', () => {
   test('a refused findOneAndUpdate throws', async () => {
     await seedTaken();
     const error = await failure(users.mutations.renameUser({ name: 'bob' }, { age: { inc: 1 } }));
+    expect((error as GLDbException).kind).toBe(GLDbErrorKind.DATABASE);
+  });
+
+  test('a refused count is DATABASE', async () => {
+    const error = await failure(users.queries.countUsers({ name: { regex: '(' } }));
+    expect((error as GLDbException).kind).toBe(GLDbErrorKind.DATABASE);
+  });
+
+  test('a refused native distinct is DATABASE', async () => {
+    const client = new NativeQueryClient(new NativeQueryAdapter(database));
+    const error = await failure(client.queries.customersLike('('));
+    expect(error).toBeInstanceOf(NativeQueryException);
+    expect((error as NativeQueryException).kind).toBe(NativeQueryKind.DATABASE);
+  });
+
+  test('a refused find is DATABASE', async () => {
+    const error = await failure(users.queries.findUsers({ name: { regex: '(' } }));
     expect((error as GLDbException).kind).toBe(GLDbErrorKind.DATABASE);
   });
 });

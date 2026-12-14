@@ -12,6 +12,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	complexdb "graphlink.dev/storetests/clients/complex"
+	nativequery "graphlink.dev/storetests/clients/native"
 	nativedb "graphlink.dev/storetests/clients/nativew"
 	db "graphlink.dev/storetests/clients/users"
 )
@@ -171,5 +172,26 @@ func TestErrorsADuplicateKeyOnFindOneAndUpdateIsDuplicateKey(t *testing.T) {
 func TestErrorsARefusedFindOneAndUpdateThrows(t *testing.T) {
 	client, _ := errorsSeedTaken(t)
 	_, err := client.Mutations.RenameUser(ctx, db.UserFilter{Name: p("bob")}, db.UserPatch{AgeUpdate: &db.GlFloatUpdate{Inc: p(1.0)}}, nil)
+	equal(t, db.GLDbDatabase, kindOf(t, err))
+}
+
+func TestErrorsARefusedCountIsDatabase(t *testing.T) {
+	client := db.NewGraphLinkDataClient(db.NewGLMongoAdapter(connect(t, "graphlink_go_errors")))
+	_, err := client.Queries.CountUsers(ctx, &db.UserFilter{NameFilter: &db.GlStringFilter{Regex: p("(")}})
+	equal(t, db.GLDbDatabase, kindOf(t, err))
+}
+
+func TestErrorsARefusedNativeDistinctIsDatabase(t *testing.T) {
+	client := nativequery.NewGraphLinkDataClient(nativequery.NewGLMongoAdapter(connect(t, "graphlink_go_errors")))
+	_, err := client.Queries.CustomersLike(ctx, "(")
+	var failure *nativequery.GLDbError
+	if !errors.As(err, &failure) || failure.Kind != nativequery.GLDbDatabase {
+		t.Fatalf("expected DATABASE, got %v", err)
+	}
+}
+
+func TestErrorsARefusedFindIsDatabase(t *testing.T) {
+	client := db.NewGraphLinkDataClient(db.NewGLMongoAdapter(connect(t, "graphlink_go_errors")))
+	_, err := client.Queries.FindUsers(ctx, &db.UserFilter{NameFilter: &db.GlStringFilter{Regex: p("(")}}, nil)
 	equal(t, db.GLDbDatabase, kindOf(t, err))
 }

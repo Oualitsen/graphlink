@@ -1,4 +1,5 @@
 import 'package:data_store_tests/clients/complex.dart' as complex;
+import 'package:data_store_tests/clients/native.dart' as nativeq;
 import 'package:data_store_tests/clients/nativew.dart' as nativew;
 import 'package:data_store_tests/clients/users.dart';
 import 'package:mongo_dart/mongo_dart.dart' hide State;
@@ -140,6 +141,22 @@ void main() {
     await seedTaken();
     final error = await failure(() => users.mutations
         .renameUser(filter: const UserFilter(name: 'bob'), patch: const UserPatch(ageUpdate: GlFloatUpdate(inc: 1))));
+    expect(error.kind, GLDbErrorKind.database);
+  });
+
+  test('a refused count is DATABASE', () async {
+    final error = await failure(() => users.queries.countUsers(filter: const UserFilter(nameFilter: GlStringFilter(regex: '('))));
+    expect(error.kind, GLDbErrorKind.database);
+  });
+
+  test('a refused native distinct is DATABASE', () async {
+    final client = nativeq.GraphLinkDataClient(nativeq.GLMongoAdapter(db));
+    final error = await failure(() => client.queries.customersLike(re: '('));
+    expect(error.kind, nativeq.GLDbErrorKind.database);
+  });
+
+  test('a refused find is DATABASE', () async {
+    final error = await failure(() => users.queries.findUsers(filter: const UserFilter(nameFilter: GlStringFilter(regex: '('))));
     expect(error.kind, GLDbErrorKind.database);
   });
 }

@@ -172,4 +172,27 @@ class ErrorsTest {
         }
         assertEquals(GLDbErrorKind.DATABASE, error.kind)
     }
+
+    @Test
+    fun aRefusedCountIsDatabase() = io {
+        val error = assertThrows<GLDbException> {
+            runBlocking { users.queries.countUsers(UserFilter(nameFilter = dev.graphlink.data.users.inputs.GlStringFilter(regex = "("))) }
+        }
+        assertEquals(GLDbErrorKind.DATABASE, error.kind)
+    }
+
+    @Test
+    fun aRefusedNativeDistinctIsDatabase() = io {
+        val client = dev.graphlink.data.nativeq.client.GraphLinkDataClient(dev.graphlink.data.nativeq.adapters.GLMongoAdapter(database))
+        val error = assertThrows<dev.graphlink.data.nativeq.client.GLDbException> { runBlocking { client.queries.customersLike("(") } }
+        assertEquals(dev.graphlink.data.nativeq.client.GLDbErrorKind.DATABASE, error.kind)
+    }
+
+    @Test
+    fun aRefusedFindIsDatabase() = io {
+        val error = assertThrows<GLDbException> {
+            runBlocking { users.queries.findUsers(UserFilter(nameFilter = dev.graphlink.data.users.inputs.GlStringFilter(regex = "("))) }
+        }
+        assertEquals(GLDbErrorKind.DATABASE, error.kind)
+    }
 }

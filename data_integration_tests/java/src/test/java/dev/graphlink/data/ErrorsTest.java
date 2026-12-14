@@ -199,4 +199,27 @@ class ErrorsTest {
                 new UserPatch().ageUpdate(new dev.graphlink.data.users.inputs.GlFloatUpdate().inc(1.0))));
         assertEquals(GLDbErrorKind.DATABASE, error.getKind());
     }
+
+    @Test
+    void aRefusedCountIsDatabase() {
+        GLDbException error = assertThrows(GLDbException.class, () -> users.queries.countUsers(
+                new UserFilter().nameFilter(new dev.graphlink.data.users.inputs.GlStringFilter().regex("("))));
+        assertEquals(GLDbErrorKind.DATABASE, error.getKind());
+    }
+
+    @Test
+    void aRefusedNativeDistinctIsDatabase() {
+        dev.graphlink.data.nativeq.client.GraphLinkDataClient client = new dev.graphlink.data.nativeq.client.GraphLinkDataClient(
+                new dev.graphlink.data.nativeq.adapters.GLMongoAdapter(database));
+        dev.graphlink.data.nativeq.client.GLDbException error = assertThrows(
+                dev.graphlink.data.nativeq.client.GLDbException.class, () -> client.queries.customersLike("("));
+        assertEquals(dev.graphlink.data.nativeq.client.GLDbErrorKind.DATABASE, error.getKind());
+    }
+
+    @Test
+    void aRefusedFindIsDatabase() {
+        GLDbException error = assertThrows(GLDbException.class, () -> users.queries.findUsers(
+                new UserFilter().nameFilter(new dev.graphlink.data.users.inputs.GlStringFilter().regex("(")), null));
+        assertEquals(GLDbErrorKind.DATABASE, error.getKind());
+    }
 }
