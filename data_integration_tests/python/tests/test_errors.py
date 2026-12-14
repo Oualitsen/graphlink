@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime, timezone
 
 from pymongo import MongoClient
 from pymongo.errors import DuplicateKeyError, PyMongoError
@@ -14,6 +15,7 @@ from clients.users.adapters.gl_mongo_adapter import GLMongoAdapter
 from clients.users.client.graph_link_data import GLDbErrorKind, GLDbException
 from clients.users.client.graph_link_data_client import GraphLinkDataClient
 from clients.users.client.graph_link_store import GLStore
+from clients.users.inputs.gl_float_update import GlFloatUpdate
 from clients.users.inputs.user_filter import UserFilter
 from clients.users.inputs.user_patch import UserPatch
 from clients.nativew.adapters.gl_mongo_adapter import GLMongoAdapter as NativeAdapter
@@ -123,3 +125,27 @@ class ErrorsTest(unittest.TestCase):
         with self.assertRaises(GLDbException) as raised:
             GLMongoAdapter(self.database).execute({"find": "x", "filter": {"at": {"$date": {"x": 1}}}})
         self.assertEqual(GLDbErrorKind.INVALID_ARGUMENT, raised.exception.kind)
+
+    def seed_taken(self):
+        collection = self.database["users"]
+        collection.create_index("user_name", unique=True)
+        base = {"status": "ACTIVE", "tags": [], "createdAt": datetime.fromtimestamp(0, timezone.utc)}
+        collection.insert_many([{**base, "user_name": "ann"}, {**base, "user_name": "bob", "age": "old"}])
+
+    def test_a_duplicate_key_on_an_update_is_duplicate_key(self):
+        self.seed_taken()
+        with self.assertRaises(GLDbException) as raised:
+            self.users.mutations.ban_users(UserFilter(name="ann"), UserPatch(name="bob"))
+        self.assertEqual(GLDbErrorKind.DUPLICATE_KEY, raised.exception.kind)
+
+    def test_a_duplicate_key_on_find_one_and_update_is_duplicate_key(self):
+        self.seed_taken()
+        with self.assertRaises(GLDbException) as raised:
+            self.users.mutations.rename_user(UserFilter(name="ann"), UserPatch(name="bob"))
+        self.assertEqual(GLDbErrorKind.DUPLICATE_KEY, raised.exception.kind)
+
+    def test_a_refused_find_one_and_update_throws(self):
+        self.seed_taken()
+        with self.assertRaises(GLDbException) as raised:
+            self.users.mutations.rename_user(UserFilter(name="bob"), UserPatch(age=GlFloatUpdate(inc=1.0)))
+        self.assertEqual(GLDbErrorKind.DATABASE, raised.exception.kind)

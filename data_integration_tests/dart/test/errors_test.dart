@@ -113,4 +113,33 @@ void main() {
     final error = await failure(() => GLMongoAdapter(db).execute({'find': 'x', 'filter': {'at': {r'$date': {'x': 1}}}}));
     expect(error.kind, GLDbErrorKind.invalidArgument);
   });
+
+  Future<void> seedTaken() async {
+    final collection = db.collection('users');
+    await collection.createIndex(keys: {'user_name': 1}, unique: true);
+    final base = {'status': 'ACTIVE', 'tags': <String>[], 'createdAt': DateTime.utc(1970)};
+    await collection.insertMany([
+      {...base, 'user_name': 'ann'},
+      {...base, 'user_name': 'bob', 'age': 'old'}
+    ]);
+  }
+
+  test('a duplicate key on an update is DUPLICATE_KEY', () async {
+    await seedTaken();
+    final error = await failure(() => users.mutations.banUsers(filter: const UserFilter(name: 'ann'), patch: const UserPatch(name: 'bob')));
+    expect(error.kind, GLDbErrorKind.duplicateKey);
+  });
+
+  test('a duplicate key on findOneAndUpdate is DUPLICATE_KEY', () async {
+    await seedTaken();
+    final error = await failure(() => users.mutations.renameUser(filter: const UserFilter(name: 'ann'), patch: const UserPatch(name: 'bob')));
+    expect(error.kind, GLDbErrorKind.duplicateKey);
+  });
+
+  test('a refused findOneAndUpdate throws', () async {
+    await seedTaken();
+    final error = await failure(() => users.mutations
+        .renameUser(filter: const UserFilter(name: 'bob'), patch: const UserPatch(ageUpdate: GlFloatUpdate(inc: 1))));
+    expect(error.kind, GLDbErrorKind.database);
+  });
 }

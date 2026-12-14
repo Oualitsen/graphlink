@@ -237,6 +237,9 @@
     "a failed native write is DATABASE",
     "a decimal beyond 34 digits is refused",
     "a date with a lowercase t or z is refused",
-    "a malformed tag sent to the adapter is an invalid argument"
+    "a malformed tag sent to the adapter is an invalid argument",
+    "a duplicate key on an update is DUPLICATE_KEY",
+    "a duplicate key on findOneAndUpdate is DUPLICATE_KEY",
+    "a refused findOneAndUpdate throws"
   ]
 }

@@ -135,4 +135,41 @@ class ErrorsTest {
         val error = assertThrows<GLDbException> { runBlocking { dev.graphlink.data.users.adapters.GLMongoAdapter(database).execute(command) } }
         assertEquals(GLDbErrorKind.INVALID_ARGUMENT, error.kind)
     }
+
+    private suspend fun seedTaken() {
+        val collection = database.getCollection("users", Document::class.java)
+        collection.createIndex(Document("user_name", 1), com.mongodb.client.model.IndexOptions().unique(true))
+        fun base(name: String) = Document("user_name", name).append("status", "ACTIVE").append("tags", emptyList<String>())
+            .append("createdAt", java.util.Date(0))
+        collection.insertMany(listOf(base("ann"), base("bob").append("age", "old")))
+    }
+
+    @Test
+    fun aDuplicateKeyOnAnUpdateIsDuplicateKey() = io {
+        seedTaken()
+        val error = assertThrows<GLDbException> {
+            runBlocking { users.mutations.banUsers(UserFilter(name = "ann"), UserPatch(name = "bob")) }
+        }
+        assertEquals(GLDbErrorKind.DUPLICATE_KEY, error.kind)
+    }
+
+    @Test
+    fun aDuplicateKeyOnFindOneAndUpdateIsDuplicateKey() = io {
+        seedTaken()
+        val error = assertThrows<GLDbException> {
+            runBlocking { users.mutations.renameUser(UserFilter(name = "ann"), UserPatch(name = "bob")) }
+        }
+        assertEquals(GLDbErrorKind.DUPLICATE_KEY, error.kind)
+    }
+
+    @Test
+    fun aRefusedFindOneAndUpdateThrows() = io {
+        seedTaken()
+        val error = assertThrows<GLDbException> {
+            runBlocking {
+                users.mutations.renameUser(UserFilter(name = "bob"), UserPatch(ageUpdate = dev.graphlink.data.users.inputs.GlFloatUpdate(inc = 1.0)))
+            }
+        }
+        assertEquals(GLDbErrorKind.DATABASE, error.kind)
+    }
 }
