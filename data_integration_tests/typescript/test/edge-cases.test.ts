@@ -174,6 +174,11 @@ describe('complex: dates, references and decimals in filters and patches', () =>
     expect(await counters.countDocuments({ _id: 4 as unknown as ObjectId, hits: { $type: 'long' } })).toBe(1);
   });
 
+  test('a scalar with an Int JSON type is stored as a 64-bit integer', async () => {
+    await complex.mutations.createTally({ id: 1, n: 5 });
+    expect(await database.collection('tallies').countDocuments({ _id: 1 as unknown as ObjectId, n: { $type: 'long' } })).toBe(1);
+  });
+
   test('a Long written in a native command is stored as a 64-bit integer', async () => {
     await complex.mutations.createCounter({ id: 3, hits: 1 });
     await complex.mutations.setCounterHits(3);

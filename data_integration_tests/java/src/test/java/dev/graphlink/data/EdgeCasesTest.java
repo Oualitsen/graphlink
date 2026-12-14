@@ -7,6 +7,7 @@ import dev.graphlink.data.complex.enums.Priority;
 import dev.graphlink.data.complex.enums.Status;
 import dev.graphlink.data.complex.inputs.CustomerFilter;
 import dev.graphlink.data.complex.inputs.CounterInput;
+import dev.graphlink.data.complex.inputs.TallyInput;
 import dev.graphlink.data.complex.inputs.CounterPatch;
 import dev.graphlink.data.complex.inputs.CustomerInput;
 import dev.graphlink.data.complex.inputs.CustomerPatch;
@@ -262,6 +263,13 @@ class EdgeCasesTest {
                 new Document("_id", 3).append("hits", new Document("$type", "long"))));
         assertEquals(1, database.getCollection("counters").countDocuments(
                 new Document("_id", 4).append("hits", new Document("$type", "long"))));
+    }
+
+    @Test
+    void aScalarWithAnIntJsonTypeIsStoredAsA64BitInteger() {
+        complex.mutations.createTally(TallyInput.builder().id(1).n(5L).build());
+        assertEquals(1, database.getCollection("tallies").countDocuments(
+                new Document("_id", 1).append("n", new Document("$type", "long"))));
     }
 
     @Test

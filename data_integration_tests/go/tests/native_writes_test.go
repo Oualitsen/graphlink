@@ -243,6 +243,22 @@ func TestNativeWritesALiteralNullInANativeSetClearsTheField(t *testing.T) {
 	equal(t, "DONE", after["status"].(string))
 }
 
+func TestNativeWritesANumberLiteralOnAScalarStoredAsANumberIsStoredInItsDeclaredType(t *testing.T) {
+	w := nativeWrites(t)
+	timers := w.database.Collection("timers")
+	if _, err := timers.InsertOne(ctx, bson.M{}); err != nil {
+		t.Fatal(err)
+	}
+	must[db.GlUpdateResult](t)(w.client.Mutations.ResetDeadlines(ctx))
+	longs, err := timers.CountDocuments(ctx, bson.M{"deadline": bson.M{"$type": "long"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if longs != 1 {
+		t.Fatalf("%d deadlines are long, want 1", longs)
+	}
+}
+
 func TestNativeWritesANativeDeleteWithALiteralNullDeletesOnlyTheMatchingDocuments(t *testing.T) {
 	w := nativeWrites(t)
 	if _, err := w.database.Collection("orders").UpdateOne(ctx, bson.M{"_id": w.first}, bson.M{"$set": bson.M{"paidAt": writeDate(writeAt)}}); err != nil {

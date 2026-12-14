@@ -3,6 +3,7 @@ package dev.graphlink.data
 import dev.graphlink.data.complex.enums.Status
 import dev.graphlink.data.complex.inputs.CounterFilter
 import dev.graphlink.data.complex.inputs.CounterInput
+import dev.graphlink.data.complex.inputs.TallyInput
 import dev.graphlink.data.complex.inputs.CounterPatch
 import dev.graphlink.data.complex.inputs.CustomerFilter
 import dev.graphlink.data.complex.inputs.CustomerInput
@@ -202,6 +203,12 @@ class EdgeCasesTest {
         complex.mutations.saveCounter(CounterFilter(id = 4), CounterPatch(hits = 7L))
         assertEquals(1L, collection("counters").countDocuments(Document("_id", 3).append("hits", Document("\$type", "long"))))
         assertEquals(1L, collection("counters").countDocuments(Document("_id", 4).append("hits", Document("\$type", "long"))))
+    }
+
+    @Test
+    fun aScalarWithAnIntJsonTypeIsStoredAsA64BitInteger() = io {
+        complex.mutations.createTally(TallyInput(id = 1, n = 5L))
+        assertEquals(1L, collection("tallies").countDocuments(Document("_id", 1).append("n", Document("\$type", "long"))))
     }
 
     @Test

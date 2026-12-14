@@ -30,7 +30,13 @@
       }
     },
     "ID": "string",
-    "Long": "int64"
+    "Long": "int64",
+    "Count": {
+      "type": "int64",
+      "jsonType": "Int",
+      "toJson": "int({})",
+      "fromJson": "int64({})"
+    }
   },
   "outputDir": "clients/complex",
   "mongodbConfig": {

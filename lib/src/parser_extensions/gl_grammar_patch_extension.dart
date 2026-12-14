@@ -1,3 +1,4 @@
+import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/exceptions/parse_exception.dart';
 import 'package:graphlink/src/model/built_in_dirctive_definitions.dart';
 import 'package:graphlink/src/model/gl_enum_definition.dart';
@@ -8,7 +9,6 @@ import 'package:graphlink/src/model/gl_type_definition.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/model/token_info.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
-import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
@@ -64,9 +64,6 @@ enum GLPopPosition { first, last }
 const popPositionEnumName = 'GLPopFrom';
 
 const _popPositions = {'FIRST': GLPopPosition.first, 'LAST': GLPopPosition.last};
-
-const _numericTypes = {'Int', 'Long', 'Float', 'BigDecimal'};
-const _numericStores = {'int', 'long', 'double', 'decimal'};
 
 const _numericOperators = [GLPatchOperator.inc, GLPatchOperator.mul];
 const _boundOperators = [GLPatchOperator.min, GLPatchOperator.max];
@@ -390,11 +387,9 @@ extension GLGrammarPatchExtension on GLParser {
 
   List<GLPatchOperator> _scalarUpdateOperators(String valueType) {
     if (enums.containsKey(valueType)) return const [];
-    final db = scalarCodecs[valueType]?.db;
-    final numeric = db == null ? _numericTypes.contains(valueType) : _numericStores.contains(db.store);
     return [
-      if (numeric) ..._numericOperators,
-      if (numeric || isOrderedType(valueType)) ..._boundOperators,
+      if (valueKindOf(valueType)?.isNumber ?? false) ..._numericOperators,
+      if (isOrderedToken(valueType)) ..._boundOperators,
     ];
   }
 

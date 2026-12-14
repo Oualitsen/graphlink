@@ -4,7 +4,40 @@ Goal: one release strong enough for production. The same probes were written for
 MongoDB (Swift has no MongoDB suite). Each failing test is a bug or a missing guard. Fix the generator and the test turns
 green. Do not change the test, except where a decision below says so.
 
-Round 1 (below "Round 1") is fixed: every language's full suite passed before round 2 started. Rounds 2 to 18 are fixed too.
+Round 1 (below "Round 1") is fixed: every language's full suite passed before round 2 started. Rounds 2 to 19 are fixed too.
+
+# Round 20 (native writes on scalars with a stored type)
+
+Run on `main` with round 19 (#682) merged. Plan: `plans/data-layer-round20.md`.
+
+## What was done
+
+On a throwaway MongoDB 7 (removed afterwards), round 19's tag followed into every write path of a `Millis` / `Seconds`
+field (`"db": {"store": "long"}`):
+- Declared patch with operators (`inc`, `max`, ...): tagged `GLStore.wide`. Clean.
+- Native write with a `$gl` argument typed `Millis`: long in Python, TypeScript, Go, Dart (run). Clean.
+- Native write with number literals: the BSON type read with `$type` in Python, TypeScript, Go, Dart (run); Java and
+  Kotlin read from the generated constants.
+- Native literals of the wrong type on `Millis`, `BigDecimal` (`decimal`) and `Ref` (`objectId`) fields: generated, run
+  (Python), then the collection read back.
+
+## Findings
+
+| # | Finding | Severity |
+|---|---|---|
+| R20-1 | A native number literal on a scalar stored as a number is not tagged: `86400` stored as int32 in all six (Java and Kotlin read, not run), `1734180000000` as a double in TypeScript | Medium |
+| R20-2 | A native write accepts any literal on a scalar with a `db.store` or a `BigDecimal` (`"abc"`, `true`, `1.5`, a `$date`); no read decodes the document afterwards | Medium |
+| L20-1 | Native `$inc` / `$mul` refused on a scalar stored as a number or a decimal, which the declared patch allows | Low |
+
+One cause: `gl_grammar_native_write_types_extension.dart` classifies fields by GraphQL type name instead of `storeTagOf`.
+
+## Decisions to take
+
+D1: a bare number on a decimal field in a native write. Recommendation: refuse, ask for `$numberDecimal`.
+
+## GA rule
+
+**Not met**: R20-1 and R20-2 are Medium. A round after their fix is needed.
 
 # Round 19 (scalars stored as numbers)
 

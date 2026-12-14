@@ -1,3 +1,4 @@
+import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/exceptions/parse_exception.dart';
 import 'package:graphlink/src/extensions.dart';
 import 'package:graphlink/src/model/built_in_dirctive_definitions.dart';
@@ -14,8 +15,6 @@ import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dar
 enum GLSortOrder { ascending, descending }
 
 const sortDirectionEnumName = 'GLSortDirection';
-
-const _sortableBuiltIns = {'ID', 'Boolean', 'String', 'Int', 'Long', 'Float', 'Date', 'DateTime', 'BigDecimal'};
 
 const _sortDirections = {'ASC': GLSortOrder.ascending, 'DESC': GLSortOrder.descending};
 
@@ -92,7 +91,7 @@ extension GLGrammarSortExtension on GLParser {
   bool _isSortable(GLField field) {
     final token = field.type.token;
     if (field.hasDirective(glId) || enums.containsKey(token)) return true;
-    return scalarCodecs[token]?.db?.ordered ?? _sortableBuiltIns.contains(token);
+    return token == 'ID' || token == 'String' || token == 'Boolean' || isOrderedToken(token);
   }
 
   GLEnumValue _value(String name) => GLEnumValue(value: TokenInfo.ofString(name), documentation: null, directives: []);

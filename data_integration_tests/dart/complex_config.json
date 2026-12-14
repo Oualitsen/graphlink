@@ -27,6 +27,12 @@
       "db": {
         "store": "objectId"
       }
+    },
+    "Count": {
+      "type": "int",
+      "jsonType": "Int",
+      "toJson": "{}",
+      "fromJson": "{}"
     }
   },
   "outputDir": "lib/clients/complex",

@@ -148,6 +148,14 @@ describe('native writes against MongoDB', () => {
     expect(after['status']).toBe('DONE');
   });
 
+  test('a number literal on a scalar stored as a number is stored in its declared type', async () => {
+    const timers = database.collection('timers');
+    await timers.insertOne({});
+    await client.mutations.resetDeadlines();
+    expect(await timers.countDocuments({ deadline: { $type: 'long' } })).toBe(1);
+    expect(Number((await timers.findOne({}))!['deadline'])).toBe(86400000);
+  });
+
   test('a native delete with a literal null deletes only the matching documents', async () => {
     await orders().updateOne({ _id: first }, { $set: { paidAt: new Date(AT) } });
     expect((await client.mutations.purgeUnpaid(OrderStatus.New)).deleted).toBe(1);

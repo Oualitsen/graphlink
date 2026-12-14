@@ -75,6 +75,8 @@ class GLScalarCodec {
 class GLScalarDb {
   static const stores = {'string', 'int', 'long', 'double', 'bool', 'decimal', 'date', 'dateTime', 'objectId', 'document', 'array'};
 
+  static const alwaysOrdered = {'int', 'long', 'double', 'decimal', 'date', 'dateTime'};
+
   final String store;
   static const epochs = {'millis', 'seconds'};
 
@@ -92,6 +94,9 @@ class GLScalarDb {
     if (!stores.contains(store)) throw ArgumentError('$key.store must be one of ${stores.join(', ')}, got $store.');
     final ordered = raw['ordered'] ?? false;
     if (ordered is! bool) throw ArgumentError('$key.ordered must be a boolean, got $ordered.');
+    if (raw['ordered'] == false && alwaysOrdered.contains(store)) {
+      throw ArgumentError('$key.ordered cannot be false for "store": "$store": numbers and dates are always ordered.');
+    }
     final epoch = raw['epoch'];
     if (epoch != null && (epoch is! String || !epochs.contains(epoch))) {
       throw ArgumentError('$key.epoch must be one of ${epochs.join(', ')}, got $epoch.');

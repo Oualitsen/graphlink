@@ -229,6 +229,14 @@ class NativeWritesTest {
     }
 
     @Test
+    void aNumberLiteralOnAScalarStoredAsANumberIsStoredInItsDeclaredType() {
+        database.getCollection("timers").insertOne(new Document());
+        client.mutations.resetDeadlines();
+        assertEquals(1L, database.getCollection("timers").countDocuments(new Document("deadline", new Document("$type", "long"))));
+        assertEquals(86400000L, ((Number) database.getCollection("timers").find().first().get("deadline")).longValue());
+    }
+
+    @Test
     void aNativeDeleteWithALiteralNullDeletesOnlyTheMatchingDocuments() {
         database.getCollection("orders").updateOne(new Document("_id", first), new Document("$set", new Document("paidAt", date(AT))));
         assertEquals(1L, client.mutations.purgeUnpaid(OrderStatus.NEW).getDeleted());

@@ -1,3 +1,4 @@
+import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/exceptions/parse_exception.dart';
 import 'package:graphlink/src/model/built_in_dirctive_definitions.dart';
 import 'package:graphlink/src/model/gl_field.dart';
@@ -79,7 +80,6 @@ const _equalityOperators = [
 const _listOperators = [GLFilterOperator.all, GLFilterOperator.size];
 
 const _textTypes = {'String', 'ID'};
-const _orderedTypes = {'Int', 'Long', 'Float', 'Date', 'DateTime', 'BigDecimal'};
 
 const _logicalMembers = {'and': GLFilterMemberKind.and, 'or': GLFilterMemberKind.or, 'not': GLFilterMemberKind.not};
 
@@ -242,10 +242,8 @@ extension GLGrammarFilterExtension on GLParser {
     if (_textTypes.contains(valueType)) return _textOperators;
     if (valueType == 'Boolean') return _booleanOperators;
     if (enums.containsKey(valueType)) return _equalityOperators;
-    return isOrderedType(valueType) ? _orderedOperators : _equalityOperators;
+    return isOrderedToken(valueType) ? _orderedOperators : _equalityOperators;
   }
-
-  bool isOrderedType(String valueType) => scalarCodecs[valueType]?.db?.ordered ?? _orderedTypes.contains(valueType);
 
   GLType _operandType(GLFilterOperator operator, String valueType) {
     switch (operator) {

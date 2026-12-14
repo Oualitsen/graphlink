@@ -27,6 +27,12 @@
       "db": {
         "store": "objectId"
       }
+    },
+    "Count": {
+      "type": "Long",
+      "jsonType": "Int",
+      "toJson": "{}",
+      "fromJson": "{}"
     }
   },
   "outputDir": "src/main/kotlin/dev/graphlink/data/complex",

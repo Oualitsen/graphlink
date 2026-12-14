@@ -4,7 +4,14 @@
     "../schema/native_writes_operations.graphql"
   ],
   "typeMappings": {
-    "DateTime": "String"
+    "DateTime": "String",
+    "Millis": {
+      "type": "Long",
+      "db": {
+        "store": "long",
+        "epoch": "millis"
+      }
+    }
   },
   "outputDir": "src/main/java/dev/graphlink/data/nativew",
   "mongodbConfig": {

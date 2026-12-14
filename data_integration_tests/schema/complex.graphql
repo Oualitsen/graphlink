@@ -5,6 +5,7 @@ scalar Cents
 scalar Birthday
 scalar Ref
 scalar Long
+scalar Count
 
 enum Status { ACTIVE SUSPENDED CLOSED }
 enum Priority { LOW MEDIUM HIGH }
@@ -159,6 +160,13 @@ input CustomerFilter @glFilter(entity: "Customer") {
 input ProductFilter @glFilter(entity: "Product") { sku: String title: String price: BigDecimal stock: Int warehouse: AddressFilter }
 input LineFilter @glFilter(entity: "Line") { sku: String qty: Int price: BigDecimal }
 input OrderFilter @glFilter(entity: "Order") { id: ID customerId: ID createdAt: DateTime state: OrderState lines: LineFilter }
+type Tally @glEntity(name: "tallies") @glJson(toJson: true, fromJson: true) {
+  id: Int! @glId
+  n: Count!
+}
+
+input TallyInput { id: Int! n: Count! }
+
 input CounterFilter @glFilter(entity: "Counter") { id: Int hits: Long }
 input DocumentFilter @glFilter(entity: "Document") { id: ID list: String map: String }
 
@@ -344,6 +352,7 @@ extend type Mutation {
   updateBaskets(filter: BasketFilter!, patch: BasketPatch!): GLUpdateResult! @glData(entity: "Basket")
   saveBaskets(filter: BasketFilter!, patch: BasketPatch!): GLUpsertResult! @glData(entity: "Basket")
   createCounter(counter: CounterInput!): Int! @glData(entity: "Counter")
+  createTally(tally: TallyInput!): Int! @glData(entity: "Tally")
   hit(filter: CounterFilter!, patch: CounterPatch!): Counter @glData(entity: "Counter")
   saveCounter(filter: CounterFilter!, patch: CounterPatch!): GLUpsertResult! @glData(entity: "Counter")
   setCounterHits(id: Int!): GLUpdateResult! @glData(entity: "Counter", native: """
