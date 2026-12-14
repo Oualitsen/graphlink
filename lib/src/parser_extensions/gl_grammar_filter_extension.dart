@@ -8,6 +8,7 @@ import 'package:graphlink/src/model/gl_type_definition.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/model/token_info.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_geo_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 
 enum GLFilterOperator {
@@ -31,6 +32,22 @@ enum GLFilterOperator {
 }
 
 enum GLFilterMemberKind { equality, operators, nested, and, or, not }
+
+/// The geospatial operators of a geo comparison type (`GLPointFilter`). `near` and the `$geoWithin`
+/// shapes are the legacy-pair set; `nearSphere` / `within` / `intersects` are GeoJSON-only.
+enum GLGeoFilterOperator {
+  near('near'),
+  nearSphere('nearSphere'),
+  withinBox('withinBox'),
+  withinPolygon('withinPolygon'),
+  withinCircle('withinCircle'),
+  within('within'),
+  intersects('intersects');
+
+  final String memberName;
+
+  const GLGeoFilterOperator(this.memberName);
+}
 
 /// What a member of a `@glFilter` input stands for.
 class GLFilterMember {
@@ -90,6 +107,8 @@ extension GLGrammarFilterExtension on GLParser {
 
   GLFilterOperator? filterOperatorOf(GLField field) => filterOperators[field];
 
+  GLGeoFilterOperator? geoFilterOperatorOf(GLField field) => geoFilterOperators[field];
+
   /// The member of the same comparison type that [member] only means something with, if any.
   GLField? requiredMemberOf(GLInputDefinition input, GLField member) {
     if (filterOperators[member] != GLFilterOperator.regexOptions) return null;
@@ -131,6 +150,14 @@ extension GLGrammarFilterExtension on GLParser {
 
     final entityField = target.getFieldByName(field.name.token) ?? fail('no such field on ${target.token}');
     if (isResolved(entityField)) fail('a resolved field cannot be filtered');
+    if (isGeoField(entityField)) {
+      if (field.type is! GLListType ||
+          listDepthOf(field.type) != listDepthOf(entityField.type) ||
+          field.type.firstType.token != entityField.type.firstType.token) {
+        fail('declare the whole geometry value of ${target.token}.${entityField.name.token}');
+      }
+      return entityField;
+    }
     var type = entityField.type;
     if (type is GLListType) {
       type = type.type;
@@ -183,6 +210,10 @@ extension GLGrammarFilterExtension on GLParser {
     for (final entry in fields.entries) {
       final field = entry.key;
       final entityField = entry.value;
+      if (isGeoField(entityField)) {
+        _expandGeoField(field, entityField, add);
+        continue;
+      }
       final storedName = storedNameOf(entityField);
       final nested = _isNested(entityField);
       final comparison = _hasOperatorMember(field, entityField)
@@ -208,6 +239,92 @@ extension GLGrammarFilterExtension on GLParser {
           GLFilterMember(kind));
     }
     input.replaceFields(members);
+  }
+
+  void _expandGeoField(GLField field, GLField entityField, GLField Function(GLField, GLFilterMember) add) {
+    final storedName = storedNameOf(entityField);
+    add(field, GLFilterMember(GLFilterMemberKind.equality, entityField: entityField, storedName: storedName));
+    if (!_hasOperatorMember(field, entityField)) return;
+    final kind = geoKindOfField(entityField);
+    if (kind != GLGeometryKind.point) {
+      throw ParseException('${field.name.token}: geo filtering of ${kind?.name ?? 'this shape'} is not supported yet',
+          info: field.name);
+    }
+    final comparison = _geoComparisonType(entityField, field);
+    add(_member(field.name.ofNewName(_operatorMemberName(field)), _named(comparison.token)),
+        GLFilterMember(GLFilterMemberKind.operators, entityField: entityField, storedName: storedName));
+  }
+
+  String _geoFilterTypeName(GLGeometryKind kind) {
+    final name = kind.name;
+    return 'GL${name[0].toUpperCase()}${name.substring(1)}Filter';
+  }
+
+  GLInputDefinition _geoComparisonType(GLField entityField, GLField usedBy) {
+    final name = _geoFilterTypeName(geoKindOfField(entityField)!);
+    final existing = inputs[name];
+    if (existing != null && generatedComparisonTypes.contains(existing)) return existing;
+    if (getTokenByKey(name) != null) {
+      throw ParseException("'$name' is the name of a generated type", info: getTokenByKey(name)!.tokenInfo);
+    }
+    const operators = [
+      GLGeoFilterOperator.near,
+      GLGeoFilterOperator.withinBox,
+      GLGeoFilterOperator.withinPolygon,
+      GLGeoFilterOperator.withinCircle,
+    ];
+    final fields = [
+      for (final operator in operators)
+        _member(TokenInfo.ofString(operator.memberName), _named(_geoCompanion(operator, entityField.type, usedBy).token)),
+    ];
+    for (var i = 0; i < fields.length; i++) {
+      geoFilterOperators[fields[i]] = operators[i];
+    }
+    final input = GLInputDefinition(
+        directives: [], name: usedBy.name.ofNewName(name), declaredName: name, fields: fields, extension: false);
+    generatedComparisonTypes.add(input);
+    return inputs[name] = input;
+  }
+
+  GLInputDefinition _geoCompanion(GLGeoFilterOperator operator, GLType geometry, GLField usedBy) {
+    final name = 'GL${operator.memberName[0].toUpperCase()}${operator.memberName.substring(1)}';
+    final existing = inputs[name];
+    if (existing != null && generatedComparisonTypes.contains(existing)) return existing;
+    if (getTokenByKey(name) != null) {
+      throw ParseException("'$name' is the name of a generated type", info: getTokenByKey(name)!.tokenInfo);
+    }
+    final point = GLType.makeNonNull(geometry);
+    final fields = _geoCompanionFields(operator, point);
+    final input = GLInputDefinition(
+        directives: [], name: usedBy.name.ofNewName(name), declaredName: name, fields: fields, extension: false);
+    generatedComparisonTypes.add(input);
+    return inputs[name] = input;
+  }
+
+  List<GLField> _geoCompanionFields(GLGeoFilterOperator operator, GLType point) {
+    if (operator == GLGeoFilterOperator.near) {
+      return [
+        _member(TokenInfo.ofString('center'), point),
+        _member(TokenInfo.ofString('maxDistance'), _named('Float')),
+        _member(TokenInfo.ofString('minDistance'), _named('Float')),
+      ];
+    }
+    if (operator == GLGeoFilterOperator.withinBox) {
+      return [
+        _member(TokenInfo.ofString('southWest'), point),
+        _member(TokenInfo.ofString('northEast'), point),
+      ];
+    }
+    if (operator == GLGeoFilterOperator.withinPolygon) {
+      return [_member(TokenInfo.ofString('points'), GLListType(point, false))];
+    }
+    if (operator == GLGeoFilterOperator.withinCircle) {
+      return [
+        _member(TokenInfo.ofString('center'), point),
+        _member(TokenInfo.ofString('radius'), _named('Float', nullable: false)),
+      ];
+    }
+    throw ParseException('${operator.name} is a GeoJSON operator, not generated for legacy pairs');
   }
 
   bool _mergesValue(String valueType) =>
