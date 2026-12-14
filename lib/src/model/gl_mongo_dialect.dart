@@ -125,9 +125,9 @@ class GLMongoDialect extends GLStoreDialect {
       case GLDateForm.isoDate:
         return {r'$dateFromString': {'dateString': path, 'format': _isoFormat}};
       case GLDateForm.epochMillis:
-        return {r'$toDate': path};
+        return {r'$toDate': {r'$toLong': path}};
       case GLDateForm.epochSeconds:
-        return {r'$toDate': {r'$multiply': [path, 1000]}};
+        return {r'$toDate': {r'$multiply': [{r'$toLong': path}, 1000]}};
     }
   }
 

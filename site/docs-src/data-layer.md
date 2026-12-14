@@ -257,7 +257,9 @@ final months = await db.queries.revenueByMonth(options: GLRevenueByMonthOptions(
   `DAY_OF_YEAR`, `HOUR`) gives one component as `Int`. Weeks are ISO (Monday first). The dates are cut in UTC unless the
   options say `timezone('Europe/Paris')`. `trunc:` needs MongoDB 5.0.
 - Dates: `DateTime`, `Date`, or a scalar stored as a number declares its unit in `typeMappings`:
-  `"db": { "store": "long", "epoch": "millis" }` (or `"seconds"`).
+  `"db": { "store": "long", "epoch": "millis" }` (or `"seconds"`). Such a scalar is written as a 64-bit integer in every
+  language (`"int"` as 32 bits, `"double"` as a double), and a value another program stored as an int32 or a double is
+  cut too.
 - A filter of the result type (`@glFilter(entity: "CustomerRevenue")`) runs after the grouping, like `HAVING`.
 - Grouped results take `sort`, `skip` and `limit` options. Nothing matching gives an empty list, or for a result with no
   key one row: counts and sums `0`, collections empty, the others `null`.

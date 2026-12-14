@@ -11,6 +11,7 @@ import dev.graphlink.data.aggregate.inputs.GLPartMonthOptions
 import dev.graphlink.data.aggregate.inputs.GLTruncMonthOptions
 import dev.graphlink.data.aggregate.inputs.GlFloatFilter
 import dev.graphlink.data.aggregate.inputs.SaleFilter
+import dev.graphlink.data.aggregate.inputs.SaleTimesPatch
 import org.bson.Document
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -196,5 +197,24 @@ class AggregateTest {
         val parts = queries.partMonth(options = GLPartMonthOptions().timezone("Europe/Paris"))
         assertEquals(expected(2 to 2, 3 to 1, 4 to 1, 6 to 1, 1 to 1), counted(parts, { it.value }, { it.orders }))
         assertThrows<RuntimeException> { io { queries.truncMonth(options = GLTruncMonthOptions().timezone("Not/AZone")) } }
+    }
+
+    @Test
+    fun aNumberScalarIsStoredInItsDeclaredType() = io {
+        val sales = database.getCollection("sales", Document::class.java)
+        sales.insertOne(sale("c1", "WEB", 10.0, 1, "2026-01-31T23:30:00Z", Missing, "Paris", Missing))
+        GraphLinkDataClient(GLMongoAdapter(database)).mutations
+            .retimeSales(SaleFilter(customerId = "c1"), SaleTimesPatch(stamp = 86400000L, seconds = 86400L))
+        assertEquals(1L, sales.countDocuments(Document("stamp", Document("\$type", "long")).append("seconds", Document("\$type", "long"))))
+    }
+
+    @Test
+    fun cutsADayFromAnEpochStoredAsInt32() = io {
+        val sales = database.getCollection("sales", Document::class.java)
+        sales.insertOne(sale("c1", "WEB", 10.0, 1, "1970-01-02T10:00:00Z", Missing, "Paris", Missing)
+            .append("stamp", 122400000).append("seconds", 122400))
+        assertEquals(1L, sales.countDocuments(Document("stamp", Document("\$type", "int")).append("seconds", Document("\$type", "int"))))
+        assertEquals(listOf(86400000L), queries.byStamp().map { it.start })
+        assertEquals(listOf(86400L to 1), queries.bySeconds().map { it.start to it.month })
     }
 }

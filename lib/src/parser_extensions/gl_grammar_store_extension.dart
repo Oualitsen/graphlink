@@ -31,7 +31,12 @@ const _tagsByStore = {
   'dateTime': GLStoreTag.dateTime,
   'date': GLStoreTag.date,
   'decimal': GLStoreTag.decimal,
+  'double': GLStoreTag.real,
+  'int': GLStoreTag.whole,
+  'long': GLStoreTag.wide,
 };
+
+const _numericTags = {GLStoreTag.real, GLStoreTag.whole, GLStoreTag.wide};
 
 const _jsonTypeByStore = {
   'string': 'String',
@@ -107,12 +112,13 @@ extension GLGrammarStoreExtension on GLParser {
       throw ParseException('$path: typeMappings["$token"] needs both "fromJson" and "toJson" to be stored', info: field.name);
     }
     final tag = storeTagOf(field);
-    if (tag == GLStoreTag.real || tag == GLStoreTag.whole || tag == GLStoreTag.wide) return;
+    final numeric = _numericTags.contains(tag);
+    if (numeric && codec?.db == null) return;
     final required = codec?.db == null ? (tag == null ? null : 'String') : _jsonTypeByStore[codec!.db!.store];
     if (required == null) return;
     final actual = _jsonTypeOf(token);
-    final untaggedAndUnknown = tag == null && actual == null;
-    if (actual == required || untaggedAndUnknown) return;
+    final unknownAndCheckedWhenWritten = actual == null && (tag == null || numeric);
+    if (actual == required || unknownAndCheckedWhenWritten) return;
     throw ParseException(
         '$path: $token must be a $required in JSON to be stored this way: map it to a string type in typeMappings, '
         'or give its codec "jsonType": "$required"',

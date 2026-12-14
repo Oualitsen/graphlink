@@ -189,4 +189,22 @@ void main() {
       await expectLater(client.queries.truncMonth(options: GLTruncMonthOptions().timezone('Not/AZone')), throwsA(anything));
     });
   });
+
+  group('numbers', () {
+    test('a number scalar is stored in its declared type', () async {
+      await db.collection('sales').insertOne(sale('c1', 'WEB', 10, 1, '2026-01-31T23:30:00Z', city: 'Paris'));
+      await client.mutations.retimeSales(filter: const SaleFilter(customerId: 'c1'), patch: const SaleTimesPatch(stamp: 86400000, seconds: 86400));
+      expect(await db.collection('sales').count({'stamp': {r'$type': 'long'}, 'seconds': {r'$type': 'long'}}), 1);
+    });
+
+    test('cuts a day from an epoch stored as int32', () async {
+      // mongo_dart writes an int that fits 32 bits as int32.
+      await db.collection('sales').insertOne({...sale('c1', 'WEB', 10, 1, '1970-01-02T10:00:00Z', city: 'Paris'), 'stamp': 122400000, 'seconds': 122400});
+      expect(await db.collection('sales').count({'stamp': {r'$type': 'int'}, 'seconds': {r'$type': 'int'}}), 1);
+      expect((await client.queries.byStamp()).map((row) => row.start), [86400000]);
+      expect((await client.queries.bySeconds()).map((row) => [row.start, row.month]), [
+        [86400, 1]
+      ]);
+    });
+  });
 }

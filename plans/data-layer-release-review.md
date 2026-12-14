@@ -4,7 +4,31 @@ Goal: one release strong enough for production. The same probes were written for
 MongoDB (Swift has no MongoDB suite). Each failing test is a bug or a missing guard. Fix the generator and the test turns
 green. Do not change the test, except where a decision below says so.
 
-Round 1 (below "Round 1") is fixed: every language's full suite passed before round 2 started. Rounds 2 to 17 are fixed too.
+Round 1 (below "Round 1") is fixed: every language's full suite passed before round 2 started. Rounds 2 to 18 are fixed too.
+
+# Round 19 (scalars stored as numbers)
+
+Run on `main` with round 18 (#681) merged. Plan: `plans/data-layer-round19.md`.
+
+## What was done
+
+On a throwaway MongoDB 7 (removed afterwards), an entity with `stamp: Millis!` and `secs: Seconds!` mapped as in the
+aggregate configs (`"db": {"store": "long", "epoch": "millis" | "seconds"}`):
+- The same update written through the generated client of each of the six languages, then the BSON type read with
+  `$type`.
+- `find`, a day cut (`trunc: DAY`) on millis and on seconds, and a month part, on each language's document and on
+  documents seeded as int32 (small and negative) and as long.
+
+## Findings
+
+| # | Finding | Severity |
+|---|---|---|
+| R19-1 | A scalar stored as `long` (also `int`, `double`) is written raw: stored as long (Go, Java, Kotlin), int32 for small values (Python, Dart), double or int32 (TypeScript). `_tagsByStore` has no numeric entry | Medium |
+| L19-1 | Epoch day cuts pass the field to `$toDate`, refused by MongoDB for an int32 (`DATABASE`) | Low |
+
+## GA rule
+
+**Not met**: R19-1 is Medium. A round after its fix is needed.
 
 # Round 18 (data behaviour)
 

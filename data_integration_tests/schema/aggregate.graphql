@@ -194,3 +194,9 @@ extend type Query @glData(entity: "Sale") {
   partDayOfYear(filter: SaleFilter): [PartDayOfYear!]!
   partHour(filter: SaleFilter): [PartHour!]!
 }
+
+input SaleTimesPatch @glPatch(entity: "Sale") { stamp: Millis seconds: Seconds }
+
+extend type Mutation {
+  retimeSales(filter: SaleFilter!, patch: SaleTimesPatch!): GLUpdateResult! @glData(entity: "Sale")
+}
