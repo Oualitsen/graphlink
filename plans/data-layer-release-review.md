@@ -4,7 +4,35 @@ Goal: one release strong enough for production. The same probes were written for
 MongoDB (Swift has no MongoDB suite). Each failing test is a bug or a missing guard. Fix the generator and the test turns
 green. Do not change the test, except where a decision below says so.
 
-Round 1 (below "Round 1") is fixed: every language's full suite passed before round 2 started. Rounds 2 to 9 are fixed too.
+Round 1 (below "Round 1") is fixed: every language's full suite passed before round 2 started. Rounds 2 to 10 are fixed too.
+
+# Round 12 (on top of round 10)
+
+Implementation plan: `plans/data-layer-round12.md`. Round 10 (#674) is merged; round 11 ran without it, so this round
+counts for the GA rule.
+
+## What was done
+
+- Regenerated every client in all six languages; the new `isNull` form (`$not`) is the same in all six and does not
+  disturb the code that reads filters (empty-filter guard, upsert guard, element filters).
+- Error mapping: refused writes of every kind against a throwaway MongoDB 7 with a unique index, generated Dart and
+  Python clients (removed afterwards).
+
+## Findings
+
+| # | Finding | Severity |
+|---|---|---|
+| R12-1 | Dart: a `findOneAndUpdate` or `findOneAndDelete` refused by the server (duplicate key, update error) returns `null` instead of throwing; the native `findAndModify` path already checks it | Medium |
+
+Test gap: `DUPLICATE_KEY` is tested on an insert only (T1).
+
+## Decisions to take
+
+None.
+
+## GA rule
+
+Not met: R12-1 is Medium.
 
 # Round 11 (writes, upserts, element edits, aggregations)
 

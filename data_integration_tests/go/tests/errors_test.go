@@ -137,3 +137,39 @@ func TestErrorsAMalformedTagSentToTheAdapterIsAnInvalidArgument(t *testing.T) {
 		"find": "x", "filter": map[string]any{"at": map[string]any{"$date": map[string]any{"x": 1}}}})
 	equal(t, db.GLDbInvalidArgument, kindOf(t, err))
 }
+
+func errorsSeedTaken(t *testing.T) (*db.GraphLinkDataClient, *mongo.Database) {
+	t.Helper()
+	database := connect(t, "graphlink_go_errors")
+	collection := database.Collection("users")
+	if _, err := collection.Indexes().CreateOne(ctx, mongo.IndexModel{Keys: bson.D{{Key: "user_name", Value: 1}}, Options: options.Index().SetUnique(true)}); err != nil {
+		t.Fatal(err)
+	}
+	base := func(name string) bson.M {
+		return bson.M{"user_name": name, "status": "ACTIVE", "tags": bson.A{}, "createdAt": bson.NewDateTimeFromTime(time.Unix(0, 0))}
+	}
+	bob := base("bob")
+	bob["age"] = "old"
+	if _, err := collection.InsertMany(ctx, []any{base("ann"), bob}); err != nil {
+		t.Fatal(err)
+	}
+	return db.NewGraphLinkDataClient(db.NewGLMongoAdapter(database)), database
+}
+
+func TestErrorsADuplicateKeyOnAnUpdateIsDuplicateKey(t *testing.T) {
+	client, _ := errorsSeedTaken(t)
+	_, err := client.Mutations.BanUsers(ctx, db.UserFilter{Name: p("ann")}, db.UserPatch{Name: p("bob")})
+	equal(t, db.GLDbDuplicateKey, kindOf(t, err))
+}
+
+func TestErrorsADuplicateKeyOnFindOneAndUpdateIsDuplicateKey(t *testing.T) {
+	client, _ := errorsSeedTaken(t)
+	_, err := client.Mutations.RenameUser(ctx, db.UserFilter{Name: p("ann")}, db.UserPatch{Name: p("bob")}, nil)
+	equal(t, db.GLDbDuplicateKey, kindOf(t, err))
+}
+
+func TestErrorsARefusedFindOneAndUpdateThrows(t *testing.T) {
+	client, _ := errorsSeedTaken(t)
+	_, err := client.Mutations.RenameUser(ctx, db.UserFilter{Name: p("bob")}, db.UserPatch{AgeUpdate: &db.GlFloatUpdate{Inc: p(1.0)}}, nil)
+	equal(t, db.GLDbDatabase, kindOf(t, err))
+}

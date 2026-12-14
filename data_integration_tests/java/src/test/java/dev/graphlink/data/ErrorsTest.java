@@ -165,4 +165,38 @@ class ErrorsTest {
                 () -> new dev.graphlink.data.users.adapters.GLMongoAdapter(database).execute(command));
         assertEquals(GLDbErrorKind.INVALID_ARGUMENT, error.getKind());
     }
+
+    private static void seedTaken() {
+        com.mongodb.client.MongoCollection<Document> collection = database.getCollection("users");
+        collection.createIndex(new Document("user_name", 1), new com.mongodb.client.model.IndexOptions().unique(true));
+        collection.insertMany(java.util.Arrays.asList(
+                new Document("user_name", "ann").append("status", "ACTIVE").append("tags", Collections.emptyList())
+                        .append("createdAt", new java.util.Date(0)),
+                new Document("user_name", "bob").append("status", "ACTIVE").append("tags", Collections.emptyList())
+                        .append("createdAt", new java.util.Date(0)).append("age", "old")));
+    }
+
+    @Test
+    void aDuplicateKeyOnAnUpdateIsDuplicateKey() {
+        seedTaken();
+        GLDbException error = assertThrows(GLDbException.class,
+                () -> users.mutations.banUsers(new UserFilter().name("ann"), new UserPatch().name("bob")));
+        assertEquals(GLDbErrorKind.DUPLICATE_KEY, error.getKind());
+    }
+
+    @Test
+    void aDuplicateKeyOnFindOneAndUpdateIsDuplicateKey() {
+        seedTaken();
+        GLDbException error = assertThrows(GLDbException.class,
+                () -> users.mutations.renameUser(new UserFilter().name("ann"), new UserPatch().name("bob")));
+        assertEquals(GLDbErrorKind.DUPLICATE_KEY, error.getKind());
+    }
+
+    @Test
+    void aRefusedFindOneAndUpdateThrows() {
+        seedTaken();
+        GLDbException error = assertThrows(GLDbException.class, () -> users.mutations.renameUser(new UserFilter().name("bob"),
+                new UserPatch().ageUpdate(new dev.graphlink.data.users.inputs.GlFloatUpdate().inc(1.0))));
+        assertEquals(GLDbErrorKind.DATABASE, error.getKind());
+    }
 }

@@ -595,12 +595,12 @@ class GLMongoAdapter implements GLDbAdapter {
           fields: _projection(command),
           arrayFilters: _toBson(command['arrayFilters']) as List<dynamic>?,
           returnNew: true);
-      return {'document': found.value == null ? null : _row(found.value!)};
+      return _found(found, 'findOneAndUpdate');
     }
     if (command.containsKey('findOneAndDelete')) {
       final found = await _collection(command, 'findOneAndDelete').modernFindAndModify(
           query: _filter(command), sort: _sort(command), fields: _projection(command), remove: true);
-      return {'document': found.value == null ? null : _row(found.value!)};
+      return _found(found, 'findOneAndDelete');
     }
     throw GLDbException('Unknown command: ${command.keys}');
   }
@@ -669,9 +669,14 @@ class GLMongoAdapter implements GLDbAdapter {
         returnNew: command['new'] == true,
         upsert: command['upsert'] == true,
         arrayFilters: _toBson(command['arrayFilters']) as List<dynamic>?);
-    if (found.serverResponse['ok'] != 1.0) {
-      throw GLDbException('findAndModify failed: ${found.serverResponse['errmsg']}',
-          kind: found.serverResponse['code'] == 11000 ? GLDbErrorKind.duplicateKey : GLDbErrorKind.database);
+    return _found(found, 'findAndModify');
+  }
+
+  Map<String, dynamic> _found(FindAndModifyResult found, String operation) {
+    final response = found.serverResponse;
+    if (response['ok'] != 1.0) {
+      throw GLDbException('$operation failed: ${response['errmsg']}',
+          kind: response['code'] == 11000 ? GLDbErrorKind.duplicateKey : GLDbErrorKind.database, cause: response);
     }
     return {'document': found.value == null ? null : _row(found.value!)};
   }

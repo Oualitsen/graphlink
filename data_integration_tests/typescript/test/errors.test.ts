@@ -136,4 +136,29 @@ describe('errors', () => {
     expect(error).toBeInstanceOf(GLDbException);
     expect((error as GLDbException).kind).toBe(GLDbErrorKind.INVALID_ARGUMENT);
   });
+
+  const seedTaken = async () => {
+    const collection = database.collection('users');
+    await collection.createIndex({ user_name: 1 }, { unique: true });
+    const base = { status: 'ACTIVE', tags: [], createdAt: new Date(0) };
+    await collection.insertMany([{ ...base, user_name: 'ann' }, { ...base, user_name: 'bob', age: 'old' }]);
+  };
+
+  test('a duplicate key on an update is DUPLICATE_KEY', async () => {
+    await seedTaken();
+    const error = await failure(users.mutations.banUsers({ name: 'ann' }, { name: 'bob' }));
+    expect((error as GLDbException).kind).toBe(GLDbErrorKind.DUPLICATE_KEY);
+  });
+
+  test('a duplicate key on findOneAndUpdate is DUPLICATE_KEY', async () => {
+    await seedTaken();
+    const error = await failure(users.mutations.renameUser({ name: 'ann' }, { name: 'bob' }));
+    expect((error as GLDbException).kind).toBe(GLDbErrorKind.DUPLICATE_KEY);
+  });
+
+  test('a refused findOneAndUpdate throws', async () => {
+    await seedTaken();
+    const error = await failure(users.mutations.renameUser({ name: 'bob' }, { age: { inc: 1 } }));
+    expect((error as GLDbException).kind).toBe(GLDbErrorKind.DATABASE);
+  });
 });
