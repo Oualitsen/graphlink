@@ -156,3 +156,10 @@ func TestNativeQueriesANativeCommandHoldsAnIntegerLiteralBeyond32Bits(t *testing
 	client, _ := nativeClient(t)
 	equal(t, 4, must[int](t)(client.Queries.SmallOrderCount(ctx)))
 }
+
+func TestNativeQueriesArgumentsNamedLikeGeneratedCodeArePassedAsGiven(t *testing.T) {
+	client, _ := nativeClient(t)
+	equal(t, 3, len(must[[]db.Order_CustomerIdId](t)(client.Queries.OrdersOfCustomer(ctx, "c1"))))
+	equal(t, 3, must[int](t)(client.Queries.CountOfCustomer(ctx, "c1")))
+	equal(t, 4, must[int](t)(client.Queries.OrdersMatching(ctx, "c1", "c2", "zz")))
+}

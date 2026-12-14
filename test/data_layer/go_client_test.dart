@@ -69,14 +69,14 @@ void main() {
 
   test('operations take a context and return an error', () {
     final queries = files['graph_link_data_queries.go']!;
-    expect(queries, contains('func (c *GraphLinkDataQueries) FindUsers(ctx context.Context, filter *UserFilter, options *GLFindUsersOptions) ([]User, error) {'));
-    expect(queries, contains('func (c *GraphLinkDataQueries) CountUsers(ctx context.Context, filter *UserFilter) (int, error) {'));
+    expect(queries, contains('func (glClient__ *GraphLinkDataQueries) FindUsers(glCtx__ context.Context, filter *UserFilter, options *GLFindUsersOptions) ([]User, error) {'));
+    expect(queries, contains('func (glClient__ *GraphLinkDataQueries) CountUsers(glCtx__ context.Context, filter *UserFilter) (int, error) {'));
   });
 
   test('a native operation binds its arguments in store form', () {
     final queries = files['graph_link_data_queries.go']!;
     expect(queries, contains(r'var glByStatus = map[string]any{"find": "users", "filter": map[string]any{"status": map[string]any{"$gl": "status"}}}'));
-    expect(queries, contains('c.adapter.Execute(ctx, map[string]any{"native": GLDbBind(glByStatus, variables)})'));
+    expect(queries, contains('glClient__.adapter.Execute(glCtx__, map[string]any{"native": GLDbBind(glByStatus, glVariables__)})'));
   });
 
   test('a native object of several keys keeps their order', () {
@@ -91,9 +91,9 @@ void main() {
 
   test('a write guards its filter and its patch', () {
     final mutations = files['graph_link_data_mutations.go']!;
-    expect(mutations, contains('if where == nil || GLQueryMatchesAll(where) {'));
-    expect(mutations, contains(r'if changes["$setOnInsert"] != nil {'));
-    expect(mutations, contains('func (c *GraphLinkDataMutations) CreateUser(ctx context.Context, document UserInput) (string, error) {'));
+    expect(mutations, contains('if glWhere__ == nil || GLQueryMatchesAll(glWhere__) {'));
+    expect(mutations, contains(r'if glChanges__["$setOnInsert"] != nil {'));
+    expect(mutations, contains('func (glClient__ *GraphLinkDataMutations) CreateUser(glCtx__ context.Context, document UserInput) (string, error) {'));
   });
 
   test('sort enums carry the value of the store', () {

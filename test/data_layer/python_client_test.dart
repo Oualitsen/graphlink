@@ -76,7 +76,7 @@ void main() {
   test('a native operation binds its arguments in store form', () {
     final queries = files['client/graph_link_data_queries.py']!;
     expect(queries, contains(r'_GL_BY_STATUS: Dict[str, Any] = {"find": "users", "filter": {"status": {"$gl": "status"}}}'));
-    expect(queries, contains('result = self._adapter.execute({"native": GLDbBinder.bind(_GL_BY_STATUS, variables)})'));
+    expect(queries, contains('gl_result__ = self._adapter.execute({"native": GLDbBinder.bind(_GL_BY_STATUS, gl_variables__)})'));
   });
 
   test('filters and patches write stored names and tags', () {

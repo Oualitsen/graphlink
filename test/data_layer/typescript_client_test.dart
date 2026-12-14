@@ -75,7 +75,7 @@ void main() {
   test('a native operation binds its arguments in store form', () {
     final queries = files['client/graph-link-data-queries.ts']!;
     expect(queries, contains(r'const GL_byStatus: Record<string, unknown> = {"find":"users","filter":{"status":{"$gl":"status"}}};'));
-    expect(queries, contains('await this.adapter.execute({ native: GLDbBinder.bind(GL_byStatus, variables) });'));
+    expect(queries, contains('await this.adapter.execute({ native: GLDbBinder.bind(GL_byStatus, gl_variables__) });'));
   });
 
   test('filters and patches write stored names and tags', () {

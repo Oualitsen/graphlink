@@ -9,6 +9,7 @@ import 'package:graphlink/src/model/gl_store_dialect.dart';
 import 'package:graphlink/src/model/gl_type.dart';
 import 'package:graphlink/src/model/gl_type_definition.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
+import 'package:graphlink/src/model/reserved_words.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_data_projection_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
@@ -526,7 +527,10 @@ class GoDataSerializer {
   String _slot(GLArgumentDefinition argument) => argument.token.replaceFirst(r'$', '');
 
   String _parameter(GLDataProjection projection, GLArgumentDefinition argument) {
-    if (projection.operation.native != null) return _slot(argument);
+    if (projection.operation.native != null) {
+      final name = _slot(argument);
+      return goParameterReservedWords.contains(name) ? '${name}_' : name;
+    }
     if (argument == projection.operation.filter) return 'filter';
     if (argument == projection.operation.patch) return 'patch';
     if (argument == projection.operation.having) return 'having';
@@ -586,17 +590,17 @@ class GoDataSerializer {
     final options = grammar.optionsTypeOf(projection.operation);
     final returnType = _returnType(projection);
     final zero = _zero(returnType);
-    final command = 'GLDbBind(${_constantName(projection)}, variables)';
-    return _method('c *$className', methodName(projection), [
-      'ctx context.Context',
+    final command = 'GLDbBind(${_constantName(projection)}, glVariables__)';
+    return _method('glClient__ *$className', methodName(projection), [
+      'glCtx__ context.Context',
       for (final argument in grammar.parametersOf(projection))
         '${_parameter(projection, argument)} ${serializer.serializeType(argument.type)}',
       if (options != null) 'options *${options.name}',
     ], '($returnType, error)', [
-      _utils.constDecl('variables', '$_doc{}'),
+      _utils.constDecl('glVariables__', '$_doc{}'),
       if (native) ...[
         ..._bindNative(projection, zero),
-        if (writes) _utils.constDecl('bound', '$command'),
+        if (writes) _utils.constDecl('glBound__', '$command'),
         ..._guardNative(projection, zero),
       ] else ...[
         ..._bindFilter(projection, zero),
@@ -605,8 +609,8 @@ class GoDataSerializer {
         ..._bindDocument(projection, zero),
         ..._bindOptions(projection, zero),
       ],
-      'result, err := c.adapter.Execute(ctx, ${native || aggregate ? '$_doc{"native": ${writes ? 'bound' : command}}' : command})',
-      _fail(zero),
+      'glResult__, glErr__ := glClient__.adapter.Execute(glCtx__, ${native || aggregate ? '$_doc{"native": ${writes ? 'glBound__' : command}}' : command})',
+      _fail(zero, 'glErr__'),
       ..._decode(className, projection, zero),
     ]);
   }
@@ -617,9 +621,9 @@ class GoDataSerializer {
     if (!native.command.isWrite) return const [];
     final statements = native.statementKey == null ? '""' : _literal(native.statementKey!);
     String guard(String function, String key) => _utils.ifStatement(
-        condition: 'err := $function(GLDbPart(bound, $statements, ${_literal(key)}), '
-            '${_literal(projection.query.tokenInfo.token)}); err != nil',
-        ifBlockStatements: ['return $zero, err']);
+        condition: 'glErr__ := $function(GLDbPart(glBound__, $statements, ${_literal(key)}), '
+            '${_literal(projection.query.tokenInfo.token)}); glErr__ != nil',
+        ifBlockStatements: ['return $zero, glErr__']);
     return [
       if (projection.operation.rejectsEmptyFilter) guard('GLDbRequireFilter', native.filterKey),
       if (native.updateKey != null) guard('GLDbRequireUpdate', native.updateKey!),
@@ -637,33 +641,33 @@ class GoDataSerializer {
     final filter = operation.filter;
     final passed = projection.passes(filter);
     if (!passed && !operation.rejectsEmptyFilter) return const [];
-    final store = ['value, err := filter.ToStore()', _fail(zero), 'where = value'];
+    final store = ['glValue__, glErr__ := filter.ToStore()', _fail(zero, 'glErr__'), 'glWhere__ = glValue__'];
     return [
-      'var where $_doc',
+      'var glWhere__ $_doc',
       if (passed && filter!.type.nullable)
         _utils.ifStatement(condition: 'filter != nil', ifBlockStatements: store)
       else if (passed)
         _utils.braces('', store).trimLeft(),
       if (operation.rejectsEmptyFilter)
-        _failWith('where == nil || GLQueryMatchesAll(where)', zero,
+        _failWith('glWhere__ == nil || GLQueryMatchesAll(glWhere__)', zero,
             '${projection.query.tokenInfo.token}: the filter is empty or matches every document'),
-      'variables["filter"] = where',
+      'glVariables__["filter"] = glWhere__',
     ];
   }
 
   List<String> _bindHaving(GLDataProjection projection, String zero) {
     final having = projection.operation.having;
     if (!projection.passes(having)) return const [];
-    final store = ['value, err := having.ToStore()', _fail(zero), 'variables["$glHavingSlot"] = value'];
+    final store = ['glValue__, glErr__ := having.ToStore()', _fail(zero, 'glErr__'), 'glVariables__["$glHavingSlot"] = glValue__'];
     return [having!.type.nullable ? _utils.ifStatement(condition: 'having != nil', ifBlockStatements: store) : _utils.braces('', store).trimLeft()];
   }
 
   List<String> _bindNative(GLDataProjection projection, String zero) => [
         for (final argument in grammar.parametersOf(projection))
           _utils.ifStatement(
-            condition: 'value, err := ${_nativeEncoder(projection, argument)}(${_parameter(projection, argument)}); err != nil',
-            ifBlockStatements: ['return $zero, err'],
-            elseBlockStatements: ['variables[${_literal(_slot(argument))}] = value'],
+            condition: 'glValue__, glErr__ := ${_nativeEncoder(projection, argument)}(${_parameter(projection, argument)}); glErr__ != nil',
+            ifBlockStatements: ['return $zero, glErr__'],
+            elseBlockStatements: ['glVariables__[${_literal(_slot(argument))}] = glValue__'],
           ),
       ];
 
@@ -680,26 +684,26 @@ class GoDataSerializer {
     final setOnInsert = grammar.store.dialect.updateTerm(GLPatchOperator.setOnInsert).name;
     return [
       if (operation.editsElements) ...[
-        _utils.constDecl('update', 'NewGLUpdate()'),
-        'patch.WriteTo(update, "")',
-        if (operation.kind == GLOperationKind.upsert) 'update.RefuseInsert(${_literal(projection.query.tokenInfo.token)})',
-        'changes, err := update.ToMap()',
-        _fail(zero),
-        'variables["$glArrayFiltersSlot"] = update.ArrayFilters()',
-        'variables["filter"] = update.Guard(where)',
+        _utils.constDecl('glUpdate__', 'NewGLUpdate()'),
+        'patch.WriteTo(glUpdate__, "")',
+        if (operation.kind == GLOperationKind.upsert) 'glUpdate__.RefuseInsert(${_literal(projection.query.tokenInfo.token)})',
+        'glChanges__, glErr__ := glUpdate__.ToMap()',
+        _fail(zero, 'glErr__'),
+        'glVariables__["$glArrayFiltersSlot"] = glUpdate__.ArrayFilters()',
+        'glVariables__["filter"] = glUpdate__.Guard(glWhere__)',
       ] else ...[
-        'changes, err := patch.ToStore()',
-        _fail(zero),
+        'glChanges__, glErr__ := patch.ToStore()',
+        _fail(zero, 'glErr__'),
       ],
       if (operation.rejectsSetOnInsert)
-        _failWith('changes[${_literal(setOnInsert)}] != nil', zero,
+        _failWith('glChanges__[${_literal(setOnInsert)}] != nil', zero,
             '${projection.query.tokenInfo.token}: setOnInsert only applies to an upsert'),
       if (operation.kind == GLOperationKind.upsert)
         _utils.ifStatement(
-            condition: 'err := GLDbRequireInsertable(where, changes, ${_goLiteral(grammar.requiredStoredPathsOf(operation.entity)).replaceFirst('[]any{', '[]string{')}, '
-                '${_literal(projection.query.tokenInfo.token)}); err != nil',
-            ifBlockStatements: ['return $zero, err']),
-      'variables["patch"] = changes',
+            condition: 'glErr__ := GLDbRequireInsertable(glWhere__, glChanges__, ${_goLiteral(grammar.requiredStoredPathsOf(operation.entity)).replaceFirst('[]any{', '[]string{')}, '
+                '${_literal(projection.query.tokenInfo.token)}); glErr__ != nil',
+            ifBlockStatements: ['return $zero, glErr__']),
+      'glVariables__["patch"] = glChanges__',
     ];
   }
 
@@ -708,17 +712,17 @@ class GoDataSerializer {
     if (document == null) return const [];
     final name = _parameter(projection, document);
     if (projection.operation.kind == GLOperationKind.insertOne) {
-      return ['stored, err := $name.ToStore()', _fail(zero), 'variables["$glDocumentSlot"] = stored'];
+      return ['glStored__, glErr__ := $name.ToStore()', _fail(zero, 'glErr__'), 'glVariables__["$glDocumentSlot"] = glStored__'];
     }
     return [
       _utils.ifStatement(condition: 'len($name) == 0', ifBlockStatements: ['return ${_returnType(projection)}{}, nil']),
-      _utils.constDecl('items', 'make([]any, len($name))'),
-      _utils.forEachLoop(variable: 'i, item', iterable: name, statements: [
-        'stored, err := item.ToStore()',
-        _fail(zero),
-        'items[i] = stored',
+      _utils.constDecl('glItems__', 'make([]any, len($name))'),
+      _utils.forEachLoop(variable: 'glI__, glItem__', iterable: name, statements: [
+        'glStored__, glErr__ := glItem__.ToStore()',
+        _fail(zero, 'glErr__'),
+        'glItems__[glI__] = glStored__',
       ]),
-      'variables["$glDocumentsSlot"] = items',
+      'glVariables__["$glDocumentsSlot"] = glItems__',
     ];
   }
 
@@ -726,16 +730,16 @@ class GoDataSerializer {
     final options = grammar.optionsTypeOf(projection.operation);
     if (options == null) return const [];
     return [
-      'store, err := GLDbOptions(options.ToStore(), ${_goLiteral(options.tieBreakers)})',
-      _fail(zero),
-      'variables["options"] = store',
-      if (options.paging) _utils.ifStatement(condition: 'GLDbNoRows(store)', ifBlockStatements: ['return $zero, nil']),
-      if (projection.operation.aggregate?.grouped ?? false) 'variables["$glSortDocumentSlot"] = GLDbSortDocument(store["sort"])',
+      'glStore__, glErr__ := GLDbOptions(options.ToStore(), ${_goLiteral(options.tieBreakers)})',
+      _fail(zero, 'glErr__'),
+      'glVariables__["options"] = glStore__',
+      if (options.paging) _utils.ifStatement(condition: 'GLDbNoRows(glStore__)', ifBlockStatements: ['return $zero, nil']),
+      if (projection.operation.aggregate?.grouped ?? false) 'glVariables__["$glSortDocumentSlot"] = GLDbSortDocument(glStore__["sort"])',
       if (projection.operation.kind == GLOperationKind.findOne)
         _utils.ifStatement(
-          condition: 'store != nil && store["sort"] != nil',
-          ifBlockStatements: ['variables["$glMatchLimitSlot"] = 1'],
-          elseBlockStatements: ['variables["$glMatchLimitSlot"] = 2'],
+          condition: 'glStore__ != nil && glStore__["sort"] != nil',
+          ifBlockStatements: ['glVariables__["$glMatchLimitSlot"] = 1'],
+          elseBlockStatements: ['glVariables__["$glMatchLimitSlot"] = 2'],
         ),
     ];
   }
@@ -751,68 +755,68 @@ class GoDataSerializer {
     final resolves = grammar.resolvedCallsOf(projection).isNotEmpty;
     final type = projection.resultType?.codeName;
     List<String> resolved(String documents, String into) => resolves
-        ? ['$into, err := c.${resolveMethodName(projection)}(ctx, $documents)', _fail(zero)]
+        ? ['$into, glErr__ := glClient__.${resolveMethodName(projection)}(glCtx__, $documents)', _fail(zero, 'glErr__')]
         : ['$into := $documents'];
     switch (operation.resultKind) {
       case GLOperationKind.findMany:
-        return [...resolved('GLDbDocuments(result)', 'documents'), 'return GLDbDecodeAll(documents, ${type}FromStore)'];
+        return [...resolved('GLDbDocuments(glResult__)', 'glDocuments__'), 'return GLDbDecodeAll(glDocuments__, ${type}FromStore)'];
       case GLOperationKind.findOne:
         return [
-          ...resolved('GLDbDocuments(result)', 'documents'),
-          'return GLDbDecodeOne(documents, ${type}FromStore, ${_literal('${projection.query.tokenInfo.token}: more than one match')})',
+          ...resolved('GLDbDocuments(glResult__)', 'glDocuments__'),
+          'return GLDbDecodeOne(glDocuments__, ${type}FromStore, ${_literal('${projection.query.tokenInfo.token}: more than one match')})',
         ];
       case GLOperationKind.updateOne:
       case GLOperationKind.deleteOne:
         return [
-          _utils.constDecl('document', 'GLDbDocument(result)'),
-          _utils.ifStatement(condition: 'document == nil', ifBlockStatements: ['return nil, nil']),
-          ...resolved('[]$_doc{document}', 'documents'),
-          'return GLDbDecodeOne(documents, ${type}FromStore, "")',
+          _utils.constDecl('glDocument__', 'GLDbDocument(glResult__)'),
+          _utils.ifStatement(condition: 'glDocument__ == nil', ifBlockStatements: ['return nil, nil']),
+          ...resolved('[]$_doc{glDocument__}', 'glDocuments__'),
+          'return GLDbDecodeOne(glDocuments__, ${type}FromStore, "")',
         ];
       case GLOperationKind.count:
-        return ['return glInt(result["n"])'];
+        return ['return glInt(glResult__["n"])'];
       case GLOperationKind.exists:
-        return ['return len(GLDbDocuments(result)) > 0, nil'];
+        return ['return len(GLDbDocuments(glResult__)) > 0, nil'];
       case GLOperationKind.insertOne:
-        return ['return ${_idDecoder(projection)}(result["insertedId"])'];
+        return ['return ${_idDecoder(projection)}(glResult__["insertedId"])'];
       case GLOperationKind.insertMany:
-        return ['return glList(${_idDecoder(projection)})(result["insertedIds"])'];
+        return ['return glList(${_idDecoder(projection)})(glResult__["insertedIds"])'];
       case GLOperationKind.updateMany:
       case GLOperationKind.deleteMany:
-        return ['return ${_returnType(projection)}FromJson(result)'];
+        return ['return ${_returnType(projection)}FromJson(glResult__)'];
       case GLOperationKind.upsert:
         final tag = grammar.storeTagOf(grammar.idFieldOf(operation.entity));
         return [
-          tag == null ? 'upsertedId := result["upsertedId"]' : 'upsertedId, err := GLStore${tag.read.firstUp}(result["upsertedId"])',
-          if (tag != null) _fail(zero),
-          _utils.ifStatement(condition: 'upsertedId != nil', ifBlockStatements: ['result["upsertedId"] = fmt.Sprint(upsertedId)']),
-          'return ${_returnType(projection)}FromJson(result)',
+          tag == null ? 'glUpsertedId__ := glResult__["upsertedId"]' : 'glUpsertedId__, glErr__ := GLStore${tag.read.firstUp}(glResult__["upsertedId"])',
+          if (tag != null) _fail(zero, 'glErr__'),
+          _utils.ifStatement(condition: 'glUpsertedId__ != nil', ifBlockStatements: ['glResult__["upsertedId"] = fmt.Sprint(glUpsertedId__)']),
+          'return ${_returnType(projection)}FromJson(glResult__)',
         ];
       case GLOperationKind.aggregate:
-        if (field.type.isList) return ['return GLDbDecodeAll(GLDbDocuments(result), ${type}FromStore)'];
+        if (field.type.isList) return ['return GLDbDecodeAll(GLDbDocuments(glResult__), ${type}FromStore)'];
         return [
-          _utils.constDecl('documents', 'GLDbDocuments(result)'),
-          _utils.constDecl('document', '${_goLiteral(operation.aggregate!.emptyRow)}'),
-          _utils.ifStatement(condition: 'len(documents) > 0', ifBlockStatements: ['document = documents[0]']),
-          'return ${type}FromStore(document)',
+          _utils.constDecl('glDocuments__', 'GLDbDocuments(glResult__)'),
+          _utils.constDecl('glDocument__', '${_goLiteral(operation.aggregate!.emptyRow)}'),
+          _utils.ifStatement(condition: 'len(glDocuments__) > 0', ifBlockStatements: ['glDocument__ = glDocuments__[0]']),
+          'return ${type}FromStore(glDocument__)',
         ];
       case GLOperationKind.native:
         final native = operation.native!;
-        if (native.command == GLNativeCommand.count) return ['return glInt(result["n"])'];
+        if (native.command == GLNativeCommand.count) return ['return glInt(glResult__["n"])'];
         if (native.returnsDocuments) {
           if (field.type.isList) {
-            return [...resolved('GLDbDocuments(result)', 'documents'), 'return GLDbDecodeAll(documents, ${type}FromStore)'];
+            return [...resolved('GLDbDocuments(glResult__)', 'glDocuments__'), 'return GLDbDecodeAll(glDocuments__, ${type}FromStore)'];
           }
           return [
-            ...resolved('GLDbDocuments(result)', 'documents'),
-            'return GLDbDecodeOne(documents, ${type}FromStore, ${_literal('${projection.query.tokenInfo.token}: more than one result')})',
+            ...resolved('GLDbDocuments(glResult__)', 'glDocuments__'),
+            'return GLDbDecodeOne(glDocuments__, ${type}FromStore, ${_literal('${projection.query.tokenInfo.token}: more than one result')})',
           ];
         }
         final element = field.type is GLListType ? (field.type as GLListType).type : field.type;
         final context = field.type.token == 'ID'
             ? grammar.idFieldOf(operation.entity)
             : GLField(name: field.name, type: element, arguments: [], directives: []);
-        return ['return GLDbValues(${_literal(projection.operation.valuesPath!)}, glList(${serializer.storeDecoder(element, field: context)}))(result["values"])'];
+        return ['return GLDbValues(${_literal(projection.operation.valuesPath!)}, glList(${serializer.storeDecoder(element, field: context)}))(glResult__["values"])'];
     }
   }
 

@@ -570,7 +570,7 @@ class JavaDataSerializer {
 
   /// The name of the method parameter that fills [argument].
   String _parameter(GLDataProjection projection, GLArgumentDefinition argument) {
-    if (projection.operation.native != null) return argument.token.replaceFirst(r'$', '');
+    if (projection.operation.native != null) return argument.codeName;
     if (argument == projection.operation.filter) return 'filter';
     if (argument == projection.operation.patch) return 'patch';
     if (argument == projection.operation.having) return 'having';
@@ -628,26 +628,26 @@ class JavaDataSerializer {
     final native = projection.operation.native;
     final body = native != null
         ? [
-            '$_map variables = new LinkedHashMap<>();',
+            '$_map glVariables__ = new LinkedHashMap<>();',
             ..._bindNative(projection),
             if (native.command.isWrite) ...[
-              '$_map bound = GLDbBinder.bind(${_constantName(projection)}, variables);',
+              '$_map glBound__ = GLDbBinder.bind(${_constantName(projection)}, glVariables__);',
               ..._guardNative(projection),
-              '$_map result = adapter.execute(GLDoc.of("native", bound));',
+              '$_map glResult__ = this.adapter.execute(GLDoc.of("native", glBound__));',
             ] else
-              '$_map result = adapter.execute(GLDoc.of("native", GLDbBinder.bind(${_constantName(projection)}, variables)));',
+              '$_map glResult__ = this.adapter.execute(GLDoc.of("native", GLDbBinder.bind(${_constantName(projection)}, glVariables__)));',
             ...native.writesAs == null ? _decodeNative(projection, returnType) : _decode(projection, returnType),
           ]
         : [
-      '$_map variables = new LinkedHashMap<>();',
+      '$_map glVariables__ = new LinkedHashMap<>();',
       ..._bindFilter(projection),
       ..._bindHaving(projection),
       ..._bindPatch(projection),
       ..._bindDocument(projection),
       ..._bindOptions(projection),
       projection.operation.aggregate != null
-          ? '$_map result = adapter.execute(GLDoc.of("native", GLDbBinder.bind(${_constantName(projection)}, variables)));'
-          : '$_map result = adapter.execute(GLDbBinder.bind(${_constantName(projection)}, variables));',
+          ? '$_map glResult__ = this.adapter.execute(GLDoc.of("native", GLDbBinder.bind(${_constantName(projection)}, glVariables__)));'
+          : '$_map glResult__ = this.adapter.execute(GLDbBinder.bind(${_constantName(projection)}, glVariables__));',
       ..._decode(projection, returnType),
     ];
     String method(List<String> args, List<String> statements) => utils.createMethod(
@@ -674,14 +674,14 @@ class JavaDataSerializer {
       if (operation.rejectsEmptyFilter)
         _throwIf('where == null || GLQuery.matchesAll(where)', 'GLDbException',
             '$name: the filter is empty or matches every document'),
-      'variables.put("filter", where);',
+      'glVariables__.put("filter", where);',
     ];
   }
 
   List<String> _bindHaving(GLDataProjection projection) {
     final having = projection.operation.having;
     if (!projection.passes(having)) return const [];
-    return ['variables.put("$glHavingSlot", ${_either('having == null', 'null', 'having.toStore()')});'];
+    return ['glVariables__.put("$glHavingSlot", ${_either('having == null', 'null', 'having.toStore()')});'];
   }
 
   /// An argument as the store holds it: tagged when its type has a tag, and `ID` as the `@glId` of the entity.
@@ -697,7 +697,7 @@ class JavaDataSerializer {
 
   List<String> _bindNative(GLDataProjection projection) => [
         for (final argument in grammar.parametersOf(projection))
-          'variables.put("${_parameter(projection, argument)}", '
+          'glVariables__.put("${argument.bareName}", '
               '${_nativeValue(projection, argument, _parameter(projection, argument))});'
       ];
 
@@ -707,7 +707,7 @@ class JavaDataSerializer {
     if (!native.command.isWrite) return const [];
     final statements = native.statementKey == null ? 'null' : '"${native.statementKey}"';
     String guard(String method, String key) =>
-        'GLDbBinder.$method(GLDbBinder.part(bound, $statements, "$key"), "${methodName(projection)}");';
+        'GLDbBinder.$method(GLDbBinder.part(glBound__, $statements, "$key"), "${methodName(projection)}");';
     return [
       if (projection.operation.rejectsEmptyFilter) guard('requireFilter', native.filterKey),
       if (native.updateKey != null) guard('requireUpdate', native.updateKey!),
@@ -721,13 +721,13 @@ class JavaDataSerializer {
     final resolves = grammar.resolvedCallsOf(projection).isNotEmpty;
     String resolved(String documents) => resolves ? '${resolving.resolveMethodName(projection)}($documents)' : documents;
     if (native.command == GLNativeCommand.count) {
-      const value = '((Number) result.get("n")).longValue()';
+      const value = '((Number) glResult__.get("n")).longValue()';
       return ['return ${returnType == 'int' ? 'Math.toIntExact($value)' : value};'];
     }
     if (!native.returnsDocuments) {
       final entityId = grammar.idFieldOf(projection.operation.entity);
       final context = field.type.token == 'ID' ? entityId : GLField(name: field.name, type: field.type, arguments: [], directives: []);
-      const values = 'result.get("values")';
+      const values = 'glResult__.get("values")';
       final read = serializer.inStoreForm(() => serializer.forField(context, () => serializer.fromJsonExpr(field.type, values)));
       return ['return GLStore.field("${projection.operation.valuesPath}", $values, () -> $read);'];
     }
@@ -738,15 +738,15 @@ class JavaDataSerializer {
         utils.forEachLoop(
             type: _map,
             variable: 'document',
-            iterable: resolved('GLDbBinder.documents(result)'),
+            iterable: resolved('GLDbBinder.documents(glResult__)'),
             statements: ['found.add($type.fromStore(document));']),
         'return found;',
       ];
     }
     return [
-      'List<$_map> documents = GLDbBinder.documents(result);',
-      _throwIf('documents.size() > 1', 'GLDbException.decode', '${methodName(projection)}: more than one result'),
-      'return ${_either('documents.isEmpty()', 'null', '$type.fromStore(${resolved('documents')}.get(0))')};',
+      'List<$_map> glDocuments__ = GLDbBinder.documents(glResult__);',
+      _throwIf('glDocuments__.size() > 1', 'GLDbException.decode', '${methodName(projection)}: more than one result'),
+      'return ${_either('glDocuments__.isEmpty()', 'null', '$type.fromStore(${resolved('glDocuments__')}.get(0))')};',
     ];
   }
 
@@ -761,8 +761,8 @@ class JavaDataSerializer {
         'patch.writeTo(update, "");',
         if (operation.kind == GLOperationKind.upsert) 'update.refuseInsert(${serializer.stringLiteral(methodName(projection))});',
         '$_map changes = update.toMap();',
-        'variables.put("$glArrayFiltersSlot", update.arrayFilters());',
-        'variables.put("filter", update.guard(where));',
+        'glVariables__.put("$glArrayFiltersSlot", update.arrayFilters());',
+        'glVariables__.put("filter", update.guard(where));',
       ] else
         '$_map changes = patch.toStore();',
       if (operation.rejectsSetOnInsert)
@@ -770,7 +770,7 @@ class JavaDataSerializer {
             '${methodName(projection)}: setOnInsert only applies to an upsert'),
       if (operation.kind == GLOperationKind.upsert)
         'GLDbBinder.requireInsertable(where, changes, ${javaLiteral(grammar.requiredStoredPathsOf(operation.entity))}, ${serializer.stringLiteral(methodName(projection))});',
-      'variables.put("patch", changes);',
+      'glVariables__.put("patch", changes);',
     ];
   }
 
@@ -780,12 +780,12 @@ class JavaDataSerializer {
     final name = _parameter(projection, document);
     final required = 'Objects.requireNonNull($name, "$name");';
     if (projection.operation.kind == GLOperationKind.insertOne) {
-      return [required, 'variables.put("$glDocumentSlot", $name.toStore());'];
+      return [required, 'glVariables__.put("$glDocumentSlot", $name.toStore());'];
     }
     return [
       required,
       serializer.codeGenUtils.ifStatement(condition: '$name.isEmpty()', ifBlockStatements: ['return new ArrayList<>();']),
-      'variables.put("$glDocumentsSlot", $name.stream().map(item -> item.toStore()).collect(Collectors.toList()));',
+      'glVariables__.put("$glDocumentsSlot", $name.stream().map(item -> item.toStore()).collect(Collectors.toList()));',
     ];
   }
 
@@ -794,15 +794,15 @@ class JavaDataSerializer {
     if (options == null) return const [];
     return [
       '$_map store = GLDbBinder.options(${_either('options == null', 'null', 'options.toStore()')}, ${javaLiteral(options.tieBreakers)});',
-      'variables.put("options", store);',
+      'glVariables__.put("options", store);',
       if (options.paging)
         serializer.codeGenUtils.ifStatement(
             condition: 'GLDbBinder.noRows(store)', ifBlockStatements: ['return new ArrayList<>();']),
       if (projection.operation.aggregate?.grouped ?? false)
-        'variables.put("$glSortDocumentSlot", GLDbBinder.sortDocument(${_either('store == null', 'null', 'store.get("sort")')}));',
+        'glVariables__.put("$glSortDocumentSlot", GLDbBinder.sortDocument(${_either('store == null', 'null', 'store.get("sort")')}));',
       if (projection.operation.kind == GLOperationKind.findOne) ...[
         'boolean sorted = store != null && store.get("sort") != null;',
-        'variables.put("$glMatchLimitSlot", sorted ? 1 : 2);',
+        'glVariables__.put("$glMatchLimitSlot", sorted ? 1 : 2);',
       ],
     ];
   }
@@ -826,36 +826,36 @@ class JavaDataSerializer {
           utils.forEachLoop(
               type: _map,
               variable: 'document',
-              iterable: resolved('GLDbBinder.documents(result)'),
+              iterable: resolved('GLDbBinder.documents(glResult__)'),
               statements: ['found.add($type.fromStore(document));']),
           'return found;',
         ];
       case GLOperationKind.findOne:
         return [
-          'List<$_map> documents = GLDbBinder.documents(result);',
-          _throwIf('documents.size() > 1', 'GLDbException.decode', '${methodName(projection)}: more than one match'),
-          'return ${_either('documents.isEmpty()', 'null', '$returnType.fromStore(${resolved('documents')}.get(0))')};',
+          'List<$_map> glDocuments__ = GLDbBinder.documents(glResult__);',
+          _throwIf('glDocuments__.size() > 1', 'GLDbException.decode', '${methodName(projection)}: more than one match'),
+          'return ${_either('glDocuments__.isEmpty()', 'null', '$returnType.fromStore(${resolved('glDocuments__')}.get(0))')};',
         ];
       case GLOperationKind.updateOne:
       case GLOperationKind.deleteOne:
         return [
-          '$_map document = GLDbBinder.document(result);',
+          '$_map document = GLDbBinder.document(glResult__);',
           'return ${_either('document == null', 'null', '$returnType.fromStore(${one('document')})')};',
         ];
       case GLOperationKind.count:
-        const value = '((Number) result.get("n")).longValue()';
+        const value = '((Number) glResult__.get("n")).longValue()';
         return ['return ${returnType == 'int' ? 'Math.toIntExact($value)' : value};'];
       case GLOperationKind.exists:
-        return ['return !GLDbBinder.documents(result).isEmpty();'];
+        return ['return !GLDbBinder.documents(glResult__).isEmpty();'];
       case GLOperationKind.insertOne:
-        return ['return ${_readId(projection, 'result.get("insertedId")')};'];
+        return ['return ${_readId(projection, 'glResult__.get("insertedId")')};'];
       case GLOperationKind.insertMany:
         return [
           '$returnType ids = new ArrayList<>();',
           utils.forEachLoop(
               type: 'Object',
               variable: 'id',
-              iterable: '(List<?>) result.get("insertedIds")',
+              iterable: '(List<?>) glResult__.get("insertedIds")',
               statements: ['ids.add(${_readId(projection, 'id')});']),
           'return ids;',
         ];
@@ -867,26 +867,26 @@ class JavaDataSerializer {
             utils.forEachLoop(
                 type: _map,
                 variable: 'document',
-                iterable: 'GLDbBinder.documents(result)',
+                iterable: 'GLDbBinder.documents(glResult__)',
                 statements: ['found.add($type.fromStore(document));']),
             'return found;',
           ];
         }
         return [
-          'List<$_map> documents = GLDbBinder.documents(result);',
-          'return $type.fromStore(${_either('documents.isEmpty()', javaLiteral(projection.operation.aggregate!.emptyRow), 'documents.get(0)')});',
+          'List<$_map> glDocuments__ = GLDbBinder.documents(glResult__);',
+          'return $type.fromStore(${_either('glDocuments__.isEmpty()', javaLiteral(projection.operation.aggregate!.emptyRow), 'glDocuments__.get(0)')});',
         ];
       case GLOperationKind.native:
         return _decodeNative(projection, returnType);
       case GLOperationKind.updateMany:
       case GLOperationKind.deleteMany:
-        return ['return $returnType.fromJson(result);'];
+        return ['return $returnType.fromJson(glResult__);'];
       case GLOperationKind.upsert:
         final tag = grammar.storeTagOf(grammar.idFieldOf(projection.operation.entity));
-        const upsertedId = 'result.get("upsertedId")';
+        const upsertedId = 'glResult__.get("upsertedId")';
         final read = tag == null ? upsertedId : serializer.readTagged(tag, upsertedId);
         return [
-          '$_map decoded = new LinkedHashMap<>(result);',
+          '$_map decoded = new LinkedHashMap<>(glResult__);',
           'decoded.put("upsertedId", Objects.toString($read, null));',
           'return $returnType.fromJson(decoded);',
         ];

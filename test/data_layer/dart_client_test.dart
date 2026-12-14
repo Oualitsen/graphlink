@@ -72,7 +72,7 @@ void main() {
   test('a native operation binds its arguments in store form', () {
     final queries = files['client/graph_link_data_queries.dart']!;
     expect(queries, contains(r"const Map<String, dynamic> _glByStatus = <String, dynamic>{'find': 'users', 'filter': <String, dynamic>{'status': <String, dynamic>{'\$gl': 'status'}}};"));
-    expect(queries, contains("final result = await _adapter.execute({'native': GLDbBinder.bind(_glByStatus, variables)});"));
+    expect(queries, contains("final glResult__ = await _adapter.execute({'native': GLDbBinder.bind(_glByStatus, glVariables__)});"));
   });
 
   test('filters and patches write stored names and tags', () {

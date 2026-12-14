@@ -74,10 +74,10 @@ void main() {
             '      CustomerRevenueFilter? having,\n'
             '      GLRevenueByCustomerOptions? options\n'
             '   }) async {'));
-    expect(queries, contains("variables['having'] = having?.toStore();"));
-    expect(queries, contains("variables['sortDocument'] = GLDbBinder.sortDocument(store?['sort']);"));
-    expect(queries, contains("_adapter.execute({'native': GLDbBinder.bind(_glRevenueByCustomer, variables)});"));
-    expect(queries, contains('return [for (final document in GLDbBinder.documents(result)) CustomerRevenue.fromStore(document)];'));
+    expect(queries, contains("glVariables__['having'] = having?.toStore();"));
+    expect(queries, contains("glVariables__['sortDocument'] = GLDbBinder.sortDocument(store?['sort']);"));
+    expect(queries, contains("_adapter.execute({'native': GLDbBinder.bind(_glRevenueByCustomer, glVariables__)});"));
+    expect(queries, contains('return [for (final document in GLDbBinder.documents(glResult__)) CustomerRevenue.fromStore(document)];'));
   });
 
   test('a result of one row falls back to the empty row when the store returns none', () {
@@ -85,8 +85,8 @@ void main() {
     expect(queries, contains('Future<OrderTotals> orderTotals({\n      OrderFilter? filter\n   }) async {'));
     expect(
         queries,
-        contains("return OrderTotals.fromStore(documents.isEmpty ? <String, dynamic>{'orders': 0, 'total': 0, 'cities': <dynamic>[]} "
-            ': documents.first);'));
+        contains("return OrderTotals.fromStore(glDocuments__.isEmpty ? <String, dynamic>{'orders': 0, 'total': 0, 'cities': <dynamic>[]} "
+            ': glDocuments__.first);'));
   });
 
   test('the options take a time zone only when a key cuts a date', () {

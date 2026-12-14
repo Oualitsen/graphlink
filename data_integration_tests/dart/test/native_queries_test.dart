@@ -104,4 +104,10 @@ void main() {
   test('a native command holds an integer literal beyond 32 bits', () async {
     expect(await client.queries.smallOrderCount(), 4);
   });
+
+  test('arguments named like generated code are passed as given', () async {
+    expect((await client.queries.ordersOfCustomer(variables: 'c1')).length, 3);
+    expect(await client.queries.countOfCustomer(result: 'c1'), 3);
+    expect(await client.queries.ordersMatching(this_: 'c1', self: 'c2', adapter: 'zz'), 4);
+  });
 }

@@ -4,7 +4,35 @@ Goal: one release strong enough for production. The same probes were written for
 MongoDB (Swift has no MongoDB suite). Each failing test is a bug or a missing guard. Fix the generator and the test turns
 green. Do not change the test, except where a decision below says so.
 
-Round 1 (below "Round 1") is fixed: every language's full suite passed before round 2 started. Rounds 2 to 13 are fixed too.
+Round 1 (below "Round 1") is fixed: every language's full suite passed before round 2 started. Rounds 2 to 14 are fixed too.
+
+# Round 15 (literal edges, generated names)
+
+Implementation plan: `plans/data-layer-round15.md`. Round 14 (#677) is merged.
+
+## What was done
+
+- Native literals at the edges (64-bit and 32-bit limits, the largest double, `1e21`, `-1e-7`, control characters,
+  `"""`, backslashes, `$`) generated in all six; Java, Go, Dart built, Kotlin checked with `kotlinc`.
+- Operation arguments named like the generated locals or a keyword (17 names, native and entity operations) generated
+  in all six; compiled (Java, Go, TypeScript, Dart), run (Python), read (Kotlin).
+
+## Findings
+
+| # | Finding | Severity |
+|---|---|---|
+| R15-1 | An argument named like a generated local (`variables`, `result`, `c`, `ctx`, `err`, `documents`, `adapter`, `found`) or a keyword (`this`, Python `self`) breaks the client: no build in Go, Java, TypeScript, Dart; `variables` sends the wrong value in Python, Dart, Kotlin | Medium |
+| L15-1 | Kotlin: the literal `-9223372036854775808` in a native command does not compile | Low |
+
+Test gap: no test names an argument like generated code (T1).
+
+## Decisions to take
+
+None.
+
+## GA rule
+
+Not met: R15-1 is Medium.
 
 # Round 14 (literals, operation shapes, other adapters)
 
