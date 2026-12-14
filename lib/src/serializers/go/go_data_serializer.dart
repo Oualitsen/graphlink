@@ -190,11 +190,12 @@ class GoDataSerializer {
     final String statement;
     if (operator == GLFilterOperator.isNull) {
       final test = serializer.usesPointer(type) ? '*$name' : name;
+      final isNullKey = _literal(grammar.store.dialect.isNullKey);
       return _ifPresent(type, name, [
         _utils.ifStatement(
             condition: test,
-            ifBlockStatements: ['operators[${_literal(grammar.store.dialect.isNullOperator)}] = nil'],
-            elseBlockStatements: ['operators[${_literal(grammar.store.dialect.isNotNullOperator)}] = nil'])
+            ifBlockStatements: ['operators[$isNullKey] = $_doc{${_literal(grammar.store.dialect.isNullCondition(true).keys.single)}: nil}'],
+            elseBlockStatements: ['operators[$isNullKey] = $_doc{${_literal(grammar.store.dialect.isNullCondition(false).keys.single)}: nil}'])
       ]);
     }
     final key = _literal(grammar.store.dialect.filterOperator(operator));

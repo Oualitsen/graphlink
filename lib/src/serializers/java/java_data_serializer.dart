@@ -45,6 +45,7 @@ class JavaDataSerializer {
       ..addImport('java.util.Arrays')
       ..addImport('java.util.ArrayList')
       ..addImport('java.util.LinkedHashMap')
+      ..addImport('java.util.Collections')
       ..addImport('java.util.Objects')
       ..addImport('java.util.function.UnaryOperator')
       ..addImport('$_package.client.GLQuery')
@@ -193,14 +194,13 @@ class JavaDataSerializer {
     final name = field.codeName;
     final type = field.type;
     final String value;
-    var key = operator == GLFilterOperator.isNull ? '' : '"${grammar.store.dialect.filterOperator(operator)}"';
+    final key = '"${operator == GLFilterOperator.isNull ? grammar.store.dialect.isNullKey : grammar.store.dialect.filterOperator(operator)}"';
     switch (operator) {
       case GLFilterOperator.isNull:
-        key = serializer.codeGenUtils.ternaryOp(
+        value = serializer.codeGenUtils.ternaryOp(
             condition: name,
-            positiveStatement: '"${grammar.store.dialect.isNullOperator}"',
-            negativeStatement: '"${grammar.store.dialect.isNotNullOperator}"');
-        value = 'null';
+            positiveStatement: 'Collections.<String, Object>singletonMap("${grammar.store.dialect.isNullCondition(true).keys.single}", null)',
+            negativeStatement: 'Collections.<String, Object>singletonMap("${grammar.store.dialect.isNullCondition(false).keys.single}", null)');
         break;
       case GLFilterOperator.size:
       case GLFilterOperator.regex:

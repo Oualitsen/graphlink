@@ -147,14 +147,13 @@ class KotlinDataSerializer {
     final name = _memberRef(field);
     final type = field.type;
     final String value;
-    var key = _literal(operator == GLFilterOperator.isNull ? '' : grammar.store.dialect.filterOperator(operator));
+    var key = _literal(operator == GLFilterOperator.isNull ? grammar.store.dialect.isNullKey : grammar.store.dialect.filterOperator(operator));
     switch (operator) {
       case GLFilterOperator.isNull:
-        key = _utils.ternaryOp(
+        value = _utils.ternaryOp(
             condition: name,
-            positiveStatement: _literal(grammar.store.dialect.isNullOperator),
-            negativeStatement: _literal(grammar.store.dialect.isNotNullOperator));
-        value = 'null';
+            positiveStatement: 'mapOf(${_literal(grammar.store.dialect.isNullCondition(true).keys.single)} to null)',
+            negativeStatement: 'mapOf(${_literal(grammar.store.dialect.isNullCondition(false).keys.single)} to null)');
         break;
       case GLFilterOperator.size:
       case GLFilterOperator.regex:

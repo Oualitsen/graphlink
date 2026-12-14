@@ -218,4 +218,26 @@ void main() {
     final renamed = await client.mutations.renameUser(filter: const UserFilter(id: bobId), patch: const UserPatch(name: 'bob'));
     expect(renamed?.name, 'bob');
   });
+
+  Future<void> seedNames() async {
+    await users.drop();
+    await users.insertMany([raw('bob'), raw('ann'), raw(null), {...raw('x')}..remove('user_name')]);
+  }
+
+  test('isNull combines with ne', () async {
+    await seedNames();
+    expect(await names(const UserFilter(nameFilter: GlStringFilter(ne: 'bob', isNull: false))), ['ann']);
+  });
+
+  test('isNull combines with eq', () async {
+    await seedNames();
+    expect(await names(const UserFilter(nameFilter: GlStringFilter(eq: 'bob', isNull: true))), isEmpty);
+  });
+
+  test('an update with isNull and ne leaves the excluded document', () async {
+    await seedNames();
+    await client.mutations.banUsers(
+        filter: const UserFilter(nameFilter: GlStringFilter(ne: 'bob', isNull: false)), patch: const UserPatch(status: UserStatus.banned));
+    expect(await names(const UserFilter(status: UserStatus.banned)), ['ann']);
+  });
 }
