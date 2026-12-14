@@ -863,3 +863,4 @@
 - **Data layer: a `distinct` over a field that holds `null` no longer fails in the Java adapter and no longer drops the `null` in the Kotlin one** — both return it, so the decode refuses it for a non-null list.
 - **Data layer: `isNull` no longer replaces `eq` or `ne` on the same field** — `{ne: x, isNull: false}` sent only `{"$ne": null}` and matched `x` too, in reads, updates and deletes (all six languages). `isNull` is now written as `{"$not": ...}`, with the same meaning.
 - **Data layer (Dart): a `findOneAndUpdate` or `findOneAndDelete` refused by the server (duplicate key, update error) now throws `GLDbException` instead of returning `null`.**
+- **Data layer (Dart): a count or a native distinct the server refuses now throws `GLDbException` instead of returning `0` or an empty list.**

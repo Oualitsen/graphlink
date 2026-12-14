@@ -18,6 +18,10 @@ from clients.users.client.graph_link_store import GLStore
 from clients.users.inputs.gl_float_update import GlFloatUpdate
 from clients.users.inputs.user_filter import UserFilter
 from clients.users.inputs.user_patch import UserPatch
+from clients.native.adapters.gl_mongo_adapter import GLMongoAdapter as NativeQueryAdapter
+from clients.native.client.graph_link_data import GLDbException as NativeQueryException
+from clients.native.client.graph_link_data_client import GraphLinkDataClient as NativeQueryClient
+from clients.users.inputs.gl_string_filter import GlStringFilter
 from clients.nativew.adapters.gl_mongo_adapter import GLMongoAdapter as NativeAdapter
 from clients.nativew.client.graph_link_data import GLDbException as NativeException
 from clients.nativew.client.graph_link_data_client import GraphLinkDataClient as NativeClient
@@ -148,4 +152,20 @@ class ErrorsTest(unittest.TestCase):
         self.seed_taken()
         with self.assertRaises(GLDbException) as raised:
             self.users.mutations.rename_user(UserFilter(name="bob"), UserPatch(age=GlFloatUpdate(inc=1.0)))
+        self.assertEqual(GLDbErrorKind.DATABASE, raised.exception.kind)
+
+    def test_a_refused_count_is_database(self):
+        with self.assertRaises(GLDbException) as raised:
+            self.users.queries.count_users(UserFilter(name=GlStringFilter(regex="(")))
+        self.assertEqual(GLDbErrorKind.DATABASE, raised.exception.kind)
+
+    def test_a_refused_native_distinct_is_database(self):
+        client = NativeQueryClient(NativeQueryAdapter(self.database))
+        with self.assertRaises(NativeQueryException) as raised:
+            client.queries.customers_like("(")
+        self.assertEqual(GLDbErrorKind.DATABASE.name, raised.exception.kind.name)
+
+    def test_a_refused_find_is_database(self):
+        with self.assertRaises(GLDbException) as raised:
+            self.users.queries.find_users(UserFilter(name=GlStringFilter(regex="(")))
         self.assertEqual(GLDbErrorKind.DATABASE, raised.exception.kind)

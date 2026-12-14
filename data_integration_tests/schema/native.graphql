@@ -50,6 +50,10 @@ extend type Query @glData(entity: "Order") {
 
   usedCustomers: [String!]! @glData(native: """ { "distinct": "orders", "key": "customerId" } """)
 
+  customersLike(re: String!): [String!]! @glData(native: """
+    { "distinct": "orders", "key": "customerId", "query": { "customerId": { "$regex": {"$gl": "re"} } } }
+  """)
+
   paidCount(since: DateTime!): Int! @glData(native: """
     { "count": "orders", "query": { "paidAt": { "$gte": {"$gl": "since"} } } }
   """)

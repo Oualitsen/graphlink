@@ -240,6 +240,9 @@
     "a malformed tag sent to the adapter is an invalid argument",
     "a duplicate key on an update is DUPLICATE_KEY",
     "a duplicate key on findOneAndUpdate is DUPLICATE_KEY",
-    "a refused findOneAndUpdate throws"
+    "a refused findOneAndUpdate throws",
+    "a refused count is DATABASE",
+    "a refused native distinct is DATABASE",
+    "a refused find is DATABASE"
   ]
 }

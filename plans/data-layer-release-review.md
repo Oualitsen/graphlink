@@ -4,7 +4,33 @@ Goal: one release strong enough for production. The same probes were written for
 MongoDB (Swift has no MongoDB suite). Each failing test is a bug or a missing guard. Fix the generator and the test turns
 green. Do not change the test, except where a decision below says so.
 
-Round 1 (below "Round 1") is fixed: every language's full suite passed before round 2 started. Rounds 2 to 10 are fixed too.
+Round 1 (below "Round 1") is fixed: every language's full suite passed before round 2 started. Rounds 2 to 12 are fixed too.
+
+# Round 13 (server errors on every operation)
+
+Implementation plan: `plans/data-layer-round13.md`. Round 12 (#675) is merged.
+
+## What was done
+
+- Every entity operation of `users` and native `count`, `distinct` and `aggregate` sent a filter the server refuses
+  (`regex: "("`) on a throwaway MongoDB 7 (removed afterwards): all in Dart, `countUsers` in Python and TypeScript.
+- Listed every `mongo_dart` call in the Dart adapter template and which ones check the server's answer.
+
+## Findings
+
+| # | Finding | Severity |
+|---|---|---|
+| R13-1 | Dart: a `count` (entity or native) or a native `distinct` the server refuses returns `0` / `[]` instead of throwing (`modernCount` / `modernDistinct` do not throw on `ok: 0`) | Medium |
+
+Test gap: no test sends a refused command to a read (T1).
+
+## Decisions to take
+
+None.
+
+## GA rule
+
+Not met: R13-1 is Medium.
 
 # Round 12 (on top of round 10)
 

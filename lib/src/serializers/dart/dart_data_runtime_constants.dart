@@ -558,7 +558,7 @@ class GLMongoAdapter implements GLDbAdapter {
       return {'documents': _rows(await found.toList())};
     }
     if (command.containsKey('count')) {
-      return {'n': (await _collection(command, 'count').modernCount(filter: _filter(command))).count};
+      return {'n': _checkCommand(await _collection(command, 'count').modernCount(filter: _filter(command)), 'count').count};
     }
     if (command.containsKey('insertOne')) {
       final document = _withId(_toBson(command['document']) as Map<String, dynamic>);
@@ -633,14 +633,16 @@ class GLMongoAdapter implements GLDbAdapter {
       return {'documents': _rows(await aggregated.toList())};
     }
     if (command.containsKey('distinct')) {
-      final values = await _collection(command, 'distinct').modernDistinct(command['key'] as String, query: _query(command));
+      final values = _checkCommand(
+          await _collection(command, 'distinct').modernDistinct(command['key'] as String, query: _query(command)), 'distinct');
       return {
         'values': [for (final value in values.values) _fromBson(value)]
       };
     }
     if (command.containsKey('count')) {
-      final counted = await _collection(command, 'count')
-          .modernCount(filter: _query(command), limit: _int(command['limit']), skip: _int(command['skip']));
+      final counted = _checkCommand(
+          await _collection(command, 'count').modernCount(filter: _query(command), limit: _int(command['limit']), skip: _int(command['skip'])),
+          'count');
       return {'n': counted.count};
     }
     throw GLDbException('Unknown native command: ${command.keys}');
@@ -682,6 +684,16 @@ class GLMongoAdapter implements GLDbAdapter {
   }
 
   DbCollection _collection(Map<String, dynamic> command, String name) => database.collection(command[name] as String);
+}
+
+// mongo_dart does not export BasicResult, the mixin CountResult and DistinctResult share.
+T _checkCommand<T>(T result, String name) {
+  final basic = result as dynamic;
+  if (basic.success != true) {
+    throw GLDbException('$name failed: ${basic.errmsg}',
+        kind: basic.code == 11000 ? GLDbErrorKind.duplicateKey : GLDbErrorKind.database);
+  }
+  return result;
 }
 
 T _check<T extends WriteResult>(T result) {
