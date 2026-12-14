@@ -171,9 +171,9 @@ void main() {
           'q');
       expect(filter, {
         '_id': {r'$gl': 'id'},
-        'hits': {r'$numberLong': '5'},
-        'age': {r'$numberInt': '3'},
-        'total': {r'$eq': {r'$numberDouble': '2'}},
+        'hits': {r'$glLong': '5'},
+        'age': {r'$glInt': '3'},
+        'total': {r'$eq': {r'$glDouble': '2'}},
         'note': 'x',
         'status': 'NEW',
       });
@@ -283,10 +283,10 @@ void main() {
       refusedUpdate(r'{ "$pullAll": { "tags": [1] } }', 'a string is expected');
       parse(change(r'{ "$currentDate": { "at": true } }'));
       parse(change(r'{ "$pull": { "tags": "x" }, "$pop": { "tags": 1 }, "$pullAll": { "tags": ["a"] } }'));
-      parse(change(r'{ "$set": { "priority": "HIGH", "at": {"$date": "2024-01-01T00:00:00Z"} } }'));
+      parse(change(r'{ "$set": { "priority": "HIGH", "at": {"$glDate": "2024-01-01T00:00:00Z"} } }'));
       parse(change(r'{ "$rename": { "nick": "old" } }'));
-      parse(change(r'{ "$set": { "hits": {"$numberLong": "5"} }, "$inc": { "hits": {"$numberLong": "1"} } }'));
-      refusedUpdate(r'{ "$set": { "age": {"$numberLong": "5"} } }', 'a whole number is expected');
+      parse(change(r'{ "$set": { "hits": {"$glLong": "5"} }, "$inc": { "hits": {"$glLong": "1"} } }'));
+      refusedUpdate(r'{ "$set": { "age": {"$glLong": "5"} } }', 'a whole number is expected');
     });
 
     test('an optional field, an unknown key and a fitting type are accepted', () {
@@ -302,9 +302,9 @@ void main() {
 
     group('a number literal is tagged as the type of its field', () {
       Object? written(String update) => operation(parse(change(update)), 'a').native!.statement['u'];
-      Map<String, Object?> long(String n) => {r'$numberLong': n};
-      Map<String, Object?> int32(String n) => {r'$numberInt': n};
-      Map<String, Object?> real(String n) => {r'$numberDouble': n};
+      Map<String, Object?> long(String n) => {r'$glLong': n};
+      Map<String, Object?> int32(String n) => {r'$glInt': n};
+      Map<String, Object?> real(String n) => {r'$glDouble': n};
 
       test(r'by $set, $setOnInsert, $min and $max, not null, a slot or a tag', () {
         expect(written(r'{ "$set": { "hits": 5 }, "$setOnInsert": { "hits": 6 }, "$min": { "hits": 7 }, "$max": { "hits": -8 } }'), {
@@ -316,10 +316,10 @@ void main() {
         expect(written(r'{ "$set": { "age": 5, "total": 5, "hits": null, "note": null } }'), {
           r'$set': {'age': int32('5'), 'total': real('5'), 'hits': null, 'note': null}
         });
-        expect(written(r'{ "$set": { "hits": {"$numberLong": "5"}, "legacy": 5, "total": 2.5 } }'), {
+        expect(written(r'{ "$set": { "hits": {"$glLong": "5"}, "legacy": 5, "total": 2.5 } }'), {
           r'$set': {'hits': long('5'), 'legacy': 5, 'total': real('2.5')}
         });
-        expect(written(r'{ "$set": { "age": {"$numberInt": "5"}, "total": {"$numberDouble": "1e3"} } }'), {
+        expect(written(r'{ "$set": { "age": {"$glInt": "5"}, "total": {"$glDouble": "1e3"} } }'), {
           r'$set': {'age': int32('5'), 'total': real('1e3')}
         });
       });
@@ -371,9 +371,9 @@ void main() {
       test('a number beyond 32 bits is refused on an Int, beyond 64 bits on a Long', () {
         refusedUpdate(r'{ "$set": { "age": 3000000000 } }', 'does not fit 32 bits');
         refusedUpdate(r'{ "$inc": { "age": -2147483649 } }', 'does not fit 32 bits');
-        refusedUpdate(r'{ "$set": { "age": {"$numberLong": "5"} } }', 'a whole number is expected');
-        refusedUpdate(r'{ "$set": { "hits": {"$numberInt": "5"} } }', 'a whole number is expected');
-        refusedUpdate(r'{ "$set": { "age": {"$numberDouble": "5"} } }', 'a whole number is expected');
+        refusedUpdate(r'{ "$set": { "age": {"$glLong": "5"} } }', 'a whole number is expected');
+        refusedUpdate(r'{ "$set": { "hits": {"$glInt": "5"} } }', 'a whole number is expected');
+        refusedUpdate(r'{ "$set": { "age": {"$glDouble": "5"} } }', 'a whole number is expected');
         expect(written(r'{ "$set": { "age": 2147483647 } }'), {
           r'$set': {'age': int32('2147483647')}
         });

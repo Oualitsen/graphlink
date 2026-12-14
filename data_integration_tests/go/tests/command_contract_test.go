@@ -94,7 +94,7 @@ func byValue(value any) any {
 	case float64:
 		return decimal(new(big.Float).SetFloat64(v).Text('f', -1))
 	case bson.ObjectID:
-		return map[string]any{"$oid": v.Hex()}
+		return map[string]any{"$glOid": v.Hex()}
 	case bson.DateTime:
 		return byValue(v.Time())
 	case time.Time:
@@ -102,9 +102,9 @@ func byValue(value any) any {
 		if v.UTC().Nanosecond() == 0 || v.UTC().Nanosecond()/1e6 == 0 {
 			text = v.UTC().Format("2006-01-02T15:04:05")
 		}
-		return map[string]any{"$date": text + "Z"}
+		return map[string]any{"$glDate": text + "Z"}
 	case bson.Decimal128:
-		return map[string]any{"$numberDecimal": v.String()}
+		return map[string]any{"$glDecimal": v.String()}
 	case bson.D:
 		out := map[string]any{}
 		for _, element := range v {
@@ -122,7 +122,7 @@ func byValue(value any) any {
 	case bson.M:
 		return byValue(map[string]any(v))
 	case map[string]any:
-		if long, ok := v["$numberLong"]; ok && len(v) == 1 {
+		if long, ok := v["$glLong"]; ok && len(v) == 1 {
 			return byValue(json.Number(long.(string)))
 		}
 		out := map[string]any{}

@@ -208,9 +208,14 @@ Each of these fails in the generated code, before the database is called.
   document ...`). A whole number stored as a double (`2.0`) reads as an integer; one with a fraction does not. Every
   read error names the entity and the field, a date stored as text and an `Int` beyond 32 bits included. A decimal
   stored as a double (`price: 1.5`) reads as its shortest text (`1.5`, a whole `2.0` reads `2`), and one stored as an
-  integer reads as its digits. A number is read by its value, plain or tagged with any of `$numberInt`, `$numberLong`
-  and `$numberDouble` (`{"$numberLong": "42"}` reads as 42 in an `Int` field): the declared GraphQL type decides what is
+  integer reads as its digits. A number is read by its value, plain or tagged with any of `$glInt`, `$glLong`
+  and `$glDouble` (`{"$glLong": "42"}` reads as 42 in an `Int` field): the declared GraphQL type decides what is
   accepted, so an `Int` is 32 bits in every language. Writes always use the declared type.
+- **Value tags.** A value JSON lacks travels as a one-key object in GraphLink's own form: `{"$glInt": "5"}`,
+  `{"$glLong": "5"}`, `{"$glDouble": "1.5"}`, `{"$glDecimal": "12.5"}`, `{"$glOid": "<24 hex digits>"}` and
+  `{"$glDate": "<RFC 3339>"}`. They are the same in every language, in `toStore`, `fromStore`, commands and results. They are
+  not MongoDB's Extended JSON: the adapter of a database turns them into driver values and back, so a custom `GLDbAdapter`
+  maps these six names, and a native command written with MongoDB's names (`$numberLong`, `$oid`, ...) is refused.
 - **Resolvers.** A client with `@glResolved` fields refuses to be built with a missing resolver (`GraphLinkDataClient:
   userResolvers is missing`): `null` in Java, Kotlin, TypeScript, Python and Dart, and a nil or typed nil in Go, which panics.
 
@@ -326,14 +331,14 @@ written to an embedded field needs the embedded type's required fields). A null 
 that names no stored field stays allowed.
 
 A number written in a native command is stored as the BSON type of its field in every language: `glink` rewrites a literal on
-a field stored as a 32-bit integer (an `Int`, or a scalar whose `db.store` is `int`) to `{"$numberInt": "5"}`, on a 64-bit
-one (a `Long`, a scalar stored as `long`, or a scalar with `"jsonType": "Int"` and no `db`) to `{"$numberLong": "5"}`, and on
-a double (a `Float`, or a scalar stored as `double`) to `{"$numberDouble": "5"}`, in `$set`, `$setOnInsert`, `$min`, `$max`,
+a field stored as a 32-bit integer (an `Int`, or a scalar whose `db.store` is `int`) to `{"$glInt": "5"}`, on a 64-bit
+one (a `Long`, a scalar stored as `long`, or a scalar with `"jsonType": "Int"` and no `db`) to `{"$glLong": "5"}`, and on
+a double (a `Float`, or a scalar stored as `double`) to `{"$glDouble": "5"}`, in `$set`, `$setOnInsert`, `$min`, `$max`,
 `$inc`, `$mul`, `$push`, `$addToSet`, `$pullAll`, in an embedded document and in the literals of a pipeline update. A literal
 beyond 32 bits on a 32-bit field is refused. A decimal field (a `BigDecimal`, or a scalar stored as `decimal`) needs
-`{"$numberDecimal": "12.5"}`, an object id scalar needs `{"$oid": "..."}`, and a bare number or string is refused there.
+`{"$glDecimal": "12.5"}`, an object id scalar needs `{"$glOid": "..."}`, and a bare number or string is refused there.
 Write the tag yourself when you prefer; both are the same. An expression, a filter and a key that names no stored field are
-left as written. In TypeScript an integer literal beyond 2^53 is rounded; write it as `{"$numberLong": "..."}`.
+left as written. In TypeScript an integer literal beyond 2^53 is rounded; write it as `{"$glLong": "..."}`.
 The bare equalities of an upsert filter are tagged the same way, because an upsert copies them into the inserted document.
 
 An argument is stored by the type of the field it is written to: an `Int` argument written to a `Long` field is a 64-bit
@@ -349,13 +354,13 @@ A write through a dotted path must leave a document every read can decode, so `g
   write every required field of `Stats` under it: the object would be created without them. Write `stats.hits` and
   `stats.label` together, or write the whole object. A required embedded field is always there, so it is not refused.
 
-Inside a native command, every tag is checked when `glink` runs: `$date` is RFC 3339 in upper case with an offset, milliseconds at most and a real calendar date from 0001 to 9999 in UTC (or a `$numberLong` of
-milliseconds in that range, which `glink` writes as that date text), `$oid` is 24 hexadecimal digits, `$numberDecimal` a decimal number of at most 34 digits, `$numberInt` a whole number in 32 bits,
-`$numberLong` in 64 bits and `$numberDouble` a finite number. An argument is checked when the call runs.
+Inside a native command, every tag is checked when `glink` runs: `$glDate` is RFC 3339 in upper case with an offset, milliseconds at most and a real calendar date from 0001 to 9999 in UTC (or a `$glLong` of
+milliseconds in that range, which `glink` writes as that date text), `$glOid` is 24 hexadecimal digits, `$glDecimal` a decimal number of at most 34 digits, `$glInt` a whole number in 32 bits,
+`$glLong` in 64 bits and `$glDouble` a finite number. An argument is checked when the call runs.
 
 A pipeline update cannot use `$project` (it removes the fields it leaves out), and `$unset` of a list element (`items.0`)
 is refused when the elements are non-null, because MongoDB leaves `null` there: use `$pull`. A literal must be a value of
-the enum and, for a date, `{"$date": ...}`. The update operators `glink` knows are `$set`, `$setOnInsert`, `$min`, `$max`,
+the enum and, for a date, `{"$glDate": ...}`. The update operators `glink` knows are `$set`, `$setOnInsert`, `$min`, `$max`,
 `$inc`, `$mul`, `$push`, `$addToSet`, `$pull`, `$pullAll`, `$pop`, `$unset`, `$rename` (the destination has the source's
 type) and `$currentDate` (a `DateTime` or `Date` field); any other operator is refused.
 

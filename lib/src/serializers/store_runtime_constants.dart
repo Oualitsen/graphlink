@@ -1,5 +1,5 @@
-/// The static runtime behind `toStore` / `fromStore`, one per language. Typed values travel as Extended JSON tags:
-/// `{"$oid": hex}`, `{"$date": ISO-8601}` and `{"$numberDecimal": string}`. A null value is never tagged. Readers accept
+/// The static runtime behind `toStore` / `fromStore`, one per language. Typed values travel as GraphLink value tags:
+/// `{"$glOid": hex}`, `{"$glDate": ISO-8601}` and `{"$glDecimal": string}`. A null value is never tagged. Readers accept
 /// exactly the tag they expect and fail on anything else.
 library;
 
@@ -60,7 +60,7 @@ class GLStore {
     if (value != null && !(value is String && _oidText.hasMatch(value))) {
       throw GLDbException('Expected an id of 24 hexadecimal digits, got "$value"');
     }
-    return _tag(r'$oid', value);
+    return _tag(r'$glOid', value);
   }
 
   static Map<String, dynamic>? date(Object? value) {
@@ -74,7 +74,7 @@ class GLStore {
                   : 'A date holds milliseconds at most, got "$value"')
               : 'Expected a date as RFC 3339 with an offset (Z or +hh:mm), got "$value"');
     }
-    return _tag(r'$date', value);
+    return _tag(r'$glDate', value);
   }
 
   static bool _inCalendar(Match parts, int count) {
@@ -109,7 +109,7 @@ class GLStore {
     if (value != null && !_fitsDecimal128(value as String)) {
       throw GLDbException('"$value" does not fit a 128-bit decimal (34 digits)');
     }
-    return _tag(r'$numberDecimal', value);
+    return _tag(r'$glDecimal', value);
   }
 
   static bool _fitsDecimal128(String text) {
@@ -127,7 +127,7 @@ class GLStore {
     if (value != null && !(parts != null && _inCalendar(parts, 3))) {
       throw GLDbException('Expected a date as YYYY-MM-DD, got "$value"');
     }
-    return _tag(r'$date', value == null ? null : '${value}T00:00:00Z');
+    return _tag(r'$glDate', value == null ? null : '${value}T00:00:00Z');
   }
 
   static String _nonFinite(double value) => value.isNaN ? 'NaN' : (value.isNegative ? '-Infinity' : 'Infinity');
@@ -136,7 +136,7 @@ class GLStore {
     if (value == null) {
       return null;
     }
-    return {r'$numberDouble': _finite(value).toString()};
+    return {r'$glDouble': _finite(value).toString()};
   }
 
   static double _finite(Object value) {
@@ -168,7 +168,7 @@ class GLStore {
     if (number.bitLength > 31) {
       throw GLDbException('Expected an integer between -2147483648 and 2147483647, got $value');
     }
-    return {r'$numberInt': number.toString()};
+    return {r'$glInt': number.toString()};
   }
 
   static dynamic wide(Object? value) {
@@ -187,16 +187,16 @@ class GLStore {
     if (number.bitLength > 63) {
       throw GLDbException('$value does not fit 64 bits');
     }
-    return {r'$numberLong': number.toString()};
+    return {r'$glLong': number.toString()};
   }
 
   static Object? _untagged(Object? value) {
     if (value is Map && value.length == 1) {
       final tag = value.keys.first;
       final text = value[tag];
-      if (text is String && (tag == r'$numberInt' || tag == r'$numberLong' || tag == r'$numberDouble')) {
+      if (text is String && (tag == r'$glInt' || tag == r'$glLong' || tag == r'$glDouble')) {
         try {
-          return tag == r'$numberDouble' ? double.parse(text) : int.parse(text);
+          return tag == r'$glDouble' ? double.parse(text) : int.parse(text);
         } on FormatException {
           throw GLDbException('Expected a number in {"$tag": ...}, got "$text"');
         }
@@ -239,15 +239,15 @@ class GLStore {
     return plain;
   }
 
-  static dynamic readOid(Object? value) => _read(r'$oid', value);
+  static dynamic readOid(Object? value) => _read(r'$glOid', value);
 
-  static dynamic readDate(Object? value) => _read(r'$date', value);
+  static dynamic readDate(Object? value) => _read(r'$glDate', value);
 
   static dynamic readDecimal(Object? value) {
     value = _decoding(() => _untagged(value));
     if (value is double && value.isFinite) return _plain(value);
     if (value is int) return value.toString();
-    return _read(r'$numberDecimal', value);
+    return _read(r'$glDecimal', value);
   }
 
   static String _plain(double value) {
@@ -263,7 +263,7 @@ class GLStore {
   }
 
   static dynamic readDay(Object? value) {
-    final date = _read(r'$date', value);
+    final date = _read(r'$glDate', value);
     if (date == null) return null;
     if (date.length < 10) throw GLDbException.decode('Expected a date in the stored document, got $date');
     if (!RegExp(r'^\d{4}-\d{2}-\d{2}T00:00:00(\.0+)?Z$').hasMatch(date)) {
@@ -369,7 +369,7 @@ public final class GLStore {
         if (value != null && !(value instanceof String && OID_TEXT.matcher((String) value).matches())) {
             throw new GLDbException("Expected an id of 24 hexadecimal digits, got \"" + value + "\"");
         }
-        return tag("$oid", value);
+        return tag("$glOid", value);
     }
 
     public static Map<String, Object> date(Object value) {
@@ -386,7 +386,7 @@ public final class GLStore {
             }
             throw new GLDbException("Expected a date as RFC 3339 with an offset (Z or +hh:mm), got \"" + value + "\"");
         }
-        return tag("$date", value);
+        return tag("$glDate", value);
     }
 
     private static boolean inCalendar(Matcher parts) {
@@ -427,7 +427,7 @@ public final class GLStore {
         if (value != null && !fitsDecimal128((String) value)) {
             throw new GLDbException("\"" + value + "\" does not fit a 128-bit decimal (34 digits)");
         }
-        return tag("$numberDecimal", value);
+        return tag("$glDecimal", value);
     }
 
     private static final Pattern DECIMAL_PARTS = Pattern.compile("^[+-]?(\\d*)(?:\\.(\\d*))?(?:[eE]([+-]?\\d+))?$");
@@ -454,7 +454,7 @@ public final class GLStore {
         if (value != null && !(parts.matches() && inCalendar(parts))) {
             throw new GLDbException("Expected a date as YYYY-MM-DD, got \"" + value + "\"");
         }
-        return tag("$date", value == null ? null : value + "T00:00:00Z");
+        return tag("$glDate", value == null ? null : value + "T00:00:00Z");
     }
 
     private static String nonFinite(double value) {
@@ -488,7 +488,7 @@ public final class GLStore {
     }
 
     public static Object real(Object value) {
-        return value == null ? null : tag("$numberDouble", Double.toString(finite(value)));
+        return value == null ? null : tag("$glDouble", Double.toString(finite(value)));
     }
 
     public static Object whole(Object value) {
@@ -499,7 +499,7 @@ public final class GLStore {
         if (number.bitLength() > 31) {
             throw new GLDbException("Expected an integer between -2147483648 and 2147483647, got " + value);
         }
-        return tag("$numberInt", number.toString());
+        return tag("$glInt", number.toString());
     }
 
     public static Object wide(Object value) {
@@ -510,17 +510,17 @@ public final class GLStore {
         if (number.bitLength() > 63) {
             throw new GLDbException(value + " does not fit 64 bits");
         }
-        return tag("$numberLong", number.toString());
+        return tag("$glLong", number.toString());
     }
 
     private static Object untag(Object value) {
         if (value instanceof Map && ((Map<?, ?>) value).size() == 1) {
             Object name = ((Map<?, ?>) value).keySet().iterator().next();
             Object content = ((Map<?, ?>) value).get(name);
-            if (content instanceof String && ("$numberInt".equals(name) || "$numberLong".equals(name) || "$numberDouble".equals(name))) {
+            if (content instanceof String && ("$glInt".equals(name) || "$glLong".equals(name) || "$glDouble".equals(name))) {
                 String text = (String) content;
                 try {
-                    return "$numberDouble".equals(name) ? (Object) Double.valueOf(text) : (Object) Long.valueOf(text);
+                    return "$glDouble".equals(name) ? (Object) Double.valueOf(text) : (Object) Long.valueOf(text);
                 } catch (NumberFormatException error) {
                     throw new GLDbException("Expected a number in {\"" + name + "\": ...}, got \"" + text + "\"");
                 }
@@ -564,11 +564,11 @@ public final class GLStore {
     }
 
     public static Object readOid(Object value) {
-        return read("$oid", value);
+        return read("$glOid", value);
     }
 
     public static Object readDate(Object value) {
-        return read("$date", value);
+        return read("$glDate", value);
     }
 
     private static Object untagged(Object value) {
@@ -587,11 +587,11 @@ public final class GLStore {
         if (value instanceof Integer || value instanceof Long) {
             return value.toString();
         }
-        return read("$numberDecimal", value);
+        return read("$glDecimal", value);
     }
 
     public static Object readDay(Object value) {
-        String date = read("$date", value);
+        String date = read("$glDate", value);
         if (date == null) {
             return null;
         }
@@ -670,7 +670,7 @@ object GLStore {
 
     fun oid(value: Any?): Map<String, Any?>? {
         require(value == null || value is String && oidText.matches(value)) { "Expected an id of 24 hexadecimal digits, got \"$value\"" }
-        return tag("\$oid", value)
+        return tag("\$glOid", value)
     }
 
     fun date(value: Any?): Map<String, Any?>? {
@@ -683,7 +683,7 @@ object GLStore {
             }
             throw GLDbException("Expected a date as RFC 3339 with an offset (Z or +hh:mm), got \"$value\"")
         }
-        return tag("\$date", value)
+        return tag("\$glDate", value)
     }
 
     private fun inCalendar(parts: MatchResult): Boolean {
@@ -716,7 +716,7 @@ object GLStore {
     fun decimal(value: Any?): Map<String, Any?>? {
         require(value == null || value is String && decimalText.matches(value)) { "Expected a decimal number, got \"$value\"" }
         require(value == null || fitsDecimal128(value as String)) { "\"$value\" does not fit a 128-bit decimal (34 digits)" }
-        return tag("\$numberDecimal", value)
+        return tag("\$glDecimal", value)
     }
 
     private val decimalParts = Regex("^[+-]?(\\d*)(?:\\.(\\d*))?(?:[eE]([+-]?\\d+))?$")
@@ -733,7 +733,7 @@ object GLStore {
     fun day(value: Any?): Map<String, Any?>? {
         val parts = (value as? String)?.let { dayText.matchEntire(it) }
         require(value == null || parts != null && inCalendar(parts)) { "Expected a date as YYYY-MM-DD, got \"$value\"" }
-        return tag("\$date", value?.let { "${it}T00:00:00Z" })
+        return tag("\$glDate", value?.let { "${it}T00:00:00Z" })
     }
 
     private fun nonFinite(value: Double): String = if (value.isNaN()) "NaN" else if (value < 0) "-Infinity" else "Infinity"
@@ -757,7 +757,7 @@ object GLStore {
         return exact.toBigInteger()
     }
 
-    fun real(value: Any?): Any? = if (value == null) null else tag("\$numberDouble", finite(value).toString())
+    fun real(value: Any?): Any? = if (value == null) null else tag("\$glDouble", finite(value).toString())
 
     fun whole(value: Any?): Any? {
         if (value == null) {
@@ -767,7 +767,7 @@ object GLStore {
         if (number.bitLength() > 31) {
             throw GLDbException("Expected an integer between -2147483648 and 2147483647, got $value")
         }
-        return tag("\$numberInt", number.toString())
+        return tag("\$glInt", number.toString())
     }
 
     fun wide(value: Any?): Any? {
@@ -778,7 +778,7 @@ object GLStore {
         if (number.bitLength() > 63) {
             throw GLDbException("$value does not fit 64 bits")
         }
-        return tag("\$numberLong", number.toString())
+        return tag("\$glLong", number.toString())
     }
 
     private fun untag(value: Any?): Any? {
@@ -787,10 +787,10 @@ object GLStore {
         }
         val name = value.keys.first()
         val text = value[name]
-        if (text !is String || (name != "\$numberInt" && name != "\$numberLong" && name != "\$numberDouble")) {
+        if (text !is String || (name != "\$glInt" && name != "\$glLong" && name != "\$glDouble")) {
             return value
         }
-        return (if (name == "\$numberDouble") text.toDoubleOrNull() else text.toLongOrNull())
+        return (if (name == "\$glDouble") text.toDoubleOrNull() else text.toLongOrNull())
             ?: throw GLDbException("Expected a number in {\"$name\": ...}, got \"$text\"")
     }
 
@@ -825,20 +825,20 @@ object GLStore {
         plain
     }
 
-    fun readOid(value: Any?): Any? = read("\$oid", value)
+    fun readOid(value: Any?): Any? = read("\$glOid", value)
 
-    fun readDate(value: Any?): Any? = read("\$date", value)
+    fun readDate(value: Any?): Any? = read("\$glDate", value)
 
     fun readDecimal(value: Any?): Any? = readDecimalOf(decoding { untag(value) })
 
     private fun readDecimalOf(value: Any?): Any? = when {
         value is Double && value.isFinite() -> BigDecimal(value.toString()).stripTrailingZeros().toPlainString()
         value is Int || value is Long -> value.toString()
-        else -> read("\$numberDecimal", value)
+        else -> read("\$glDecimal", value)
     }
 
     fun readDay(value: Any?): Any? {
-        val date = read("\$date", value) ?: return null
+        val date = read("\$glDate", value) ?: return null
         if (date.length < 10) throw GLDbException.decode("Expected a date in the stored document, got $date")
         if (!midnight.matches(date)) throw GLDbException.decode("Expected a date at midnight UTC, got $date")
         return date.substring(0, 10)
@@ -945,7 +945,7 @@ function plainNumber(value: number): string {
 function unwrapNumber(value: unknown, path?: string): unknown {
   if (value !== null && typeof value === 'object' && !Array.isArray(value) && Object.keys(value as object).length === 1) {
     const [name, content] = Object.entries(value as Record<string, unknown>)[0];
-    if (typeof content === 'string' && (name === '$numberInt' || name === '$numberLong' || name === '$numberDouble')) {
+    if (typeof content === 'string' && (name === '$glInt' || name === '$glLong' || name === '$glDouble')) {
       const number = Number(content);
       if (content.trim() === '' || Number.isNaN(number)) {
         throw GLDbException.decode(`${path ? path + ': ' : ''}Expected a number in {"${name}": ...}, got "${content}"`);
@@ -1001,7 +1001,7 @@ export const GLStore = {
     if (value != null && !(typeof value === 'string' && /^[0-9a-fA-F]{24}$/.test(value))) {
       throw new GLDbException(`Expected an id of 24 hexadecimal digits, got "${value}"`);
     }
-    return tag('$oid', value);
+    return tag('$glOid', value);
   },
   date: (value: unknown) => {
     const parts = typeof value === 'string' ? /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,3})?(Z|[+-](\d{2}):(\d{2}))$/.exec(value) : null;
@@ -1011,7 +1011,7 @@ export const GLStore = {
         ? (/[tz]/.test(value) ? `A date is written with T and Z in upper case, got "${value}"` : `A date holds milliseconds at most, got "${value}"`)
         : `Expected a date as RFC 3339 with an offset (Z or +hh:mm), got "${value}"`);
     }
-    return tag('$date', value);
+    return tag('$glDate', value);
   },
   decimal: (value: unknown) => {
     if (value != null && !(typeof value === 'string' && /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(value))) {
@@ -1020,12 +1020,12 @@ export const GLStore = {
     if (value != null && !fitsDecimal128(value as string)) {
       throw new GLDbException(`"${value}" does not fit a 128-bit decimal (34 digits)`);
     }
-    return tag('$numberDecimal', value);
+    return tag('$glDecimal', value);
   },
   day: (value: unknown) => {
     const parts = typeof value === 'string' ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(value) : null;
     if (value != null && !(parts && inCalendar(parts))) throw new GLDbException(`Expected a date as YYYY-MM-DD, got "${value}"`);
-    return tag('$date', value === null || value === undefined ? value : `${value}T00:00:00Z`);
+    return tag('$glDate', value === null || value === undefined ? value : `${value}T00:00:00Z`);
   },
   real: (value: unknown): unknown => {
     if (value === null || value === undefined) {
@@ -1037,7 +1037,7 @@ export const GLStore = {
     if (!Number.isFinite(value)) {
       throw new GLDbException(`${nonFinite(value)} is not a Float`);
     }
-    return tag('$numberDouble', String(value));
+    return tag('$glDouble', String(value));
   },
   whole: (value: unknown): unknown => {
     if (value === null || value === undefined) {
@@ -1049,13 +1049,13 @@ export const GLStore = {
     if (value < -2147483648 || value > 2147483647) {
       throw new GLDbException(`Expected an integer between -2147483648 and 2147483647, got ${value}`);
     }
-    return tag('$numberInt', String(value));
+    return tag('$glInt', String(value));
   },
   wide: (value: unknown): unknown => {
     if (value === null || value === undefined) return value;
     if (typeof value !== 'number' || !Number.isInteger(value)) throw new GLDbException(`Expected an integer, got ${typeof value === 'string' ? JSON.stringify(value) : value}`);
     if (!Number.isSafeInteger(value)) throw new GLDbException(`${value} is beyond 2^53 and would lose digits`);
-    return tag('$numberLong', String(value));
+    return tag('$glLong', String(value));
   },
   readWide: (value: unknown, path?: string): unknown => {
     const plain = readInteger(value, path);
@@ -1079,15 +1079,15 @@ export const GLStore = {
     }
     return plain;
   },
-  readOid: (value: unknown, path?: string): unknown => read('$oid', value, path),
-  readDate: (value: unknown, path?: string): unknown => read('$date', value, path),
+  readOid: (value: unknown, path?: string): unknown => read('$glOid', value, path),
+  readDate: (value: unknown, path?: string): unknown => read('$glDate', value, path),
   readDecimal: (value: unknown, path?: string): unknown => {
     value = unwrapNumber(value, path);
     if (typeof value === 'number' && Number.isFinite(value)) return plainNumber(value);
-    return read('$numberDecimal', value, path);
+    return read('$glDecimal', value, path);
   },
   readDay: (value: unknown, path?: string): unknown => {
-    const date = read('$date', value, path);
+    const date = read('$glDate', value, path);
     if (date === null) return null;
     if (date.length < 10) throw GLDbException.decode(`${path ? path + ': ' : ''}Expected a date in the stored document, got ${date}`);
     if (!/^\d{4}-\d{2}-\d{2}T00:00:00(\.0+)?Z$/.test(date)) {
@@ -1166,7 +1166,7 @@ class GLStore:
     def oid(value: Any) -> Optional[Dict[str, Any]]:
         if value is not None and not (isinstance(value, str) and GLStore._OID_TEXT.match(value)):
             raise GLDbException(f'Expected an id of 24 hexadecimal digits, got "{value}"')
-        return GLStore._tag("$oid", value)
+        return GLStore._tag("$glOid", value)
 
     @staticmethod
     def date(value: Any) -> Optional[Dict[str, Any]]:
@@ -1179,7 +1179,7 @@ class GLStore:
                     raise GLDbException(f'A date is written with T and Z in upper case, got "{value}"')
                 raise GLDbException(f'A date holds milliseconds at most, got "{value}"')
             raise GLDbException(f'Expected a date as RFC 3339 with an offset (Z or +hh:mm), got "{value}"')
-        return GLStore._tag("$date", value)
+        return GLStore._tag("$glDate", value)
 
     @staticmethod
     def _in_calendar(parts: Any) -> bool:
@@ -1213,7 +1213,7 @@ class GLStore:
             raise GLDbException(f'Expected a decimal number, got "{value}"')
         if value is not None and not GLStore._fits_decimal128(value):
             raise GLDbException(f'"{value}" does not fit a 128-bit decimal (34 digits)')
-        return GLStore._tag("$numberDecimal", value)
+        return GLStore._tag("$glDecimal", value)
 
     _DECIMAL_PARTS = re.compile(r"^[+-]?(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$")
 
@@ -1232,7 +1232,7 @@ class GLStore:
         parts = GLStore._DAY_TEXT.match(value) if isinstance(value, str) else None
         if value is not None and not (parts and GLStore._in_calendar(parts)):
             raise GLDbException(f'Expected a date as YYYY-MM-DD, got "{value}"')
-        return GLStore._tag("$date", None if value is None else f"{value}T00:00:00Z")
+        return GLStore._tag("$glDate", None if value is None else f"{value}T00:00:00Z")
 
     @staticmethod
     def _non_finite(value: float) -> str:
@@ -1264,7 +1264,7 @@ class GLStore:
     def real(value: Any) -> Any:
         if value is None:
             return None
-        return {"$numberDouble": repr(GLStore._finite(value))}
+        return {"$glDouble": repr(GLStore._finite(value))}
 
     @staticmethod
     def whole(value: Any) -> Any:
@@ -1273,7 +1273,7 @@ class GLStore:
         number = GLStore._integral(value)
         if not -(2**31) <= number <= 2**31 - 1:
             raise GLDbException(f"Expected an integer between -2147483648 and 2147483647, got {value}")
-        return {"$numberInt": str(number)}
+        return {"$glInt": str(number)}
 
     @staticmethod
     def wide(value: Any) -> Any:
@@ -1282,15 +1282,15 @@ class GLStore:
         number = GLStore._integral(value)
         if not -(2**63) <= number <= 2**63 - 1:
             raise GLDbException(f"{value} does not fit 64 bits")
-        return {"$numberLong": str(number)}
+        return {"$glLong": str(number)}
 
     @staticmethod
     def _untag(value: Any) -> Any:
         if isinstance(value, dict) and len(value) == 1:
             (tag, text), = value.items()
-            if tag in ("$numberInt", "$numberLong", "$numberDouble") and isinstance(text, str):
+            if tag in ("$glInt", "$glLong", "$glDouble") and isinstance(text, str):
                 try:
-                    return float(text) if tag == "$numberDouble" else int(text)
+                    return float(text) if tag == "$glDouble" else int(text)
                 except ValueError:
                     raise GLDbException(f'Expected a number in {{"{tag}": ...}}, got {text!r}') from None
         return value
@@ -1329,11 +1329,11 @@ class GLStore:
 
     @staticmethod
     def read_oid(value: Any, path: Optional[str] = None) -> Any:
-        return GLStore._read("$oid", value, path)
+        return GLStore._read("$glOid", value, path)
 
     @staticmethod
     def read_date(value: Any, path: Optional[str] = None) -> Any:
-        return GLStore._read("$date", value, path)
+        return GLStore._read("$glDate", value, path)
 
     @staticmethod
     def read_decimal(value: Any, path: Optional[str] = None) -> Any:
@@ -1346,11 +1346,11 @@ class GLStore:
             return plain.rstrip("0").rstrip(".") if "." in plain else plain
         if isinstance(value, int) and not isinstance(value, bool):
             return str(value)
-        return GLStore._read("$numberDecimal", value, path)
+        return GLStore._read("$glDecimal", value, path)
 
     @staticmethod
     def read_day(value: Any, path: Optional[str] = None) -> Any:
-        date = GLStore._read("$date", value, path)
+        date = GLStore._read("$glDate", value, path)
         if date is None:
             return None
         if len(date) < 10:
@@ -1483,7 +1483,7 @@ public enum GLStore {
         if let present = glPresent(value), !((present as? String).map { groups(oidText, $0) != nil } ?? false) {
             throw refuse("Expected an id of 24 hexadecimal digits, got \"\(present)\"")
         }
-        return tag("$oid", value)
+        return tag("$glOid", value)
     }
 
     public static func date(_ value: Any??) throws -> [String: Any?]? {
@@ -1501,7 +1501,7 @@ public enum GLStore {
                 throw refuse("Expected a date as RFC 3339 with an offset (Z or +hh:mm), got \"\(present)\"")
             }
         }
-        return tag("$date", value)
+        return tag("$glDate", value)
     }
 
     public static func decimal(_ value: Any??) throws -> [String: Any?]? {
@@ -1511,7 +1511,7 @@ public enum GLStore {
             }
             if !fitsDecimal128(text) { throw refuse("\"\(text)\" does not fit a 128-bit decimal (34 digits)") }
         }
-        return tag("$numberDecimal", value)
+        return tag("$glDecimal", value)
     }
 
     public static func day(_ value: Any??) throws -> [String: Any?]? {
@@ -1519,7 +1519,7 @@ public enum GLStore {
         guard let text = present as? String, let parts = groups(dayText, text), inCalendar(parts) else {
             throw refuse("Expected a date as YYYY-MM-DD, got \"\(present)\"")
         }
-        return ["$date": "\(text)T00:00:00Z"]
+        return ["$glDate": "\(text)T00:00:00Z"]
     }
 
     private static func integral(_ present: Any) throws -> Int {
@@ -1540,7 +1540,7 @@ public enum GLStore {
             throw refuse("Expected a number, got \(present)")
         }
         guard number.isFinite else { throw refuse("\(nonFinite(number)) is not a Float") }
-        return ["$numberDouble": "\(number)"]
+        return ["$glDouble": "\(number)"]
     }
 
     private static func nonFinite(_ number: Double) -> String { number.isNaN ? "NaN" : (number < 0 ? "-Infinity" : "Infinity") }
@@ -1551,12 +1551,12 @@ public enum GLStore {
         guard number >= -2147483648 && number <= 2147483647 else {
             throw refuse("Expected an integer between -2147483648 and 2147483647, got \(present)")
         }
-        return ["$numberInt": "\(number)"]
+        return ["$glInt": "\(number)"]
     }
 
     public static func wide(_ value: Any??) throws -> Any? {
         guard let present = glPresent(value) else { return nil }
-        return ["$numberLong": "\(try integral(present))"]
+        return ["$glLong": "\(try integral(present))"]
     }
 
     public static func readReal(_ value: Any??) throws -> Any? {
@@ -1581,8 +1581,8 @@ public enum GLStore {
     private static func readNumber(_ value: Any??) throws -> Any? {
         guard let present = glPresent(value) else { return nil }
         if let map = present as? [String: Any?], map.count == 1, let (name, content) = map.first,
-           ["$numberInt", "$numberLong", "$numberDouble"].contains(name), let text = glPresent(content) as? String {
-            let number: Any? = name == "$numberDouble" ? Double(text) : Int(text)
+           ["$glInt", "$glLong", "$glDouble"].contains(name), let text = glPresent(content) as? String {
+            let number: Any? = name == "$glDouble" ? Double(text) : Int(text)
             guard let parsed = number else {
                 throw GLDbException("Expected a number in {\"\(name)\": ...}, got \"\(text)\"")
             }
@@ -1591,9 +1591,9 @@ public enum GLStore {
         return present
     }
 
-    public static func readOid(_ value: Any??) throws -> Any? { try read("$oid", value) }
+    public static func readOid(_ value: Any??) throws -> Any? { try read("$glOid", value) }
 
-    public static func readDate(_ value: Any??) throws -> Any? { try read("$date", value) }
+    public static func readDate(_ value: Any??) throws -> Any? { try read("$glDate", value) }
 
     public static func readDecimal(_ value: Any??) throws -> Any? {
         let value = try readNumber(value)
@@ -1601,11 +1601,11 @@ public enum GLStore {
             if let number = present as? Int { return "\(number)" }
             if let number = present as? Double, number.isFinite { return Decimal(string: "\(number)")?.description }
         }
-        return try read("$numberDecimal", value)
+        return try read("$glDecimal", value)
     }
 
     public static func readDay(_ value: Any??) throws -> Any? {
-        guard let date = try read("$date", value) else { return nil }
+        guard let date = try read("$glDate", value) else { return nil }
         guard date.count >= 10 else { throw GLDbException("Expected a date in the stored document, got \(date)") }
         guard groups(midnightText, date) != nil else { throw GLDbException("Expected a date at midnight UTC, got \(date)") }
         return String(date.prefix(10))
@@ -1791,7 +1791,7 @@ func GLStoreOid(value any) (any, error) {
 			return nil, glInvalid("expected an id of 24 hexadecimal digits, got %q", value)
 		}
 	}
-	return glTagValue("$oid", value)
+	return glTagValue("$glOid", value)
 }
 
 func GLStoreDate(value any) (any, error) {
@@ -1814,7 +1814,7 @@ func GLStoreDate(value any) (any, error) {
 			return nil, glInvalid("expected a date as RFC 3339 with an offset (Z or +hh:mm), got %q", value)
 		}
 	}
-	return glTagValue("$date", value)
+	return glTagValue("$glDate", value)
 }
 
 func GLStoreDecimal(value any) (any, error) {
@@ -1826,7 +1826,7 @@ func GLStoreDecimal(value any) (any, error) {
 			return nil, glInvalid("%q does not fit a 128-bit decimal (34 digits)", value)
 		}
 	}
-	return glTagValue("$numberDecimal", value)
+	return glTagValue("$glDecimal", value)
 }
 
 func GLStoreDay(value any) (any, error) {
@@ -1840,7 +1840,7 @@ func GLStoreDay(value any) (any, error) {
 	if parts := glDayText.FindStringSubmatch(date); parts == nil || !glInCalendar(parts) {
 		return nil, glInvalid("expected a date as YYYY-MM-DD, got %q", date)
 	}
-	return glTagValue("$date", date+"T00:00:00Z")
+	return glTagValue("$glDate", date+"T00:00:00Z")
 }
 
 func glNonFinite(value float64) string {
@@ -1923,7 +1923,7 @@ func GLStoreReal(value any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return glTagValue("$numberDouble", strconv.FormatFloat(number, 'g', -1, 64))
+	return glTagValue("$glDouble", strconv.FormatFloat(number, 'g', -1, 64))
 }
 
 func GLStoreWhole(value any) (any, error) {
@@ -1937,7 +1937,7 @@ func GLStoreWhole(value any) (any, error) {
 	if !number.IsInt64() || number.Int64() < math.MinInt32 || number.Int64() > math.MaxInt32 {
 		return nil, glInvalid("expected an integer between -2147483648 and 2147483647, got %v", value)
 	}
-	return glTagValue("$numberInt", number.String())
+	return glTagValue("$glInt", number.String())
 }
 
 func GLStoreWide(value any) (any, error) {
@@ -1951,17 +1951,17 @@ func GLStoreWide(value any) (any, error) {
 	if !number.IsInt64() {
 		return nil, glInvalid("%v does not fit 64 bits", value)
 	}
-	return glTagValue("$numberLong", number.String())
+	return glTagValue("$glLong", number.String())
 }
 
 func glUntagNumber(value any) (any, error) {
 	if m, ok := value.(map[string]any); ok && len(m) == 1 {
 		for tag, content := range m {
 			text, isText := content.(string)
-			if !isText || (tag != "$numberInt" && tag != "$numberLong" && tag != "$numberDouble") {
+			if !isText || (tag != "$glInt" && tag != "$glLong" && tag != "$glDouble") {
 				break
 			}
-			if tag == "$numberDouble" {
+			if tag == "$glDouble" {
 				number, err := strconv.ParseFloat(text, 64)
 				if err != nil {
 					return nil, glDecode("expected a number in {%q: ...}, got %q", tag, text)
@@ -2012,9 +2012,9 @@ func GLStoreReadWhole(value any) (any, error) { return glReadIntegral(value, 31)
 
 func GLStoreReadWide(value any) (any, error) { return glReadIntegral(value, 63) }
 
-func GLStoreReadOid(value any) (any, error) { return glUntagValue("$oid", value) }
+func GLStoreReadOid(value any) (any, error) { return glUntagValue("$glOid", value) }
 
-func GLStoreReadDate(value any) (any, error) { return glUntagValue("$date", value) }
+func GLStoreReadDate(value any) (any, error) { return glUntagValue("$glDate", value) }
 
 func GLStoreReadDecimal(value any) (any, error) {
 	value, err := glUntagNumber(value)
@@ -2043,11 +2043,11 @@ func GLStoreReadDecimal(value any) (any, error) {
 			}
 		}
 	}
-	return glUntagValue("$numberDecimal", value)
+	return glUntagValue("$glDecimal", value)
 }
 
 func GLStoreReadDay(value any) (any, error) {
-	date, err := glUntagValue("$date", value)
+	date, err := glUntagValue("$glDate", value)
 	if err != nil || date == nil {
 		return nil, err
 	}

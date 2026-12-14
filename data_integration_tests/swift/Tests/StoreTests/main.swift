@@ -71,9 +71,9 @@ private func wire(_ value: Doc) throws -> Doc {
 /// A number tag reads as its number, as the driver returns it.
 private func untagLong(_ value: Any?) -> Any? {
     if let map = value as? [String: Any?] {
-        if map.count == 1, let text = map["$numberLong"] as? String, let number = Int64(text) { return number }
-        if map.count == 1, let text = map["$numberInt"] as? String, let number = Int64(text) { return number }
-        if map.count == 1, let text = map["$numberDouble"] as? String, let number = Double(text) { return number }
+        if map.count == 1, let text = map["$glLong"] as? String, let number = Int64(text) { return number }
+        if map.count == 1, let text = map["$glInt"] as? String, let number = Int64(text) { return number }
+        if map.count == 1, let text = map["$glDouble"] as? String, let number = Double(text) { return number }
         return map.mapValues { untagLong($0) }
     }
     if let list = value as? [Any?] { return list.map { untagLong($0) } }

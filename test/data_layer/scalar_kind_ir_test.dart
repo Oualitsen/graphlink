@@ -6,7 +6,6 @@ import 'package:graphlink/src/grammar_factory.dart';
 import 'package:graphlink/src/model/gl_input_definition.dart';
 import 'package:graphlink/src/model/gl_type.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
-import 'package:graphlink/src/parser_extensions/gl_grammar_native_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:test/test.dart';
@@ -266,17 +265,17 @@ void main() {
     test('tags a number literal as the type of a scalar stored as a number', () {
       expect(written(r'{ "$set": { "stamp": 86400000, "secs": 5, "small": 6, "ratio": 2 } }'), {
         r'$set': {
-          'stamp': {r'$numberLong': '86400000'},
-          'secs': {r'$numberLong': '5'},
-          'small': {r'$numberInt': '6'},
-          'ratio': {r'$numberDouble': '2'},
+          'stamp': {r'$glLong': '86400000'},
+          'secs': {r'$glLong': '5'},
+          'small': {r'$glInt': '6'},
+          'ratio': {r'$glDouble': '2'},
         }
       });
     });
 
     test('tags a Count (jsonType Int, no db) as a long', () {
       expect(written(r'{ "$set": { "count": 3 } }'), {
-        r'$set': {'count': {r'$numberLong': '3'}}
+        r'$set': {'count': {r'$glLong': '3'}}
       });
     });
 
@@ -284,7 +283,7 @@ void main() {
       expect(written(r'[ { "$set": { "stamp": 5 } } ]'), [
         {
           r'$set': {
-            'stamp': {r'$numberLong': '5'}
+            'stamp': {r'$glLong': '5'}
           }
         }
       ]);
@@ -294,7 +293,7 @@ void main() {
       refused(r'{ "$set": { "stamp": "abc" } }', 'stamp');
       refused(r'{ "$set": { "stamp": true } }', 'whole number is expected');
       refused(r'{ "$set": { "stamp": 1.5 } }', 'whole number is expected');
-      refused(r'{ "$set": { "stamp": {"$date": "2024-01-01T00:00:00Z"} } }', 'whole number is expected');
+      refused(r'{ "$set": { "stamp": {"$glDate": "2024-01-01T00:00:00Z"} } }', 'whole number is expected');
       refused(r'{ "$set": { "price": "abc" } }', 'a decimal is expected');
       refused(r'{ "$set": { "price": 12.5 } }', 'a decimal is expected');
       refused(r'{ "$set": { "big": 12.5 } }', 'a decimal is expected');
@@ -305,12 +304,12 @@ void main() {
     });
 
     test('accepts the tagged forms', () {
-      withUpdate(r'{ "$set": { "stamp": {"$numberLong": "5"}, "price": {"$numberDecimal": "1.5"}, "big": {"$numberDecimal": "2"} } }');
-      withUpdate(r'{ "$set": { "ref": {"$oid": "65a0000000000000000000a1"}, "label": "x", "code": "A-1" } }');
+      withUpdate(r'{ "$set": { "stamp": {"$glLong": "5"}, "price": {"$glDecimal": "1.5"}, "big": {"$glDecimal": "2"} } }');
+      withUpdate(r'{ "$set": { "ref": {"$glOid": "65a0000000000000000000a1"}, "label": "x", "code": "A-1" } }');
     });
 
     test(r'allows $inc and $mul on every number scalar, not on an object id or a string', () {
-      withUpdate(r'{ "$inc": { "stamp": 1000, "count": 1, "small": 1, "ratio": 1, "price": {"$numberDecimal": "1"} }, "$mul": { "secs": 2 } }');
+      withUpdate(r'{ "$inc": { "stamp": 1000, "count": 1, "small": 1, "ratio": 1, "price": {"$glDecimal": "1"} }, "$mul": { "secs": 2 } }');
       refused(r'{ "$inc": { "ref": 1 } }', 'not a number');
       refused(r'{ "$inc": { "label": 1 } }', 'not a number');
     });

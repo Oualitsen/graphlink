@@ -12,12 +12,12 @@ with open(os.environ.get("FIXTURES", "../fixtures/store_cases.json"), encoding="
 
 
 def _long(document):
-    if len(document) == 1 and "$numberLong" in document:
-        return int(document["$numberLong"])
-    if len(document) == 1 and "$numberInt" in document:
-        return int(document["$numberInt"])
-    if len(document) == 1 and "$numberDouble" in document:
-        return float(document["$numberDouble"])
+    if len(document) == 1 and "$glLong" in document:
+        return int(document["$glLong"])
+    if len(document) == 1 and "$glInt" in document:
+        return int(document["$glInt"])
+    if len(document) == 1 and "$glDouble" in document:
+        return float(document["$glDouble"])
     return document
 
 

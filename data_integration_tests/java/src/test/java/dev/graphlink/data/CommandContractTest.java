@@ -51,6 +51,12 @@ class CommandContractTest {
         return new String(Files.readAllBytes(Paths.get("../cases/binder_cases.json")), StandardCharsets.UTF_8);
     }
 
+    private static String mongoNames(String text) {
+        return text.replace("\"$glOid\"", "\"$oid\"").replace("\"$glDate\"", "\"$date\"")
+                .replace("\"$glDecimal\"", "\"$numberDecimal\"").replace("\"$glLong\"", "\"$numberLong\"")
+                .replace("\"$glInt\"", "\"$numberInt\"").replace("\"$glDouble\"", "\"$numberDouble\"");
+    }
+
     @SuppressWarnings("unchecked")
     private static List<Map<String, Object>> plainCommands() throws IOException {
         return (List<Map<String, Object>>) new ObjectMapper().readValue(casesText(), Map.class).get("commands");
@@ -58,7 +64,7 @@ class CommandContractTest {
 
     @TestFactory
     Stream<DynamicTest> expectedCommandsBehaveOnARealDatabase() throws IOException {
-        Document cases = Document.parse(casesText());
+        Document cases = Document.parse(mongoNames(casesText()));
         Document seed = cases.get("seed", Document.class);
         List<Map<String, Object>> plain = plainCommands();
         List<Document> commands = cases.getList("commands", Document.class);
@@ -156,8 +162,8 @@ class CommandContractTest {
             }
             return list;
         }
-        if (value instanceof Map && ((Map<?, ?>) value).size() == 1 && ((Map<?, ?>) value).containsKey("$numberLong")) {
-            return comparable(Long.parseLong((String) ((Map<?, ?>) value).get("$numberLong")));
+        if (value instanceof Map && ((Map<?, ?>) value).size() == 1 && ((Map<?, ?>) value).containsKey("$glLong")) {
+            return comparable(Long.parseLong((String) ((Map<?, ?>) value).get("$glLong")));
         }
         if (value instanceof Map) {
             Map<Object, Object> map = new LinkedHashMap<>();

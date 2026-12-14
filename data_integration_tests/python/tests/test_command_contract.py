@@ -21,18 +21,18 @@ def comparable(value):
     if isinstance(value, (int, float, Int64)):
         return Decimal(str(value)).normalize()
     if isinstance(value, ObjectId):
-        return {"$oid": str(value)}
+        return {"$glOid": str(value)}
     if isinstance(value, datetime):
         utc = value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
-        return {"$date": utc.strftime("%Y-%m-%dT%H:%M:%S") + (
+        return {"$glDate": utc.strftime("%Y-%m-%dT%H:%M:%S") + (
             f".{value.microsecond // 1000:03d}" if value.microsecond // 1000 else "") + "Z"}
     if isinstance(value, Decimal128):
-        return {"$numberDecimal": str(value)}
+        return {"$glDecimal": str(value)}
     if isinstance(value, list):
         return [comparable(item) for item in value]
     if isinstance(value, dict):
-        if set(value) == {"$numberLong"}:
-            return Decimal(value["$numberLong"]).normalize()
+        if set(value) == {"$glLong"}:
+            return Decimal(value["$glLong"]).normalize()
         return {key: comparable(item) for key, item in value.items()}
     return value
 

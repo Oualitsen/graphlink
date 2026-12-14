@@ -15,7 +15,7 @@ Object? byValue(Object? value) {
   if (value is num) return value == value.truncate() ? value.truncate() : value;
   if (value is List) return value.map(byValue).toList();
   if (value is Map) {
-    if (value.length == 1 && value.containsKey(r'$numberLong')) return int.parse(value[r'$numberLong'] as String);
+    if (value.length == 1 && value.containsKey(r'$glLong')) return int.parse(value[r'$glLong'] as String);
     return value.map((key, item) => MapEntry(key, byValue(item)));
   }
   return value;

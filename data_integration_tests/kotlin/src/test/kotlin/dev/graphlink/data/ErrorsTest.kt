@@ -131,7 +131,7 @@ class ErrorsTest {
 
     @Test
     fun aMalformedTagSentToTheAdapterIsAnInvalidArgument() = io {
-        val command = mapOf("find" to "x", "filter" to mapOf("at" to mapOf("\$date" to mapOf("x" to 1))))
+        val command = mapOf("find" to "x", "filter" to mapOf("at" to mapOf("\$glDate" to mapOf("x" to 1))))
         val error = assertThrows<GLDbException> { runBlocking { dev.graphlink.data.users.adapters.GLMongoAdapter(database).execute(command) } }
         assertEquals(GLDbErrorKind.INVALID_ARGUMENT, error.kind)
     }

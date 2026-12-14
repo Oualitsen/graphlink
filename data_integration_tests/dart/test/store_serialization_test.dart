@@ -37,9 +37,9 @@ final models = <String, Model>{
 
 /// Through JSON text, as an adapter or an API would see the map; a number tag reads as its number, as the driver returns it.
 Doc wire(Doc value) => jsonDecode(jsonEncode(value), reviver: (key, inner) {
-      if (inner is Map && inner.length == 1 && inner[r'$numberLong'] is String) return int.parse(inner[r'$numberLong'] as String);
-      if (inner is Map && inner.length == 1 && inner[r'$numberInt'] is String) return int.parse(inner[r'$numberInt'] as String);
-      if (inner is Map && inner.length == 1 && inner[r'$numberDouble'] is String) return double.parse(inner[r'$numberDouble'] as String);
+      if (inner is Map && inner.length == 1 && inner[r'$glLong'] is String) return int.parse(inner[r'$glLong'] as String);
+      if (inner is Map && inner.length == 1 && inner[r'$glInt'] is String) return int.parse(inner[r'$glInt'] as String);
+      if (inner is Map && inner.length == 1 && inner[r'$glDouble'] is String) return double.parse(inner[r'$glDouble'] as String);
       return inner;
     }) as Doc;
 

@@ -39,7 +39,7 @@ extend type Query @glData(entity: "Order") {
   """)
 
   paidFromFebruary: [Order!]! @glData(native: """
-    { "find": "orders", "filter": { "paidAt": { "$gte": { "$date": { "$numberLong": "1769904000000" } } } }, "sort": { "_id": 1 } }
+    { "find": "orders", "filter": { "paidAt": { "$gte": { "$glDate": { "$glLong": "1769904000000" } } } }, "sort": { "_id": 1 } }
   """)
 
   unpaid: [Order!]! @glData(native: """

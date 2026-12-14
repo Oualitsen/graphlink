@@ -63,9 +63,9 @@ private fun wire(value: Doc): Doc = untagLong(mapper.readValue(mapper.writeValue
 
 private fun untagLong(value: Any?): Any? = when (value) {
     is List<*> -> value.map { untagLong(it) }
-    is Map<*, *> -> (value["\$numberLong"] as? String)?.takeIf { value.size == 1 }?.toLong()
-        ?: (value["\$numberInt"] as? String)?.takeIf { value.size == 1 }?.toInt()
-        ?: (value["\$numberDouble"] as? String)?.takeIf { value.size == 1 }?.toDouble()
+    is Map<*, *> -> (value["\$glLong"] as? String)?.takeIf { value.size == 1 }?.toLong()
+        ?: (value["\$glInt"] as? String)?.takeIf { value.size == 1 }?.toInt()
+        ?: (value["\$glDouble"] as? String)?.takeIf { value.size == 1 }?.toDouble()
         ?: value.entries.associate { (key, inner) -> key to untagLong(inner) }
     else -> value
 }

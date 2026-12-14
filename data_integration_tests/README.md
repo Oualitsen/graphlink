@@ -31,7 +31,7 @@ sets the Dart command.
 
 ## Store cases
 
-Values are Extended JSON (`$oid`, `$date`, `$numberDecimal`), as an adapter passes them.
+Values are Extended JSON (`$glOid`, `$glDate`, `$glDecimal`), as an adapter passes them.
 
 - `cases`: `fromStore(store)` must write back `store` (or `toStore` when given), have `json` as its `toJson`, and survive
   a second pass through both pairs. A missing key equals a null one.
