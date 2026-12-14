@@ -181,7 +181,8 @@
     "sorts by the keys in the order they are written",
     "removes and returns the document",
     "a literal null in a native set clears the field",
-    "a native delete with a literal null deletes only the matching documents"
+    "a native delete with a literal null deletes only the matching documents",
+    "arguments named like generated code are passed as given by a write"
   ],
   "resolved-fields": [
     "resolves only what is selected in one call",

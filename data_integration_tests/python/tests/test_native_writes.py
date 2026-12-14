@@ -170,3 +170,9 @@ class NativeWritesTest(unittest.TestCase):
         self.assertEqual(1, self.mutations.purge_unpaid(OrderStatus.NEW).deleted)
         self.assertEqual(self.first, self.database["orders"].find_one({"status": "NEW"})["_id"])
         self.assertEqual(2, self.database["orders"].count_documents({}))
+
+    def test_arguments_named_like_generated_code_are_passed_as_given_by_a_write(self):
+        self.assertEqual(0, self.mutations.doc_update("nobody").matched)
+        self.assertEqual(0, self.mutations.doc_delete("nobody").deleted)
+        self.assertIsNone(self.mutations.doc_modify("nobody"))
+        self.assertIsNotNone(self.mutations.doc_upsert("nobody", "someone").upserted_id)

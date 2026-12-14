@@ -75,7 +75,7 @@ void main() {
             '      GLRevenueByCustomerOptions? options\n'
             '   }) async {'));
     expect(queries, contains("glVariables__['having'] = having?.toStore();"));
-    expect(queries, contains("glVariables__['sortDocument'] = GLDbBinder.sortDocument(store?['sort']);"));
+    expect(queries, contains("glVariables__['sortDocument'] = GLDbBinder.sortDocument(glStore__?['sort']);"));
     expect(queries, contains("_adapter.execute({'native': GLDbBinder.bind(_glRevenueByCustomer, glVariables__)});"));
     expect(queries, contains('return [for (final document in GLDbBinder.documents(glResult__)) CustomerRevenue.fromStore(document)];'));
   });

@@ -643,10 +643,10 @@ class TypeScriptDataSerializer {
     if (!passed && !operation.rejectsEmptyFilter) return const [];
     final type = passed ? serializer.resolveCodeName(filter!.type.token) : '';
     return [
-      _utils.constDecl('where', '${passed ? _either('filter != null', '$type.toStore(filter)', 'null') : 'null'}', type: '$_doc | null'),
+      _utils.constDecl('gl_where__', '${passed ? _either('filter != null', '$type.toStore(filter)', 'null') : 'null'}', type: '$_doc | null'),
       if (operation.rejectsEmptyFilter)
-        _throwIf('where == null || GLQuery.matchesAll(where)', '${methodName(projection)}: the filter is empty or matches every document'),
-      'gl_variables__["filter"] = where;',
+        _throwIf('gl_where__ == null || GLQuery.matchesAll(gl_where__)', '${methodName(projection)}: the filter is empty or matches every document'),
+      'gl_variables__["filter"] = gl_where__;',
     ];
   }
 
@@ -678,19 +678,19 @@ class TypeScriptDataSerializer {
     final setOnInsert = grammar.store.dialect.updateTerm(GLPatchOperator.setOnInsert).name;
     return [
       if (operation.editsElements) ...[
-        _utils.constDecl('update', 'new GLUpdate()'),
-        '${serializer.resolveCodeName(operation.patch!.type.token)}.writeTo(patch, update, "");',
-        if (operation.kind == GLOperationKind.upsert) 'update.refuseInsert(${_literal(methodName(projection))});',
-        _utils.constDecl('changes', 'update.toMap()'),
-        'gl_variables__["$glArrayFiltersSlot"] = update.arrayFilters();',
-        'gl_variables__["filter"] = update.guard(where);',
+        _utils.constDecl('gl_update__', 'new GLUpdate()'),
+        '${serializer.resolveCodeName(operation.patch!.type.token)}.writeTo(patch, gl_update__, "");',
+        if (operation.kind == GLOperationKind.upsert) 'gl_update__.refuseInsert(${_literal(methodName(projection))});',
+        _utils.constDecl('gl_changes__', 'gl_update__.toMap()'),
+        'gl_variables__["$glArrayFiltersSlot"] = gl_update__.arrayFilters();',
+        'gl_variables__["filter"] = gl_update__.guard(gl_where__);',
       ] else
-        _utils.constDecl('changes', '${serializer.resolveCodeName(operation.patch!.type.token)}.toStore(patch)'),
+        _utils.constDecl('gl_changes__', '${serializer.resolveCodeName(operation.patch!.type.token)}.toStore(patch)'),
       if (operation.rejectsSetOnInsert)
-        _throwIf('${_literal(setOnInsert)} in changes', '${methodName(projection)}: setOnInsert only applies to an upsert'),
+        _throwIf('${_literal(setOnInsert)} in gl_changes__', '${methodName(projection)}: setOnInsert only applies to an upsert'),
       if (operation.kind == GLOperationKind.upsert)
-        'GLDbBinder.requireInsertable(where, changes, ${jsonEncode(grammar.requiredStoredPathsOf(operation.entity))}, ${_literal(methodName(projection))});',
-      'gl_variables__["patch"] = changes;',
+        'GLDbBinder.requireInsertable(gl_where__, gl_changes__, ${jsonEncode(grammar.requiredStoredPathsOf(operation.entity))}, ${_literal(methodName(projection))});',
+      'gl_variables__["patch"] = gl_changes__;',
     ];
   }
 
@@ -704,7 +704,7 @@ class TypeScriptDataSerializer {
     }
     return [
       _utils.ifStatement(condition: '$name.length === 0', ifBlockStatements: ['return [];']),
-      'gl_variables__["$glDocumentsSlot"] = $name.map((item) => $type.toStore(item));',
+      'gl_variables__["$glDocumentsSlot"] = $name.map((gl_item__) => $type.toStore(gl_item__));',
     ];
   }
 
@@ -712,13 +712,13 @@ class TypeScriptDataSerializer {
     final options = grammar.optionsTypeOf(projection.operation);
     if (options == null) return const [];
     return [
-      _utils.constDecl('store', 'GLDbBinder.options(${_either('options != null', 'options.toStore()', 'null')}, ${jsonEncode(options.tieBreakers)})'),
-      'gl_variables__["options"] = store;',
-      if (options.paging) _utils.ifStatement(condition: 'GLDbBinder.noRows(store)', ifBlockStatements: ['return [];']),
+      _utils.constDecl('gl_store__', 'GLDbBinder.options(${_either('options != null', 'options.toStore()', 'null')}, ${jsonEncode(options.tieBreakers)})'),
+      'gl_variables__["options"] = gl_store__;',
+      if (options.paging) _utils.ifStatement(condition: 'GLDbBinder.noRows(gl_store__)', ifBlockStatements: ['return [];']),
       if (projection.operation.aggregate?.grouped ?? false)
-        'gl_variables__["$glSortDocumentSlot"] = GLDbBinder.sortDocument(${_either('store != null', 'store["sort"]', 'null')});',
+        'gl_variables__["$glSortDocumentSlot"] = GLDbBinder.sortDocument(${_either('gl_store__ != null', 'gl_store__["sort"]', 'null')});',
       if (projection.operation.kind == GLOperationKind.findOne)
-        'gl_variables__["$glMatchLimitSlot"] = ${_either('store != null && store["sort"] != null', '1', '2')};',
+        'gl_variables__["$glMatchLimitSlot"] = ${_either('gl_store__ != null && gl_store__["sort"] != null', '1', '2')};',
     ];
   }
 
@@ -727,7 +727,7 @@ class TypeScriptDataSerializer {
     return serializer.inStoreForm(() => serializer.forField(id, () => serializer.fromJsonExpr(id.type, stored)));
   }
 
-  String _decodeAll(String type, String documents) => 'return $documents.map((document) => $type.fromStore(document));';
+  String _decodeAll(String type, String documents) => 'return $documents.map((gl_document__) => $type.fromStore(gl_document__));';
 
   List<String> _decodeFirst(GLDataProjection projection, String type, String documents, String tooMany) => [
         _utils.constDecl('gl_documents__', 'GLDbBinder.documents(gl_result__)'),
@@ -748,10 +748,10 @@ class TypeScriptDataSerializer {
         return _decodeFirst(projection, type!, resolved('gl_documents__'), 'more than one match');
       case GLOperationKind.updateOne:
       case GLOperationKind.deleteOne:
-        final one = resolves ? '${resolved('[document]')}[0]' : 'document';
+        final one = resolves ? '${resolved('[gl_document__]')}[0]' : 'gl_document__';
         return [
-          _utils.constDecl('document', 'GLDbBinder.document(gl_result__)'),
-          'return ${_utils.ternaryOp(condition: 'document == null', positiveStatement: 'null', negativeStatement: '$type.fromStore($one)')};',
+          _utils.constDecl('gl_document__', 'GLDbBinder.document(gl_result__)'),
+          'return ${_utils.ternaryOp(condition: 'gl_document__ == null', positiveStatement: 'null', negativeStatement: '$type.fromStore($one)')};',
         ];
       case GLOperationKind.count:
         return ['return Number(gl_result__["n"]);'];
@@ -760,7 +760,7 @@ class TypeScriptDataSerializer {
       case GLOperationKind.insertOne:
         return ['return ${_readId(projection, 'gl_result__["insertedId"]')};'];
       case GLOperationKind.insertMany:
-        return ['return (gl_result__["insertedIds"] as unknown[]).map((id) => ${_readId(projection, 'id')});'];
+        return ['return (gl_result__["insertedIds"] as unknown[]).map((gl_id__) => ${_readId(projection, 'gl_id__')});'];
       case GLOperationKind.updateMany:
       case GLOperationKind.deleteMany:
         return ['return ${_returnType(projection)}.fromJson(gl_result__);'];
@@ -769,8 +769,8 @@ class TypeScriptDataSerializer {
         const upsertedId = 'gl_result__["upsertedId"]';
         final read = tag == null ? upsertedId : serializer.readTagged(tag, upsertedId);
         return [
-          _utils.constDecl('upsertedId', '$read'),
-          'return ${_returnType(projection)}.fromJson({ ...gl_result__, upsertedId: ${_either('upsertedId == null', 'null', 'String(upsertedId)')} });',
+          _utils.constDecl('gl_upsertedId__', '$read'),
+          'return ${_returnType(projection)}.fromJson({ ...gl_result__, upsertedId: ${_either('gl_upsertedId__ == null', 'null', 'String(gl_upsertedId__)')} });',
         ];
       case GLOperationKind.aggregate:
         if (field.type.isList) return [_decodeAll(type!, 'GLDbBinder.documents(gl_result__)')];
@@ -908,8 +908,8 @@ class TypeScriptDataSerializer {
       returnType: 'Map<${_keyType(resolver)} | null, unknown>',
       statements: [
         _utils.constDecl('stored', 'keys.map((key) => $encoded)'),
-        _utils.constDecl('result', 'await this.adapter.execute(GLDbBinder.bind(${_stepConstant(projection, step)}, { $glKeysSlot: stored }))'),
-        _utils.constDecl('rows', 'GLResolving.copies(GLDbBinder.documents(result))'),
+        _utils.constDecl('gl_result__', 'await this.adapter.execute(GLDbBinder.bind(${_stepConstant(projection, step)}, { $glKeysSlot: stored }))'),
+        _utils.constDecl('rows', 'GLResolving.copies(GLDbBinder.documents(gl_result__))'),
         'return $group;',
       ],
     )}';

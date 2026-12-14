@@ -18,6 +18,18 @@ query countOfCustomer($result: String!) { countOfCustomer(result: $result) }
 
 query ordersMatching($this: String!, $self: String!, $adapter: String!) { ordersMatching(this: $this, self: $self, adapter: $adapter) }
 
+query docList($document: String!) { docList(document: $document) { id customerId } }
+
+query docFound($found: String!) { docFound(found: $found) { id customerId } }
+
+query docOne($document: String!) { docOne(document: $document) { id customerId } }
+
+query docCount($document: String!) { docCount(document: $document) }
+
+query docDistinct($document: String!) { docDistinct(document: $document) }
+
+query docAggregate($document: String!) { docAggregate(document: $document) { key count } }
+
 query paidCount($since: DateTime!) { paidCount(since: $since) }
 
 query orderById($id: ID!) { orderById(id: $id) { id total } }

@@ -83,8 +83,8 @@ void main() {
 
   test('a write guards its filter and its patch', () {
     final mutations = files['client/graph_link_data_mutations.dart']!;
-    expect(mutations, contains('if (GLQuery.matchesAll(where)) {'));
-    expect(mutations, contains(r"if (changes.containsKey('\$setOnInsert')) {"));
+    expect(mutations, contains('if (GLQuery.matchesAll(glWhere__)) {'));
+    expect(mutations, contains(r"if (glChanges__.containsKey('\$setOnInsert')) {"));
     expect(mutations, contains('Future<String> createUser({'));
   });
 

@@ -235,4 +235,12 @@ class NativeWritesTest {
         assertEquals("NEW", stored().getString("status"));
         assertEquals(2, database.getCollection("orders").countDocuments());
     }
+
+    @Test
+    void argumentsNamedLikeGeneratedCodeArePassedAsGivenByAWrite() {
+        assertEquals(0L, client.mutations.docUpdate("nobody").getMatched());
+        assertEquals(0L, client.mutations.docDelete("nobody").getDeleted());
+        assertNull(client.mutations.docModify("nobody"));
+        assertNotNull(client.mutations.docUpsert("nobody", "someone").getUpsertedId());
+    }
 }

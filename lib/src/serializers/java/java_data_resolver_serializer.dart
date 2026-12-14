@@ -174,8 +174,8 @@ class JavaDataResolverSerializer {
         arguments: ['List<${_keyType(resolver)}> keys'],
         statements: [
           'Object stored = keys.stream().map(key -> $encoded).collect(Collectors.toList());',
-          '$_map result = adapter.execute(GLDbBinder.bind(GL_$name, Collections.singletonMap("$glKeysSlot", stored)));',
-          'List<$_map> rows = GLResolving.copies(GLDbBinder.documents(result));',
+          '$_map glResult__ = adapter.execute(GLDbBinder.bind(GL_$name, Collections.singletonMap("$glKeysSlot", stored)));',
+          'List<$_map> rows = GLResolving.copies(GLDbBinder.documents(glResult__));',
           'return $group;',
         ]);
   }

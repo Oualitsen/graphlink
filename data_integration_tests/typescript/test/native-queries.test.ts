@@ -102,5 +102,11 @@ describe('native operations against MongoDB', () => {
     expect((await client.queries.ordersOfCustomer('c1')).length).toBe(3);
     expect(await client.queries.countOfCustomer('c1')).toBe(3);
     expect(await client.queries.ordersMatching('c1', 'c2', 'zz')).toBe(4);
+    expect((await client.queries.docList('c1')).length).toBe(3);
+    expect((await client.queries.docFound('c1')).length).toBe(3);
+    expect(await client.queries.docOne('c1')).not.toBeNull();
+    expect(await client.queries.docCount('c1')).toBe(3);
+    expect(await client.queries.docDistinct('c1')).toEqual(['c1']);
+    expect((await client.queries.docAggregate('c1')).length).toBe(2);
   });
 });

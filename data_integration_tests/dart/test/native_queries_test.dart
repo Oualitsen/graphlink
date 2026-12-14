@@ -109,5 +109,11 @@ void main() {
     expect((await client.queries.ordersOfCustomer(variables: 'c1')).length, 3);
     expect(await client.queries.countOfCustomer(result: 'c1'), 3);
     expect(await client.queries.ordersMatching(this_: 'c1', self: 'c2', adapter: 'zz'), 4);
+    expect((await client.queries.docList(document: 'c1')).length, 3);
+    expect((await client.queries.docFound(found: 'c1')).length, 3);
+    expect((await client.queries.docOne(document: 'c1')), isNotNull);
+    expect(await client.queries.docCount(document: 'c1'), 3);
+    expect(await client.queries.docDistinct(document: 'c1'), ['c1']);
+    expect((await client.queries.docAggregate(document: 'c1')).length, 2);
   });
 }

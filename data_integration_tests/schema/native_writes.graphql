@@ -119,6 +119,23 @@ extend type Mutation @glData(entity: "Order") {
         "u": { "$set": { "worker": null, "status": {"$gl": "status"} } } } ] }
   """)
 
+  docUpdate(document: String!): GLUpdateResult! @glData(entity: "Job", native: """
+    { "update": "jobs", "updates": [ { "q": { "worker": {"$gl": "document"} }, "u": { "$set": { "rank": 1 } } } ] }
+  """)
+
+  docUpsert(document: String!, decoded: String!): GLUpsertResult! @glData(entity: "Job", native: """
+    { "update": "jobs", "updates": [ { "q": { "worker": {"$gl": "document"} },
+        "u": { "$set": { "status": "PENDING", "rank": 1, "worker": {"$gl": "decoded"} } }, "upsert": true } ] }
+  """)
+
+  docDelete(document: String!): GLDeleteResult! @glData(entity: "Job", native: """
+    { "delete": "jobs", "deletes": [ { "q": { "worker": {"$gl": "document"} }, "limit": 0 } ] }
+  """)
+
+  docModify(document: String!): Job @glData(entity: "Job", native: """
+    { "findAndModify": "jobs", "query": { "worker": {"$gl": "document"} }, "update": { "$set": { "rank": 2 } }, "new": true }
+  """)
+
   purgeUnpaid(status: OrderStatus!): GLDeleteResult! @glData(native: """
     { "delete": "orders", "deletes": [ { "q": { "status": {"$gl": "status"}, "paidAt": null }, "limit": 0 } ] }
   """)

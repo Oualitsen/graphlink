@@ -646,10 +646,10 @@ class PythonDataSerializer {
     final passed = projection.passes(filter);
     if (!passed && !operation.rejectsEmptyFilter) return const [];
     return [
-      'where: Optional[$_doc] = ${passed ? _utils.nullSafe('filter', 'filter.to_store()', true) : 'None'}',
+      'gl_where__: Optional[$_doc] = ${passed ? _utils.nullSafe('filter', 'filter.to_store()', true) : 'None'}',
       if (operation.rejectsEmptyFilter)
-        _raiseIf('where is None or GLQuery.matches_all(where)', '${methodName(projection)}: the filter is empty or matches every document'),
-      'gl_variables__["filter"] = where',
+        _raiseIf('gl_where__ is None or GLQuery.matches_all(gl_where__)', '${methodName(projection)}: the filter is empty or matches every document'),
+      'gl_variables__["filter"] = gl_where__',
     ];
   }
 
@@ -678,19 +678,19 @@ class PythonDataSerializer {
     final setOnInsert = grammar.store.dialect.updateTerm(GLPatchOperator.setOnInsert).name;
     return [
       if (operation.editsElements) ...[
-        'update = GLUpdate()',
-        'patch.write_to(update, "")',
-        if (operation.kind == GLOperationKind.upsert) 'update.refuse_insert(${_literal(methodName(projection))})',
-        'changes = update.to_map()',
-        'gl_variables__["$glArrayFiltersSlot"] = update.array_filters()',
-        'gl_variables__["filter"] = update.guard(where)',
+        'gl_update__ = GLUpdate()',
+        'patch.write_to(gl_update__, "")',
+        if (operation.kind == GLOperationKind.upsert) 'gl_update__.refuse_insert(${_literal(methodName(projection))})',
+        'gl_changes__ = gl_update__.to_map()',
+        'gl_variables__["$glArrayFiltersSlot"] = gl_update__.array_filters()',
+        'gl_variables__["filter"] = gl_update__.guard(gl_where__)',
       ] else
-        'changes = patch.to_store()',
+        'gl_changes__ = patch.to_store()',
       if (operation.rejectsSetOnInsert)
-        _raiseIf('${_literal(setOnInsert)} in changes', '${methodName(projection)}: setOnInsert only applies to an upsert'),
+        _raiseIf('${_literal(setOnInsert)} in gl_changes__', '${methodName(projection)}: setOnInsert only applies to an upsert'),
       if (operation.kind == GLOperationKind.upsert)
-        'GLDbBinder.require_insertable(where, changes, ${jsonEncode(grammar.requiredStoredPathsOf(operation.entity))}, ${_literal(methodName(projection))})',
-      'gl_variables__["patch"] = changes',
+        'GLDbBinder.require_insertable(gl_where__, gl_changes__, ${jsonEncode(grammar.requiredStoredPathsOf(operation.entity))}, ${_literal(methodName(projection))})',
+      'gl_variables__["patch"] = gl_changes__',
     ];
   }
 
@@ -703,7 +703,7 @@ class PythonDataSerializer {
     }
     return [
       _utils.ifStatement(condition: 'not $name', ifBlockStatements: ['return []']),
-      'gl_variables__["$glDocumentsSlot"] = ${_utils.listComprehension(expression: 'item.to_store()', variable: 'item', iterable: name)}',
+      'gl_variables__["$glDocumentsSlot"] = ${_utils.listComprehension(expression: 'gl_item__.to_store()', variable: 'gl_item__', iterable: name)}',
     ];
   }
 
@@ -711,13 +711,13 @@ class PythonDataSerializer {
     final options = grammar.optionsTypeOf(projection.operation);
     if (options == null) return const [];
     return [
-      'store = GLDbBinder.options(${_utils.nullSafe('options', 'options.to_store()', true)}, ${jsonEncode(options.tieBreakers)})',
-      'gl_variables__["options"] = store',
-      if (options.paging) _utils.ifStatement(condition: 'GLDbBinder.no_rows(store)', ifBlockStatements: ['return []']),
+      'gl_store__ = GLDbBinder.options(${_utils.nullSafe('options', 'options.to_store()', true)}, ${jsonEncode(options.tieBreakers)})',
+      'gl_variables__["options"] = gl_store__',
+      if (options.paging) _utils.ifStatement(condition: 'GLDbBinder.no_rows(gl_store__)', ifBlockStatements: ['return []']),
       if (projection.operation.aggregate?.grouped ?? false)
-        'gl_variables__["$glSortDocumentSlot"] = GLDbBinder.sort_document(${_utils.ternaryOp(condition: 'store is not None', positiveStatement: 'store["sort"]', negativeStatement: 'None')})',
+        'gl_variables__["$glSortDocumentSlot"] = GLDbBinder.sort_document(${_utils.ternaryOp(condition: 'gl_store__ is not None', positiveStatement: 'gl_store__["sort"]', negativeStatement: 'None')})',
       if (projection.operation.kind == GLOperationKind.findOne)
-        'gl_variables__["$glMatchLimitSlot"] = ${_utils.ternaryOp(condition: 'store is not None and store["sort"] is not None', positiveStatement: '1', negativeStatement: '2')}',
+        'gl_variables__["$glMatchLimitSlot"] = ${_utils.ternaryOp(condition: 'gl_store__ is not None and gl_store__["sort"] is not None', positiveStatement: '1', negativeStatement: '2')}',
     ];
   }
 
@@ -727,7 +727,7 @@ class PythonDataSerializer {
   }
 
   String _decodeAll(String type, String documents) =>
-      'return ${_utils.listComprehension(expression: '$type.from_store(document)', variable: 'document', iterable: documents)}';
+      'return ${_utils.listComprehension(expression: '$type.from_store(gl_document__)', variable: 'gl_document__', iterable: documents)}';
 
   List<String> _decodeFirst(GLDataProjection projection, String type, String documents, String tooMany) => [
         'gl_documents__ = GLDbBinder.documents(gl_result__)',
@@ -748,10 +748,10 @@ class PythonDataSerializer {
         return _decodeFirst(projection, type!, resolved('gl_documents__'), 'more than one match');
       case GLOperationKind.updateOne:
       case GLOperationKind.deleteOne:
-        final one = resolves ? '${resolved('[document]')}[0]' : 'document';
+        final one = resolves ? '${resolved('[gl_document__]')}[0]' : 'gl_document__';
         return [
-          'document = GLDbBinder.document(gl_result__)',
-          'return ${_utils.ternaryOp(condition: 'document is None', positiveStatement: 'None', negativeStatement: '$type.from_store($one)')}',
+          'gl_document__ = GLDbBinder.document(gl_result__)',
+          'return ${_utils.ternaryOp(condition: 'gl_document__ is None', positiveStatement: 'None', negativeStatement: '$type.from_store($one)')}',
         ];
       case GLOperationKind.count:
         return ['return int(gl_result__["n"])'];
@@ -760,7 +760,7 @@ class PythonDataSerializer {
       case GLOperationKind.insertOne:
         return ['return ${_readId(projection, 'gl_result__["insertedId"]')}'];
       case GLOperationKind.insertMany:
-        return ['return ${_utils.listComprehension(expression: _readId(projection, 'value'), variable: 'value', iterable: 'gl_result__["insertedIds"]')}'];
+        return ['return ${_utils.listComprehension(expression: _readId(projection, 'gl_value__'), variable: 'gl_value__', iterable: 'gl_result__["insertedIds"]')}'];
       case GLOperationKind.updateMany:
       case GLOperationKind.deleteMany:
         return ['return ${_returnType(projection)}.from_json(gl_result__)'];
@@ -769,8 +769,8 @@ class PythonDataSerializer {
         const upsertedId = 'gl_result__.get("upsertedId")';
         final read = tag == null ? upsertedId : serializer.readTagged(tag, upsertedId);
         return [
-          'upserted_id = $read',
-          'return ${_returnType(projection)}.from_json({**gl_result__, "upsertedId": ${_utils.nullSafe('upserted_id', 'str(upserted_id)', true)}})',
+          'gl_upserted_id__ = $read',
+          'return ${_returnType(projection)}.from_json({**gl_result__, "upsertedId": ${_utils.nullSafe('gl_upserted_id__', 'str(gl_upserted_id__)', true)}})',
         ];
       case GLOperationKind.aggregate:
         if (field.type.isList) return [_decodeAll(type!, 'GLDbBinder.documents(gl_result__)')];
@@ -907,8 +907,8 @@ class PythonDataSerializer {
         : 'GLResolving.group_one(rows, ${_literal('${resolver.entity.token}.${resolver.field.name.token}')}, $read)';
     return _method(_readName(projection, step), ['keys: List[${_keyType(resolver)}]'], 'Dict[Any, Any]', [
       'stored = ${_utils.listComprehension(expression: encoded, variable: 'key', iterable: 'keys')}',
-      'result = self._adapter.execute(GLDbBinder.bind(${_stepConstant(projection, step)}, {"$glKeysSlot": stored}))',
-      'rows = GLResolving.copies(GLDbBinder.documents(result))',
+      'gl_result__ = self._adapter.execute(GLDbBinder.bind(${_stepConstant(projection, step)}, {"$glKeysSlot": stored}))',
+      'rows = GLResolving.copies(GLDbBinder.documents(gl_result__))',
       'return $group',
     ]);
   }

@@ -916,9 +916,9 @@ class GoDataSerializer {
         '(map[$key]any, error)', [
       'stored, err := glEncList(${_encoder(_required(matched.type), field: matched)})(keys)',
       _fail('nil'),
-      'result, err := c.adapter.Execute(ctx, GLDbBind(${_stepConstant(projection, step)}, $_doc{"$glKeysSlot": stored}))',
+      'glResult__, err := c.adapter.Execute(ctx, GLDbBind(${_stepConstant(projection, step)}, $_doc{"$glKeysSlot": stored}))',
       _fail('nil'),
-      _utils.constDecl('rows', 'GLResolvingCopies(GLDbDocuments(result))'),
+      _utils.constDecl('rows', 'GLResolvingCopies(GLDbDocuments(glResult__))'),
       'return $group',
     ]);
   }

@@ -96,8 +96,8 @@ void main() {
 
   test('a write guards its filter and its patch', () {
     final mutations = files['client/GraphLinkDataMutations.kt']!;
-    expect(mutations, contains('if (where == null || GLQuery.matchesAll(where)) {'));
-    expect(mutations, contains(r'if (changes.containsKey("\$setOnInsert")) {'));
+    expect(mutations, contains('if (glWhere__ == null || GLQuery.matchesAll(glWhere__)) {'));
+    expect(mutations, contains(r'if (glChanges__.containsKey("\$setOnInsert")) {'));
     expect(mutations, contains('suspend fun createUser(document: UserInput): String {'));
   });
 
