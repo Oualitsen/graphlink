@@ -100,4 +100,8 @@ void main() {
       await orders.deleteOne({'_id': id});
     }
   });
+
+  test('a native command holds an integer literal beyond 32 bits', () async {
+    expect(await client.queries.smallOrderCount(), 4);
+  });
 }

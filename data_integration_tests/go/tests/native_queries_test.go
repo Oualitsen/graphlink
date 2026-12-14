@@ -151,3 +151,8 @@ func TestNativeQueriesADistinctValueOfTheWrongTypeIsDecode(t *testing.T) {
 		must[any](t)(orders.DeleteOne(ctx, bson.M{"_id": id}))
 	}
 }
+
+func TestNativeQueriesANativeCommandHoldsAnIntegerLiteralBeyond32Bits(t *testing.T) {
+	client, _ := nativeClient(t)
+	equal(t, 4, must[int](t)(client.Queries.SmallOrderCount(ctx)))
+}

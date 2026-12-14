@@ -864,3 +864,4 @@
 - **Data layer: `isNull` no longer replaces `eq` or `ne` on the same field** — `{ne: x, isNull: false}` sent only `{"$ne": null}` and matched `x` too, in reads, updates and deletes (all six languages). `isNull` is now written as `{"$not": ...}`, with the same meaning.
 - **Data layer (Dart): a `findOneAndUpdate` or `findOneAndDelete` refused by the server (duplicate key, update error) now throws `GLDbException` instead of returning `null`.**
 - **Data layer (Dart): a count or a native distinct the server refuses now throws `GLDbException` instead of returning `0` or an empty list.**
+- **Data layer (Java): an integer literal beyond 32 bits in a native command is written as a `long`; the generated client failed to compile.**

@@ -320,6 +320,7 @@ an `Int` field to `{"$numberInt": "5"}`, on a `Long` field to `{"$numberLong": "
 `{"$numberDouble": "5"}`, in `$set`, `$setOnInsert`, `$min`, `$max`, `$inc`, `$mul`, `$push`, `$addToSet`, `$pullAll`, in an
 embedded document and in the literals of a pipeline update. A literal beyond 32 bits on an `Int` field is refused. Write the
 tag yourself when you prefer; both are the same. An expression, a filter and a field of another type are left as written.
+In TypeScript an integer literal beyond 2^53 is rounded; write it as `{"$numberLong": "..."}`.
 The bare equalities of an upsert filter are tagged the same way, because an upsert copies them into the inserted document.
 
 An argument is stored by the type of the field it is written to: an `Int` argument written to a `Long` field is a 64-bit

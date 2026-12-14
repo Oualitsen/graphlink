@@ -158,4 +158,9 @@ class NativeQueriesTest {
             database.getCollection("orders").deleteOne(new Document("_id", id));
         }
     }
+
+    @Test
+    void aNativeCommandHoldsAnIntegerLiteralBeyond32Bits() {
+        assertEquals(4, client.queries.smallOrderCount());
+    }
 }

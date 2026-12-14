@@ -93,4 +93,8 @@ describe('native operations against MongoDB', () => {
       await database.collection('orders').deleteOne({ _id });
     }
   });
+
+  test('a native command holds an integer literal beyond 32 bits', async () => {
+    expect(await client.queries.smallOrderCount()).toBe(4);
+  });
 });

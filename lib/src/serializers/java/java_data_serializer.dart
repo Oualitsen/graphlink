@@ -901,6 +901,7 @@ class JavaDataSerializer {
     if (value is Map) {
       return 'GLDoc.of(${[for (final e in value.entries) ...[javaLiteral(e.key), javaLiteral(e.value)]].join(', ')})';
     }
+    if (value is int && (value < -2147483648 || value > 2147483647)) return '${value}L';
     return '$value';
   }
 }

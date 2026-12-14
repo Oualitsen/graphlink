@@ -96,3 +96,5 @@ class NativeQueriesTest(unittest.TestCase):
             self.assertIn(query, str(raised.exception))
             self.database["orders"].delete_one({"_id": stored})
 
+    def test_a_native_command_holds_an_integer_literal_beyond_32_bits(self):
+        self.assertEqual(4, self.client.queries.small_order_count())
