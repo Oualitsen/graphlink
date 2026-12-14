@@ -154,4 +154,11 @@ describe('native writes against MongoDB', () => {
     expect((await orders().findOne({ status: 'NEW' }))!['_id']).toEqual(first);
     expect(await orders().countDocuments()).toBe(2);
   });
+
+  test('arguments named like generated code are passed as given by a write', async () => {
+    expect((await client.mutations.docUpdate('nobody')).matched).toBe(0);
+    expect((await client.mutations.docDelete('nobody')).deleted).toBe(0);
+    expect(await client.mutations.docModify('nobody')).toBeNull();
+    expect((await client.mutations.docUpsert('nobody', 'someone')).upsertedId).not.toBeNull();
+  });
 });

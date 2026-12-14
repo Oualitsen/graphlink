@@ -71,6 +71,30 @@ extend type Query @glData(entity: "Order") {
       { "customerId": {"$gl": "this"} }, { "customerId": {"$gl": "self"} }, { "customerId": {"$gl": "adapter"} } ] } }
   """)
 
+  docList(document: String!): [Order!]! @glData(native: """
+    { "find": "orders", "filter": { "customerId": {"$gl": "document"} } }
+  """)
+
+  docFound(found: String!): [Order!]! @glData(native: """
+    { "find": "orders", "filter": { "customerId": {"$gl": "found"} } }
+  """)
+
+  docOne(document: String!): Order @glData(native: """
+    { "find": "orders", "filter": { "customerId": {"$gl": "document"} }, "limit": 1 }
+  """)
+
+  docCount(document: String!): Int! @glData(native: """
+    { "count": "orders", "query": { "customerId": {"$gl": "document"} } }
+  """)
+
+  docDistinct(document: String!): [String!]! @glData(native: """
+    { "distinct": "orders", "key": "customerId", "query": { "customerId": {"$gl": "document"} } }
+  """)
+
+  docAggregate(document: String!): [CountOf!]! @glData(native: """
+    { "aggregate": "orders", "pipeline": [ { "$match": { "customerId": {"$gl": "document"} } }, { "$sortByCount": "$status" } ] }
+  """)
+
   paidCount(since: DateTime!): Int! @glData(native: """
     { "count": "orders", "query": { "paidAt": { "$gte": {"$gl": "since"} } } }
   """)

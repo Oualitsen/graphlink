@@ -100,8 +100,8 @@ void main() {
 
   test('a write guards its filter and its patch', () {
     final mutations = files['client/graph-link-data-mutations.ts']!;
-    expect(mutations, contains('if (where == null || GLQuery.matchesAll(where)) {'));
-    expect(mutations, contains(r'if ("$setOnInsert" in changes) {'));
+    expect(mutations, contains('if (gl_where__ == null || GLQuery.matchesAll(gl_where__)) {'));
+    expect(mutations, contains(r'if ("$setOnInsert" in gl_changes__) {'));
     expect(mutations, contains('async createUser(document: UserInput): Promise<string> {'));
   });
 

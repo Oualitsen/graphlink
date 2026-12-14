@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -169,5 +170,11 @@ class NativeQueriesTest {
         assertEquals(3, client.queries.ordersOfCustomer("c1").size());
         assertEquals(3, client.queries.countOfCustomer("c1"));
         assertEquals(4, client.queries.ordersMatching("c1", "c2", "zz"));
+        assertEquals(3, client.queries.docList("c1").size());
+        assertEquals(3, client.queries.docFound("c1").size());
+        assertNotNull(client.queries.docOne("c1"));
+        assertEquals(3, client.queries.docCount("c1"));
+        assertEquals(Collections.singletonList("c1"), client.queries.docDistinct("c1"));
+        assertEquals(2, client.queries.docAggregate("c1").size());
     }
 }

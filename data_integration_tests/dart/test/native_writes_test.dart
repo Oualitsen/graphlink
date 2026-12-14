@@ -180,4 +180,11 @@ void main() {
     expect((await current())['status'], 'NEW');
     expect(await db.collection('orders').count(), 2);
   });
+
+  test('arguments named like generated code are passed as given by a write', () async {
+    expect((await client.mutations.docUpdate(document: 'nobody')).matched, 0);
+    expect((await client.mutations.docDelete(document: 'nobody')).deleted, 0);
+    expect(await client.mutations.docModify(document: 'nobody'), isNull);
+    expect((await client.mutations.docUpsert(document: 'nobody', decoded: 'someone')).upsertedId, isNotNull);
+  });
 }

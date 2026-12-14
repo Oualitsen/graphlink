@@ -670,11 +670,11 @@ class JavaDataSerializer {
     if (!passed && !operation.rejectsEmptyFilter) return const [];
     return [
       if (passed && !filter!.type.nullable) 'Objects.requireNonNull(filter, "filter");',
-      '$_map where = ${passed ? _either('filter == null', 'null', 'filter.toStore()') : 'null'};',
+      '$_map glWhere__ = ${passed ? _either('filter == null', 'null', 'filter.toStore()') : 'null'};',
       if (operation.rejectsEmptyFilter)
-        _throwIf('where == null || GLQuery.matchesAll(where)', 'GLDbException',
+        _throwIf('glWhere__ == null || GLQuery.matchesAll(glWhere__)', 'GLDbException',
             '$name: the filter is empty or matches every document'),
-      'glVariables__.put("filter", where);',
+      'glVariables__.put("filter", glWhere__);',
     ];
   }
 
@@ -734,13 +734,13 @@ class JavaDataSerializer {
     final type = projection.resultType!.codeName;
     if (field.type.isList) {
       return [
-        '$returnType found = new ArrayList<>();',
+        '$returnType glFound__ = new ArrayList<>();',
         utils.forEachLoop(
             type: _map,
-            variable: 'document',
+            variable: 'glDocument__',
             iterable: resolved('GLDbBinder.documents(glResult__)'),
-            statements: ['found.add($type.fromStore(document));']),
-        'return found;',
+            statements: ['glFound__.add($type.fromStore(glDocument__));']),
+        'return glFound__;',
       ];
     }
     return [
@@ -757,20 +757,20 @@ class JavaDataSerializer {
     return [
       'Objects.requireNonNull(patch, "patch");',
       if (operation.editsElements) ...[
-        'GLUpdate update = new GLUpdate();',
-        'patch.writeTo(update, "");',
-        if (operation.kind == GLOperationKind.upsert) 'update.refuseInsert(${serializer.stringLiteral(methodName(projection))});',
-        '$_map changes = update.toMap();',
-        'glVariables__.put("$glArrayFiltersSlot", update.arrayFilters());',
-        'glVariables__.put("filter", update.guard(where));',
+        'GLUpdate glUpdate__ = new GLUpdate();',
+        'patch.writeTo(glUpdate__, "");',
+        if (operation.kind == GLOperationKind.upsert) 'glUpdate__.refuseInsert(${serializer.stringLiteral(methodName(projection))});',
+        '$_map glChanges__ = glUpdate__.toMap();',
+        'glVariables__.put("$glArrayFiltersSlot", glUpdate__.arrayFilters());',
+        'glVariables__.put("filter", glUpdate__.guard(glWhere__));',
       ] else
-        '$_map changes = patch.toStore();',
+        '$_map glChanges__ = patch.toStore();',
       if (operation.rejectsSetOnInsert)
-        _throwIf('changes.containsKey("$setOnInsert")', 'GLDbException',
+        _throwIf('glChanges__.containsKey("$setOnInsert")', 'GLDbException',
             '${methodName(projection)}: setOnInsert only applies to an upsert'),
       if (operation.kind == GLOperationKind.upsert)
-        'GLDbBinder.requireInsertable(where, changes, ${javaLiteral(grammar.requiredStoredPathsOf(operation.entity))}, ${serializer.stringLiteral(methodName(projection))});',
-      'glVariables__.put("patch", changes);',
+        'GLDbBinder.requireInsertable(glWhere__, glChanges__, ${javaLiteral(grammar.requiredStoredPathsOf(operation.entity))}, ${serializer.stringLiteral(methodName(projection))});',
+      'glVariables__.put("patch", glChanges__);',
     ];
   }
 
@@ -785,7 +785,7 @@ class JavaDataSerializer {
     return [
       required,
       serializer.codeGenUtils.ifStatement(condition: '$name.isEmpty()', ifBlockStatements: ['return new ArrayList<>();']),
-      'glVariables__.put("$glDocumentsSlot", $name.stream().map(item -> item.toStore()).collect(Collectors.toList()));',
+      'glVariables__.put("$glDocumentsSlot", $name.stream().map(glItem__ -> glItem__.toStore()).collect(Collectors.toList()));',
     ];
   }
 
@@ -793,16 +793,16 @@ class JavaDataSerializer {
     final options = grammar.optionsTypeOf(projection.operation);
     if (options == null) return const [];
     return [
-      '$_map store = GLDbBinder.options(${_either('options == null', 'null', 'options.toStore()')}, ${javaLiteral(options.tieBreakers)});',
-      'glVariables__.put("options", store);',
+      '$_map glStore__ = GLDbBinder.options(${_either('options == null', 'null', 'options.toStore()')}, ${javaLiteral(options.tieBreakers)});',
+      'glVariables__.put("options", glStore__);',
       if (options.paging)
         serializer.codeGenUtils.ifStatement(
-            condition: 'GLDbBinder.noRows(store)', ifBlockStatements: ['return new ArrayList<>();']),
+            condition: 'GLDbBinder.noRows(glStore__)', ifBlockStatements: ['return new ArrayList<>();']),
       if (projection.operation.aggregate?.grouped ?? false)
-        'glVariables__.put("$glSortDocumentSlot", GLDbBinder.sortDocument(${_either('store == null', 'null', 'store.get("sort")')}));',
+        'glVariables__.put("$glSortDocumentSlot", GLDbBinder.sortDocument(${_either('glStore__ == null', 'null', 'glStore__.get("sort")')}));',
       if (projection.operation.kind == GLOperationKind.findOne) ...[
-        'boolean sorted = store != null && store.get("sort") != null;',
-        'glVariables__.put("$glMatchLimitSlot", sorted ? 1 : 2);',
+        'boolean glSorted__ = glStore__ != null && glStore__.get("sort") != null;',
+        'glVariables__.put("$glMatchLimitSlot", glSorted__ ? 1 : 2);',
       ],
     ];
   }
@@ -822,13 +822,13 @@ class JavaDataSerializer {
       case GLOperationKind.findMany:
         final type = projection.resultType!.codeName;
         return [
-          '$returnType found = new ArrayList<>();',
+          '$returnType glFound__ = new ArrayList<>();',
           utils.forEachLoop(
               type: _map,
-              variable: 'document',
+              variable: 'glDocument__',
               iterable: resolved('GLDbBinder.documents(glResult__)'),
-              statements: ['found.add($type.fromStore(document));']),
-          'return found;',
+              statements: ['glFound__.add($type.fromStore(glDocument__));']),
+          'return glFound__;',
         ];
       case GLOperationKind.findOne:
         return [
@@ -839,8 +839,8 @@ class JavaDataSerializer {
       case GLOperationKind.updateOne:
       case GLOperationKind.deleteOne:
         return [
-          '$_map document = GLDbBinder.document(glResult__);',
-          'return ${_either('document == null', 'null', '$returnType.fromStore(${one('document')})')};',
+          '$_map glDocument__ = GLDbBinder.document(glResult__);',
+          'return ${_either('glDocument__ == null', 'null', '$returnType.fromStore(${one('glDocument__')})')};',
         ];
       case GLOperationKind.count:
         const value = '((Number) glResult__.get("n")).longValue()';
@@ -851,25 +851,25 @@ class JavaDataSerializer {
         return ['return ${_readId(projection, 'glResult__.get("insertedId")')};'];
       case GLOperationKind.insertMany:
         return [
-          '$returnType ids = new ArrayList<>();',
+          '$returnType glIds__ = new ArrayList<>();',
           utils.forEachLoop(
               type: 'Object',
-              variable: 'id',
+              variable: 'glId__',
               iterable: '(List<?>) glResult__.get("insertedIds")',
-              statements: ['ids.add(${_readId(projection, 'id')});']),
-          'return ids;',
+              statements: ['glIds__.add(${_readId(projection, 'glId__')});']),
+          'return glIds__;',
         ];
       case GLOperationKind.aggregate:
         final type = projection.resultType!.codeName;
         if (projection.operation.field.type.isList) {
           return [
-            '$returnType found = new ArrayList<>();',
+            '$returnType glFound__ = new ArrayList<>();',
             utils.forEachLoop(
                 type: _map,
-                variable: 'document',
+                variable: 'glDocument__',
                 iterable: 'GLDbBinder.documents(glResult__)',
-                statements: ['found.add($type.fromStore(document));']),
-            'return found;',
+                statements: ['glFound__.add($type.fromStore(glDocument__));']),
+            'return glFound__;',
           ];
         }
         return [
@@ -886,9 +886,9 @@ class JavaDataSerializer {
         const upsertedId = 'glResult__.get("upsertedId")';
         final read = tag == null ? upsertedId : serializer.readTagged(tag, upsertedId);
         return [
-          '$_map decoded = new LinkedHashMap<>(glResult__);',
-          'decoded.put("upsertedId", Objects.toString($read, null));',
-          'return $returnType.fromJson(decoded);',
+          '$_map glDecoded__ = new LinkedHashMap<>(glResult__);',
+          'glDecoded__.put("upsertedId", Objects.toString($read, null));',
+          'return $returnType.fromJson(glDecoded__);',
         ];
     }
   }

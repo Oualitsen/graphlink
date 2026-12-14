@@ -162,4 +162,12 @@ func TestNativeQueriesArgumentsNamedLikeGeneratedCodeArePassedAsGiven(t *testing
 	equal(t, 3, len(must[[]db.Order_CustomerIdId](t)(client.Queries.OrdersOfCustomer(ctx, "c1"))))
 	equal(t, 3, must[int](t)(client.Queries.CountOfCustomer(ctx, "c1")))
 	equal(t, 4, must[int](t)(client.Queries.OrdersMatching(ctx, "c1", "c2", "zz")))
+	equal(t, 3, len(must[[]db.Order_CustomerIdId](t)(client.Queries.DocList(ctx, "c1"))))
+	equal(t, 3, len(must[[]db.Order_CustomerIdId](t)(client.Queries.DocFound(ctx, "c1"))))
+	if must[*db.Order_CustomerIdId](t)(client.Queries.DocOne(ctx, "c1")) == nil {
+		t.Fatal("expected an order")
+	}
+	equal(t, 3, must[int](t)(client.Queries.DocCount(ctx, "c1")))
+	equal(t, 1, len(must[[]string](t)(client.Queries.DocDistinct(ctx, "c1"))))
+	equal(t, 2, len(must[[]db.CountOf](t)(client.Queries.DocAggregate(ctx, "c1"))))
 }

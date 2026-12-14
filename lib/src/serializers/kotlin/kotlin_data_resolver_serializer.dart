@@ -163,8 +163,8 @@ class KotlinDataResolverSerializer {
       returnType: 'Map<${_keyType(resolver)}?, Any?>',
       statements: [
         _utils.constDecl('stored', 'keys.map { key -> $encoded }'),
-        _utils.constDecl('result', 'adapter.execute(GLDbBinder.bind(${_constantName(projection, step)}, mapOf("$glKeysSlot" to stored)))'),
-        _utils.constDecl('rows', 'GLResolving.copies(GLDbBinder.documents(result))'),
+        _utils.constDecl('glResult__', 'adapter.execute(GLDbBinder.bind(${_constantName(projection, step)}, mapOf("$glKeysSlot" to stored)))'),
+        _utils.constDecl('rows', 'GLResolving.copies(GLDbBinder.documents(glResult__))'),
         'return $group',
       ],
     )}';

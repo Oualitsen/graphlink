@@ -202,4 +202,12 @@ class NativeWritesTest {
         assertEquals("NEW", stored().getString("status"))
         assertEquals(2L, orders.countDocuments())
     }
+
+    @Test
+    fun argumentsNamedLikeGeneratedCodeArePassedAsGivenByAWrite() = io {
+        assertEquals(0L, client.mutations.docUpdate("nobody").matched)
+        assertEquals(0L, client.mutations.docDelete("nobody").deleted)
+        assertNull(client.mutations.docModify("nobody"))
+        assertNotNull(client.mutations.docUpsert("nobody", "someone").upsertedId)
+    }
 }

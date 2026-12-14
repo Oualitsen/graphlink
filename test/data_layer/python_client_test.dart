@@ -95,8 +95,8 @@ void main() {
 
   test('a write guards its filter and its patch', () {
     final mutations = files['client/graph_link_data_mutations.py']!;
-    expect(mutations, contains('if where is None or GLQuery.matches_all(where):'));
-    expect(mutations, contains(r'if "$setOnInsert" in changes:'));
+    expect(mutations, contains('if gl_where__ is None or GLQuery.matches_all(gl_where__):'));
+    expect(mutations, contains(r'if "$setOnInsert" in gl_changes__:'));
     expect(mutations, contains('def create_user(self, document: UserInput) -> str:'));
   });
 

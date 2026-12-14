@@ -252,3 +252,15 @@ func TestNativeWritesANativeDeleteWithALiteralNullDeletesOnlyTheMatchingDocument
 	equal(t, int64(1), w.count(t, "orders", bson.M{"status": "NEW", "_id": w.first}))
 	equal(t, int64(2), w.count(t, "orders", bson.M{}))
 }
+
+func TestNativeWritesArgumentsNamedLikeGeneratedCodeArePassedAsGivenByAWrite(t *testing.T) {
+	w := nativeWrites(t)
+	equal(t, int64(0), must[db.GlUpdateResult](t)(w.client.Mutations.DocUpdate(ctx, "nobody")).Matched)
+	equal(t, int64(0), must[db.GlDeleteResult](t)(w.client.Mutations.DocDelete(ctx, "nobody")).Deleted)
+	if must[*db.Job_IdOrderIdRank_y15pdt](t)(w.client.Mutations.DocModify(ctx, "nobody")) != nil {
+		t.Fatal("expected nil")
+	}
+	if must[db.GlUpsertResult](t)(w.client.Mutations.DocUpsert(ctx, "nobody", "someone")).UpsertedId == nil {
+		t.Fatal("expected an upserted id")
+	}
+}

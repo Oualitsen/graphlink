@@ -4,7 +4,37 @@ Goal: one release strong enough for production. The same probes were written for
 MongoDB (Swift has no MongoDB suite). Each failing test is a bug or a missing guard. Fix the generator and the test turns
 green. Do not change the test, except where a decision below says so.
 
-Round 1 (below "Round 1") is fixed: every language's full suite passed before round 2 started. Rounds 2 to 14 are fixed too.
+Round 1 (below "Round 1") is fixed: every language's full suite passed before round 2 started. Rounds 2 to 15 are fixed too.
+
+# Round 16 (names in types, enums and every operation shape)
+
+Implementation plan: `plans/data-layer-round16.md`. Round 15 (#678) is merged.
+
+## What was done
+
+- Fields named like generated locals (20 names) in an entity, its input, filter and patch: round-tripped in Dart and
+  Python, built in Go, Java, TypeScript. Clean.
+- Enum values that are keywords (`class`, `default`, `in`, `None`, `self`, `this`, `var`, `func`, `type`, `struct`,
+  `when`, `object`, `is`): stored under the GraphQL name in all six. Clean.
+- Keyword arguments (`this`, `self`) after round 15: renamed and bound to their slot. Clean.
+- Every plain local of the generated operations listed; entity operations (10 shapes, 22 names) and native operations
+  (9 shapes, 21 names) built or run in all six.
+
+## Findings
+
+| # | Finding | Severity |
+|---|---|---|
+| R16-1 | Native operations still write plain locals: an argument named `document`, `found`, `e0` or `decoded` does not build in Java (7 shapes), TypeScript and Dart (`findAndModify`, `document`) | Medium |
+
+Test gap: round 15's test covers two names on one shape (T1).
+
+## Decisions to take
+
+None.
+
+## GA rule
+
+Not met: R16-1 is Medium.
 
 # Round 15 (literal edges, generated names)
 
