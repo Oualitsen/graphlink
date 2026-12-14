@@ -40,6 +40,7 @@ import 'package:graphlink/src/parser_extensions/gl_grammar_directive_validation_
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_aggregate_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_geo_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_data_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_data_projection_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_data_removal_extension.dart';
@@ -285,6 +286,7 @@ class GLParser {
   /// Filled by `processFilters`.
   final Map<GLField, GLFilterMember> filterMembers = {};
   final Map<GLField, GLFilterOperator> filterOperators = {};
+  final Map<GLField, GLGeoFilterOperator> geoFilterOperators = {};
   final Set<GLInputDefinition> generatedComparisonTypes = {};
 
   /// Filled by `processPatches`; an update type maps to the shape it was generated for.
@@ -505,6 +507,7 @@ class GLParser {
     rejectMixedOperations();
     validateAggregateTypes();
     validateEntities();
+    validateGeo();
     rejectSkipOnDataDeclarations();
     generateResolvers();
     processPatches();

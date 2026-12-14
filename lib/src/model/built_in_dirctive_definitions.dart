@@ -162,6 +162,8 @@ const glGroupByPartArg = "part";
 const glAggregate = "@glAggregate";
 const glAggregateFnArg = "fn";
 const glAggregateFieldArg = "field";
+const glGeo = "@glGeo";
+const glGeoTypeArg = "type";
 
 /// REST operations — see rest-client-specs.md.
 const glRest = "@glRest";
