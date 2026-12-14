@@ -107,6 +107,29 @@ void main() {
     expect(parser.storeTagOf(parser.types['Meter']!.getFieldByName('hits')!), GLStoreTag.wide);
   });
 
+  test('a scalar stored as a number gets the tag of that number', () {
+    const numbers = '''
+scalar Millis
+scalar Count
+scalar Ratio
+type Ev @glEntity { id: ID! @glId stamp: Millis count: Count ratio: Ratio }
+type Query { a: String }
+''';
+    final parser = parse(numbers, {
+      'Millis': {'type': 'int', 'db': {'store': 'long', 'epoch': 'millis'}},
+      'Count': {'type': 'int', 'db': {'store': 'int'}},
+      'Ratio': {'type': 'double', 'db': {'store': 'double'}},
+    });
+    final tags = {for (final f in parser.types['Ev']!.fields.skip(1)) f.name.token: parser.storeTagOf(f)};
+    expect(tags, {'stamp': GLStoreTag.wide, 'count': GLStoreTag.whole, 'ratio': GLStoreTag.real});
+  });
+
+  test('a scalar stored as a number must be that number in JSON', () {
+    expect(
+        () => parse(schema, {'Tags': {'type': 'Integer', 'jsonType': 'String', 'toJson': '{}', 'fromJson': '{}', 'db': {'store': 'long'}}}),
+        rejects('User.tags: Tags must be a Int in JSON'));
+  });
+
   test('db.ordered is read', () {
     expect(parse(schema).scalarCodecs['Ref']!.db!.ordered, isTrue);
   });

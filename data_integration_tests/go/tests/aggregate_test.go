@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	db "graphlink.dev/storetests/clients/aggregate"
 )
@@ -305,4 +306,38 @@ func TestAggregateCutsInTheTimeZoneOfTheOptions(t *testing.T) {
 		t.Fatalf("got %v", got)
 	}
 	fails[[]db.TruncMonth](t, "")(queries.TruncMonth(ctx, nil, db.NewGLTruncMonthOptions().Timezone("Not/AZone")))
+}
+
+func TestAggregateANumberScalarIsStoredInItsDeclaredType(t *testing.T) {
+	database := connect(t, "graphlink_go_aggregate")
+	sale := seedSale{customer: "c1", channel: "WEB", amount: 10, units: 1, placedAt: "2026-01-31T23:30:00Z", city: "Paris"}
+	if _, err := database.Collection("sales").InsertOne(ctx, sale.document()); err != nil {
+		t.Fatal(err)
+	}
+	mutations := db.NewGraphLinkDataClient(db.NewGLMongoAdapter(database)).Mutations
+	must[db.GlUpdateResult](t)(mutations.RetimeSales(ctx, db.SaleFilter{CustomerId: p("c1")}, db.SaleTimesPatch{Stamp: p(int64(86400000)), Seconds: p(int64(86400))}))
+	var types bson.M
+	projection := bson.M{"stamp": bson.M{"$type": "$stamp"}, "seconds": bson.M{"$type": "$seconds"}}
+	if err := database.Collection("sales").FindOne(ctx, bson.M{}, options.FindOne().SetProjection(projection)).Decode(&types); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "long", types["stamp"].(string))
+	equal(t, "long", types["seconds"].(string))
+}
+
+func TestAggregateCutsADayFromAnEpochStoredAsInt32(t *testing.T) {
+	database := connect(t, "graphlink_go_aggregate")
+	sale := seedSale{customer: "c1", channel: "WEB", amount: 10, units: 1, placedAt: "1970-01-02T10:00:00Z", city: "Paris"}.document()
+	sale["stamp"], sale["seconds"] = int32(122400000), int32(122400)
+	if _, err := database.Collection("sales").InsertOne(ctx, sale); err != nil {
+		t.Fatal(err)
+	}
+	queries := db.NewGraphLinkDataClient(db.NewGLMongoAdapter(database)).Queries
+	stamps := must[[]db.ByStamp](t)(queries.ByStamp(ctx, nil, nil))
+	equal(t, 1, len(stamps))
+	equal(t, int64(86400000), stamps[0].Start)
+	seconds := must[[]db.BySeconds](t)(queries.BySeconds(ctx, nil, nil))
+	equal(t, 1, len(seconds))
+	equal(t, int64(86400), seconds[0].Start)
+	equal(t, 1, seconds[0].Month)
 }

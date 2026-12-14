@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, test } from 'vitest';
-import { ObjectId } from 'mongodb';
+import { Int32, ObjectId } from 'mongodb';
 import { GLMongoAdapter } from '../lib/clients/aggregate/adapters/gl-mongo-adapter.js';
 import { GraphLinkDataClient } from '../lib/clients/aggregate/client/graph-link-data-client.js';
 import { Channel } from '../lib/clients/aggregate/enums/channel.js';
@@ -194,5 +194,21 @@ describe('dates', () => {
     const parts = await client.queries.partMonth(null, new GLPartMonthOptions().timezone('Europe/Paris'));
     expect(counts(parts, (r) => r.value, (r) => r.orders)).toEqual({ 2: 2, 3: 1, 4: 1, 6: 1, 1: 1 });
     await expect(client.queries.truncMonth(null, new GLTruncMonthOptions().timezone('Not/AZone'))).rejects.toThrow();
+  });
+});
+
+describe('numbers', () => {
+  test('a number scalar is stored in its declared type', async () => {
+    await database.collection('sales').insertOne(sale({ customer: 'c1', channel: 'WEB', amount: 10, units: 1, placedAt: '2026-01-31T23:30:00Z', city: 'Paris' }));
+    await client.mutations.retimeSales({ customerId: 'c1' }, { stamp: 86400000, seconds: 86400 });
+    const types = await database.collection('sales').findOne({}, { projection: { stamp: { $type: '$stamp' }, seconds: { $type: '$seconds' } } });
+    expect([types!.stamp, types!.seconds]).toEqual(['long', 'long']);
+  });
+
+  test('cuts a day from an epoch stored as int32', async () => {
+    const document = sale({ customer: 'c1', channel: 'WEB', amount: 10, units: 1, placedAt: '1970-01-02T10:00:00Z', city: 'Paris' });
+    await database.collection('sales').insertOne({ ...document, stamp: new Int32(122400000), seconds: new Int32(122400) });
+    expect((await client.queries.byStamp()).map((r) => r.start)).toEqual([86400000]);
+    expect((await client.queries.bySeconds()).map((r) => [r.start, r.month])).toEqual([[86400, 1]]);
   });
 });

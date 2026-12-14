@@ -225,7 +225,9 @@
     "truncates to every unit, in UTC",
     "cuts the parts of a date",
     "cuts a Date, and a long that holds milliseconds or seconds, written back as stored",
-    "cuts in the time zone of the options"
+    "cuts in the time zone of the options",
+    "a number scalar is stored in its declared type",
+    "cuts a day from an epoch stored as int32"
   ],
   "command-contract": [
     "expected commands behave on a real database",

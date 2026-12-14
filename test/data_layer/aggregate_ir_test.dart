@@ -463,7 +463,7 @@ query pair { pair { customerId city zip } }
       expect(keys['k2'], {
         r'$toLong': {
           r'$dateTrunc': {
-            'date': {r'$toDate': r'$stamp'},
+            'date': {r'$toDate': {r'$toLong': r'$stamp'}},
             'unit': 'day',
             'timezone': zone
           }
@@ -477,7 +477,7 @@ query pair { pair { customerId city zip } }
                 r'$dateTrunc': {
                   'date': {
                     r'$toDate': {
-                      r'$multiply': [r'$seconds', 1000]
+                      r'$multiply': [{r'$toLong': r'$seconds'}, 1000]
                     }
                   },
                   'unit': 'hour',
@@ -503,7 +503,7 @@ query pair { pair { customerId city zip } }
       });
       expect(keys['k5'], {
         r'$isoWeek': {
-          'date': {r'$toDate': r'$stamp'},
+          'date': {r'$toDate': {r'$toLong': r'$stamp'}},
           'timezone': zone
         }
       });

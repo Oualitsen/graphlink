@@ -14,6 +14,7 @@ from clients.aggregate.inputs.gl_float_filter import GlFloatFilter
 from clients.aggregate.inputs.gl_part_month_options import GLPartMonthOptions
 from clients.aggregate.inputs.gl_trunc_month_options import GLTruncMonthOptions
 from clients.aggregate.inputs.sale_filter import SaleFilter
+from clients.aggregate.inputs.sale_times_patch import SaleTimesPatch
 from tests.mongo import connect
 
 
@@ -196,6 +197,20 @@ class AggregateTest(unittest.TestCase):
         self.assertEqual({2: 2, 3: 1, 4: 1, 6: 1, 1: 1}, counts(parts, lambda r: r.value, lambda r: r.orders))
         with self.assertRaises(Exception):
             self.queries.trunc_month(None, GLTruncMonthOptions().timezone("Not/AZone"))
+
+    def test_a_number_scalar_is_stored_in_its_declared_type(self):
+        self.database["sales"].insert_one(sale("c1", "WEB", 10, 1, "2026-01-31T23:30:00Z"))
+        mutations = GraphLinkDataClient(GLMongoAdapter(self.database)).mutations
+        mutations.retime_sales(SaleFilter(customer_id="c1"), SaleTimesPatch(stamp=86400000, seconds=86400))
+        types = self.database["sales"].find_one({}, {"stamp": {"$type": "$stamp"}, "seconds": {"$type": "$seconds"}})
+        self.assertEqual(("long", "long"), (types["stamp"], types["seconds"]))
+
+    def test_cuts_a_day_from_an_epoch_stored_as_int32(self):
+        document = sale("c1", "WEB", 10, 1, "1970-01-02T10:00:00Z")
+        document["stamp"], document["seconds"] = 122400000, 122400  # pymongo writes an int that fits 32 bits as int32
+        self.database["sales"].insert_one(document)
+        self.assertEqual([86400000], [row.start for row in self.queries.by_stamp()])
+        self.assertEqual([(86400, 1)], [(row.start, row.month) for row in self.queries.by_seconds()])
 
 
 if __name__ == "__main__":

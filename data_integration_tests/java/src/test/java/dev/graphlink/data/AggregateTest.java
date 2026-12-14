@@ -14,6 +14,7 @@ import dev.graphlink.data.aggregate.inputs.GLPartMonthOptions;
 import dev.graphlink.data.aggregate.inputs.GLTruncMonthOptions;
 import dev.graphlink.data.aggregate.inputs.GlFloatFilter;
 import dev.graphlink.data.aggregate.inputs.SaleFilter;
+import dev.graphlink.data.aggregate.inputs.SaleTimesPatch;
 import dev.graphlink.data.aggregate.types.*;
 import org.bson.Document;
 import org.junit.jupiter.api.AfterAll;
@@ -260,5 +261,28 @@ class AggregateTest {
         assertEquals(expected(2, 2, 3, 1, 4, 1, 6, 1, 1, 1),
                 counted(queries.partMonth(null, new GLPartMonthOptions().timezone("Europe/Paris")), PartMonth::getValue, PartMonth::getOrders));
         assertThrows(RuntimeException.class, () -> queries.truncMonth(null, new GLTruncMonthOptions().timezone("Not/AZone")));
+    }
+
+    @Test
+    void aNumberScalarIsStoredInItsDeclaredType() {
+        database.getCollection("sales").insertOne(sale("c1", "WEB", 10, 1, "2026-01-31T23:30:00Z", MISSING, "Paris", MISSING));
+        new dev.graphlink.data.aggregate.client.GraphLinkDataClient(new GLMongoAdapter(database)).mutations
+                .retimeSales(new SaleFilter().customerId("c1"), new SaleTimesPatch().stamp(86400000L).seconds(86400L));
+        assertEquals(1, database.getCollection("sales")
+                .countDocuments(new Document("stamp", new Document("$type", "long")).append("seconds", new Document("$type", "long"))));
+    }
+
+    @Test
+    void cutsADayFromAnEpochStoredAsInt32() {
+        Document document = sale("c1", "WEB", 10, 1, "1970-01-02T10:00:00Z", MISSING, "Paris", MISSING)
+                .append("stamp", 122400000).append("seconds", 122400);
+        database.getCollection("sales").insertOne(document);
+        assertEquals(1, database.getCollection("sales")
+                .countDocuments(new Document("stamp", new Document("$type", "int")).append("seconds", new Document("$type", "int"))));
+        assertEquals(Collections.singletonList(86400000L), queries.byStamp(null).stream().map(ByStamp::getStart).collect(Collectors.toList()));
+        List<BySeconds> bySeconds = queries.bySeconds(null);
+        assertEquals(1, bySeconds.size());
+        assertEquals(86400L, bySeconds.get(0).getStart());
+        assertEquals(1, bySeconds.get(0).getMonth());
     }
 }
