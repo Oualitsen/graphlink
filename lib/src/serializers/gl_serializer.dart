@@ -3,7 +3,6 @@ import 'package:graphlink/src/model/gl_directive.dart';
 import 'package:graphlink/src/model/gl_enum_definition.dart';
 import 'package:graphlink/src/model/gl_field.dart';
 import 'package:graphlink/src/model/gl_input_definition.dart';
-import 'package:graphlink/src/model/gl_interface_definition.dart';
 import 'package:graphlink/src/model/gl_token.dart';
 import 'package:graphlink/src/model/gl_token_with_fields.dart';
 import 'package:graphlink/src/model/gl_input_mapping.dart';
@@ -18,6 +17,7 @@ import 'package:graphlink/src/parser_extensions/gl_grammar_json_extension.dart';
 
 import 'package:graphlink/src/serializers/gl_import_rendering.dart';
 import 'package:graphlink/src/serializers/gl_mapping_serializer.dart';
+import 'package:graphlink/src/serializers/json_codec.dart';
 
 abstract class GLSerializer extends GLImportRendering {
   GLSerializer(super.grammar, {super.typeMapOverrides, required super.importPrefix});
@@ -44,36 +44,8 @@ abstract class GLSerializer extends GLImportRendering {
   /// Must be implemented by every language serializer.
   String stringLiteral(String decoded);
 
-  /// The decoder member of an interface whose only implementation is synthetic
-  /// ([GLInterfaceDefinition.syntheticImplementation]): it returns that
-  /// implementation directly and never reads `__typename`. Called in place of
-  /// the dispatching decoder.
-  /// Must be implemented by every language serializer.
-  String serializeSyntheticInterfaceFromJson(GLInterfaceDefinition interface);
-
-  /// The expression that turns [json], a raw JSON value in the target language
-  /// (`dynamic`, `Any?`, `Object`, `unknown`), into the scalar's type using
-  /// [codec]. [json] is substituted for `{}` in the codec's `fromJson` template.
-  /// When [nullable], a null [json] yields null instead of reaching the template.
-  /// Must be implemented by every language serializer.
-  String scalarFromJson(GLScalarCodec codec, String json, {required bool nullable, GLImportSink? context});
-
-  /// The expression that turns [value], a value of the scalar's type, into a JSON
-  /// value using [codec]. [value] is substituted for `{}` in the codec's `toJson`
-  /// template. When [nullable], a null [value] yields null instead of reaching it.
-  /// Must be implemented by every language serializer.
-  String scalarToJson(GLScalarCodec codec, String value, {required bool nullable});
-
-  /// The expression that turns [value], a code value of [type], into its JSON value:
-  /// codec, then the type's own `toJson`, null-safe at every list level.
-  /// [context] is the file being written, for languages that add imports.
-  /// Must be implemented by every language serializer.
-  String toJsonExpr(GLType type, String value, {int depth = 0, GLImportSink? context});
-
-  /// The expression that turns [json], a raw JSON value, into a code value of [type]:
-  /// codec, then the type's own `fromJson`, null-safe at every list level.
-  /// Must be implemented by every language serializer.
-  String fromJsonExpr(GLType type, String json, {int depth = 0, GLImportSink? context});
+  /// The conversions of values to and from their JSON and store forms.
+  GLJsonCodec get codec;
 
   /// The codec that decodes values of [type], or null when the scalar is a plain alias.
   GLScalarCodec? fromJsonCodecOf(GLType type) {

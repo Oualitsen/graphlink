@@ -1,4 +1,5 @@
 import 'package:graphlink/src/code_gen_utils.dart';
+import 'package:graphlink/src/serializers/json_codec.dart';
 import 'package:graphlink/src/kotlin_code_gen_utils.dart';
 import 'package:graphlink/src/model/gl_argument.dart';
 import 'package:graphlink/src/model/gl_enum_definition.dart';
@@ -77,7 +78,7 @@ class KotlinDataSerializer {
         input.addImport('$_package.client.GLUpdate');
         return _patchMethods(input);
       case null:
-        return documentMethods(input);
+        return const [];
     }
   }
 
@@ -207,7 +208,7 @@ class KotlinDataSerializer {
   }
 
   String _tagged(GLInputDefinition input, GLType of, String source) =>
-      'tag(${serializer.inStoreForm(() => serializer.toJsonExpr(of, source, context: input))})';
+      'tag(${serializer.codec.toExpr(of, source, context: input, scope: const GLCodecScope.store())})';
 
   String _encodedList(GLListType type, String name, String Function(GLType of, String source) encode) =>
       'GLQuery.list($name) ${KotlinCodeGenUtils.lambda(encode(type.type, 'element'), param: 'element')}';
@@ -239,34 +240,10 @@ class KotlinDataSerializer {
         ifBlockStatements: ['operators[$key] = $value']);
   }
 
-  /// `toStore` of an input an insert takes; empty for the other inputs. A null member is left out of the document.
-  List<String> documentMethods(GLInputDefinition input) {
-    final shape = grammar.documentShapes[input];
-    if (shape == null) return const [];
-    if (shape.hasColumns || shape.members.any((m) => grammar.storeTagOf(m.target) != null)) {
-      input.addImport('$_package.client.GLStore');
-    }
-    return [
-      _utils.createMethod(returnType: _map, methodName: 'toStore', statements: [
-        _utils.constDecl('document', 'LinkedHashMap<String, Any?>()'),
-        for (final member in shape.members) _documentMember(input, member),
-        'return ${shape.hasColumns ? 'GLStore.flat(document)' : 'document'}',
-      ]),
-    ];
-  }
-
-  String _documentMember(GLInputDefinition input, GLDocumentMember member) {
-    final name = _memberRef(member.field);
-    final put = 'document[${_literal(member.storedName)}] = ${_stored(input, member.target, member.field.type, name)}';
-    if (!member.field.type.nullable) return put;
-    return _utils.ifStatement(condition: '$name != null', ifBlockStatements: [put]);
-  }
-
   /// [value], of type [type], as [entityField] stores it.
   String _stored(GLInputDefinition context, GLField entityField, GLType type, String value) {
     if (grammar.storeTagOf(entityField) != null) context.addImport('$_package.client.GLStore');
-    return serializer.inStoreForm(
-        () => serializer.forField(entityField, () => serializer.toJsonExpr(type, value, context: context)));
+    return serializer.codec.toExpr(type, value, context: context, scope: serializer.codec.storeScopeOf(entityField));
   }
 
   String _tagger(GLInputDefinition input, GLField entityField) {
@@ -623,9 +600,7 @@ class KotlinDataSerializer {
     final field = argument.type.firstType.token == 'ID'
         ? grammar.idFieldOf(projection.operation.entity)
         : GLField(name: argument.tokenInfo, type: argument.type, arguments: [], directives: []);
-    return serializer.inStoreForm(
-        () => serializer.forField(field, () => serializer.toJsonExpr(argument.type, name, context: null),
-            tag: projection.operation.native?.tagOf(argument)));
+    return serializer.codec.toExpr(argument.type, name, scope: serializer.codec.storeScopeOf(field, tag: projection.operation.native?.tagOf(argument)));
   }
 
   List<String> _bindNative(GLDataProjection projection) => [
@@ -698,7 +673,7 @@ class KotlinDataSerializer {
   /// A stored id as the `@glId` field of [projection]'s entity reads it.
   String _readId(GLDataProjection projection, String stored) {
     final id = grammar.idFieldOf(projection.operation.entity);
-    return serializer.inStoreForm(() => serializer.forField(id, () => serializer.fromJsonExpr(id.type, stored)));
+    return serializer.codec.fromExpr(id.type, stored, scope: serializer.codec.storeScopeOf(id));
   }
 
   String _decodeAll(String type, String documents) =>
@@ -744,7 +719,7 @@ class KotlinDataSerializer {
       case GLOperationKind.upsert:
         final tag = grammar.storeTagOf(grammar.idFieldOf(operation.entity));
         const upsertedId = 'glResult__["upsertedId"]';
-        final read = tag == null ? upsertedId : serializer.readTagged(tag, upsertedId);
+        final read = tag == null ? upsertedId : serializer.codec.readTagged(tag, upsertedId);
         return [
           _utils.constDecl('glDecoded__', 'LinkedHashMap<String, Any?>(glResult__)'),
           'glDecoded__["upsertedId"] = $read?.toString()',
@@ -767,7 +742,7 @@ class KotlinDataSerializer {
             ? grammar.idFieldOf(operation.entity)
             : GLField(name: field.name, type: field.type, arguments: [], directives: []);
         const values = 'glResult__["values"]';
-        final read = serializer.inStoreForm(() => serializer.forField(context, () => serializer.fromJsonExpr(field.type, values)));
+        final read = serializer.codec.fromExpr(field.type, values, scope: serializer.codec.storeScopeOf(context));
         return ['return GLStore.field("${operation.valuesPath}", $values) { $read }'];
     }
   }

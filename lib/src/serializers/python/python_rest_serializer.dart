@@ -199,7 +199,7 @@ abstract class PythonRestSerializer {
     final result = '_result = await $call';
     if (op.responseKind == RestResponseKind.binary) return [result, 'return send_download(_result)'];
     if (op.responseKind == RestResponseKind.text) return [result, 'return send_text(_result)'];
-    final json = _needsConversion(op.field.type) ? py.toJsonExpr(op.field.type, '_result') : '_result';
+    final json = _needsConversion(op.field.type) ? py.codec.toExpr(op.field.type, '_result') : '_result';
     final path = op.responsePathSegments;
     return [
       result,
@@ -296,7 +296,7 @@ abstract class PythonRestSerializer {
     final entries = fieldLines.map((l) => l.identPy()).join('\n');
     final collected = _cg.constDecl(
         wireName, '{k: v for k, v in {\n$entries\n}.items() if v is not None}');
-    final decoded = py.fromJsonExpr(GLType(arg.type.tokenInfo, false), 'checked($wireName, $shape, shapes)');
+    final decoded = py.codec.fromExpr(GLType(arg.type.tokenInfo, false), 'checked($wireName, $shape, shapes)');
     final value = arg.type.nullable
         ? _cg.ternaryOp(condition: 'not $wireName', positiveStatement: 'None', negativeStatement: decoded)
         : decoded;
@@ -306,7 +306,7 @@ abstract class PythonRestSerializer {
   List<String> _convert(String name, GLType type, String read) {
     if (!_needsConversion(type)) return [_cg.constDecl(name, read)];
     final wire = '${name}_wire';
-    return [_cg.constDecl(wire, read), _cg.constDecl(name, py.fromJsonExpr(type, wire))];
+    return [_cg.constDecl(wire, read), _cg.constDecl(name, py.codec.fromExpr(type, wire))];
   }
 
   String _options(GLArgumentDefinition arg) {

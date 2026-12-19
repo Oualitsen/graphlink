@@ -225,7 +225,7 @@ class PythonClientOperationSerializer {
       if (arg.type.isList) return '[None for _ in ${arg.codeName}]';
       return 'None';
     }
-    return _serializer.toJsonExpr(arg.type, arg.codeName);
+    return _serializer.codec.toExpr(arg.type, arg.codeName);
   }
 
   // ── Partial queries ────────────────────────────────────────────────────────

@@ -35,8 +35,8 @@ void _check(GLSerializer Function(GLParser) make, _Expected expected) {
   final fields = {for (final f in parser.types['Holder']!.fields) f.name.token: f.type};
   expected.forEach((name, pair) {
     final type = fields[name]!;
-    expect(s.toJsonExpr(type, 'v'), pair[0], reason: 'toJsonExpr $name');
-    expect(s.fromJsonExpr(type, 'j'), pair[1], reason: 'fromJsonExpr $name');
+    expect(s.codec.toExpr(type, 'v'), pair[0], reason: 'toJsonExpr $name');
+    expect(s.codec.fromExpr(type, 'j'), pair[1], reason: 'fromJsonExpr $name');
   });
 }
 
@@ -121,8 +121,8 @@ void main() {
   test('a nullable type is never dereferenced without a guard, in every language', () {
     final parser = GLParser(scalarCodecs: {'Stamp': _codec})..parse(_schema);
     final field = parser.types['Holder']!.fields.firstWhere((f) => f.name.token == 'maybeAddress');
-    expect(DartSerializer(parser, importPrefix: '').toJsonExpr(field.type, 'v'), contains('v?.'));
-    expect(JavaSerializer(parser, importPrefix: '').toJsonExpr(field.type, 'v'), startsWith('v == null ? null :'));
-    expect(PythonSerializer(parser, importPrefix: '').toJsonExpr(field.type, 'v'), startsWith('(None if v is None'));
+    expect(DartSerializer(parser, importPrefix: '').codec.toExpr(field.type, 'v'), contains('v?.'));
+    expect(JavaSerializer(parser, importPrefix: '').codec.toExpr(field.type, 'v'), startsWith('v == null ? null :'));
+    expect(PythonSerializer(parser, importPrefix: '').codec.toExpr(field.type, 'v'), startsWith('(None if v is None'));
   });
 }

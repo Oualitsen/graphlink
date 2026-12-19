@@ -1,4 +1,5 @@
 import 'package:graphlink/src/config.dart';
+import 'package:graphlink/src/serializers/json_codec.dart';
 import 'package:graphlink/src/generators/openapi_generator.dart';
 import 'package:graphlink/src/extensions.dart';
 import 'package:graphlink/src/model/built_in_dirctive_definitions.dart';
@@ -211,7 +212,7 @@ class NestApolloServerSerializer extends TypeScriptApolloServerSerializerBase {
       if (e.needsInfo) 'info',
     ].join(', ');
     final call = 'this.$member.${e.fieldName}($callArgs)';
-    final toJson = tsSerializer.carryingSource(() => tsSerializer.toJsonExpr(e.returnType, '_r'));
+    final toJson = tsSerializer.codec.toExpr(e.returnType, '_r', scope: const GLCodecScope().carrying());
     final needsWrap = e.returnType is GLListType ||
         grammar.isEnum(e.returnType.firstType.token) ||
         grammar.isProjectableType(e.returnType.firstType.token);
@@ -237,7 +238,7 @@ class NestApolloServerSerializer extends TypeScriptApolloServerSerializerBase {
     final member = e.service.token.firstLow;
     final callArgs = [...e.argCodeNames, if (injectsContext(e.field)) 'context'].join(', ');
     final call = 'this.$member.${e.fieldName}($callArgs)';
-    final toJson = tsSerializer.carryingSource(() => tsSerializer.toJsonExpr(e.returnType, 'payload'));
+    final toJson = tsSerializer.codec.toExpr(e.returnType, 'payload', scope: const GLCodecScope().carrying());
     final decorators = [
       _resolverDecorator(grammar.rootResolverBinding(e.queryType, e.fieldName), extraArgs: ['{ resolve: (payload: any) => $toJson }']),
       ..._userDecorators(e.field),
@@ -358,7 +359,7 @@ class NestApolloServerSerializer extends TypeScriptApolloServerSerializerBase {
     final realArgs = realMappingArgs(m);
     final argParams = [for (final arg in realArgs) _argParam(arg)];
     final runBefore = intercepted ? _mappingRunBefore(m, realArgs) : null;
-    final toJson = tsSerializer.carryingSource(() => tsSerializer.toJsonExpr(m.field.type, '_r'));
+    final toJson = tsSerializer.codec.toExpr(m.field.type, '_r', scope: const GLCodecScope().carrying());
 
     if (m.identity || m.forwarded) {
       return _cg.createMethod(

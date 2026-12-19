@@ -47,9 +47,9 @@ class TypeScriptRestOperationSerializer {
 
   GLType _nonNull(GLType type) => type is GLListType ? GLListType(type.type, false) : GLType(type.tokenInfo, false);
 
-  String _value(GLRestArgument a) => _serializer.toJsonExpr(a.argument.type, _ref(a));
+  String _value(GLRestArgument a) => _serializer.codec.toExpr(a.argument.type, _ref(a));
 
-  String _presentValue(GLRestArgument a) => _serializer.toJsonExpr(_nonNull(a.argument.type), _ref(a));
+  String _presentValue(GLRestArgument a) => _serializer.codec.toExpr(_nonNull(a.argument.type), _ref(a));
 
   bool _nullable(GLRestArgument a) => a.argument.type.nullable && !_hasDefault(a);
 
@@ -339,7 +339,7 @@ class TypeScriptRestOperationSerializer {
           'return $_result;',
         ];
       case RestResponseKind.json:
-        final decode = _serializer.checkedFromJsonExpr(op.field.type, _json, op.name);
+        final decode = _serializer.codec.checkedFromExpr(op.field.type, _json, op.name);
         if (op.cacheTtl > 0) {
           return [_cachedReturn(op, inlinePath, decode)];
         }

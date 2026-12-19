@@ -229,7 +229,7 @@ class SwiftClientOperationSerializer {
     final typeToken = rawToken == null ? 'Any' : serializer.resolveCodeName(rawToken);
     // Interfaces don't carry their own `fromJson` — dispatch goes through
     // the paired `<Interface>Json.fromJson` namespace (same reasoning as
-    // SwiftSerializer._fromJsonExpr's interface branch).
+    // SwiftJsonCodec.fromExpr's interface branch).
     final isInterface = rawToken != null && (grammar.interfaces.containsKey(rawToken) || grammar.projectedInterfaces.containsKey(rawToken));
     final fromJsonTarget = isInterface ? '${typeToken}Json' : typeToken;
     final queryTextSub = gqlSerializer.serializeQueryDefinition(def).escapeForSwiftStringLiteral();
@@ -315,7 +315,7 @@ class SwiftClientOperationSerializer {
     if (grammar.uploadScalarNames.contains(arg.type.firstType.token)) {
       return arg.type.isList ? '[Any?](repeating: nil, count: ${arg.codeName}.count)' : 'nil';
     }
-    return serializer.toJsonExpr(arg.type, arg.codeName);
+    return serializer.codec.toExpr(arg.type, arg.codeName);
   }
 
   String _serializePartialQuery(DividedQuery e) {

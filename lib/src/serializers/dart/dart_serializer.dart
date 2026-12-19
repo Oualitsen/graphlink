@@ -1,13 +1,9 @@
-import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/serializers/dart/dart_data_serializer.dart';
-import 'package:graphlink/src/parser_extensions/gl_grammar_geo_extension.dart';
-import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/serializers/gl_mapping_serializer.dart';
 import 'package:graphlink/src/graphql_string_literal.dart';
 import 'package:graphlink/src/dart_code_gen_utils.dart';
 import 'package:graphlink/src/extensions.dart';
 import 'package:graphlink/src/model/gl_class_model.dart';
-import 'package:graphlink/src/model/gl_rest_discriminator.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/model/gl_enum_definition.dart';
 import 'package:graphlink/src/model/gl_error.dart';
@@ -16,17 +12,19 @@ import 'package:graphlink/src/model/gl_input_definition.dart';
 import 'package:graphlink/src/model/gl_interface_definition.dart';
 import 'package:graphlink/src/model/gl_token.dart';
 import 'package:graphlink/src/model/gl_type.dart';
-import 'package:graphlink/src/model/scalar_codec.dart';
 import 'package:graphlink/src/model/gl_type_definition.dart';
 import 'package:graphlink/src/serializers/annotation_serializer.dart';
 import 'package:graphlink/src/serializers/gl_serializer.dart';
-import 'package:graphlink/src/serializers/json_expressions.dart';
+import 'package:graphlink/src/serializers/dart/dart_json_codec.dart';
 import 'package:graphlink/src/serializers/dart/dart_mapping_serializer.dart';
 
 const dartDomainErrorBase = 'GraphLinkDomainError';
 const dartDomainErrorFile = 'graph_link_domain_error.dart';
 
-class DartSerializer extends GLSerializer with JsonExpressions {
+class DartSerializer extends GLSerializer {
+  @override
+  late final DartJsonCodec codec = DartJsonCodec(this);
+
   @override
   late final GLMappingSerializer mapping = DartMappingSerializer(this);
 
@@ -58,89 +56,12 @@ class DartSerializer extends GLSerializer with JsonExpressions {
   @override
   String doSerializeEnumDefinition(GLEnumDefinition def) {
     final decorators = serializeDecorators(def.getDirectives());
-    final unknown = def.unknownValue;
     final source = codeGenUtils.createEnum(
       enumName: def.codeName,
       enumValues: def.allValues.map(doSerializeEnumValue).toList(),
-      methods: [
-        codeGenUtils.createMethod(
-          methodName: "toJson",
-          returnType: "String",
-          arguments: [],
-          namedArguments: false,
-          statements: [
-            codeGenUtils.switchStatement(
-              expression: "this",
-              cases: [
-                ...def.values.map((val) => DartCaseStatement(caseValue: val.codeName, statement: 'return "${val.token}";')),
-                if (unknown != null)
-                  DartCaseStatement(
-                      caseValue: unknown.codeName,
-                      statement: 'throw StateError("${def.codeName}.${unknown.codeName} cannot be serialized");'),
-              ],
-            ),
-          ],
-        ),
-        codeGenUtils.createMethod(
-          methodName: "fromJson",
-          arguments: ['String value'],
-          namedArguments: false,
-          returnType: 'static ${def.codeName}',
-          statements: [
-            codeGenUtils.switchStatement(
-              expression: 'value',
-              cases: [
-                ...def.values.map((val) => DartCaseStatement(
-                    caseValue: '"${val.token}"', statement: 'return ${def.codeName}.${val.codeName};')),
-              ],
-              defaultStatements: [
-                unknown != null
-                    ? 'return ${def.codeName}.${unknown.codeName};'
-                    : 'throw ArgumentError("Invalid ${def.codeName}: \$value");',
-              ],
-            ),
-          ],
-        ),
-        if (grammar.hasStoreForm(def)) ..._enumStoreMethods(def),
-      ],
+      methods: codec.enumMethods(def),
     );
     return decorators.isEmpty ? "$source\n" : "$decorators\n$source\n";
-  }
-
-  List<String> _enumStoreMethods(GLEnumDefinition def) {
-    final unknown = def.unknownValue;
-    if (unknown != null) def.addImport('$importPrefix/client/graph_link_store.dart');
-    return [
-      codeGenUtils.createMethod(
-        methodName: 'toStore',
-        returnType: 'String',
-        arguments: [],
-        namedArguments: false,
-        statements: [
-          if (unknown != null)
-            codeGenUtils.ifStatement(
-              condition: 'this == ${def.codeName}.${unknown.codeName}',
-              ifBlockStatements: ["throw const GLDbException('${def.codeName}.${unknown.codeName} cannot be serialized');"],
-            ),
-          'return toJson();',
-        ],
-      ),
-      codeGenUtils.createMethod(
-        methodName: 'fromStore',
-        arguments: ['String value'],
-        namedArguments: false,
-        returnType: 'static ${def.codeName}',
-        statements: [
-          codeGenUtils.constDecl('result', 'fromJson(value)'),
-          if (unknown != null)
-            codeGenUtils.ifStatement(
-              condition: 'result == ${def.codeName}.${unknown.codeName}',
-              ifBlockStatements: ["throw GLDbException.decode('Unknown ${def.codeName} value in the stored document: \$value');"],
-            ),
-          'return result;',
-        ],
-      ),
-    ];
   }
 
   @override
@@ -228,8 +149,7 @@ class DartSerializer extends GLSerializer with JsonExpressions {
           namedArguments: true,
           isConst: true,
           arguments: fields.map((e) => toConstructorDeclaration(e)).toList()),
-      if (emitsToJson(def)) generateToJson(fields, omitNulls: def.isOneOf),
-      if (emitsFromJson(def)) generateFromJson(fields, def.codeName),
+      ...codec.methodsOf(def, fields: fields),
       ...DartDataSerializer(this).inputMethods(def),
       ...mappingMethods,
     ]);
@@ -283,125 +203,6 @@ class DartSerializer extends GLSerializer with JsonExpressions {
     }
   }
 
-  String generateFromJson(List<GLField> fields, String token) {
-    var buffer = StringBuffer();
-
-    buffer.writeln(
-      codeGenUtils.createMethod(
-          methodName: storing ? 'fromStore' : 'fromJson',
-          returnType: 'static ${token}',
-          namedArguments: false,
-          arguments: [
-            'Map<String, dynamic> json'
-          ],
-          statements: [
-            ..._requiredFieldChecks(fields, token),
-            'return ${token}(',
-            ...fields.map((e) => forField(e, () => fieldFromJson(e, owner: token))).map((e) => "${e},".ident()),
-            ');'
-          ]),
-    );
-    return buffer.toString();
-  }
-
-  List<String> _requiredFieldChecks(List<GLField> fields, String token) {
-    return [
-      for (final field in fields)
-        if (!field.type.nullable && field.initialValue == null && !storesColumns(field))
-          codeGenUtils.ifStatement(
-            condition: "json['${wireKeyOf(field)}'] == null",
-            ifBlockStatements: [
-              storing
-                  ? "throw const GLDbException.decode('$token.${field.name} is missing or null in the stored document');"
-                  : "throw const FormatException('$token.${field.name} is missing or null in the response');"
-            ],
-          ),
-    ];
-  }
-
-  String generateToJson(List<GLField> fields, {String? typeName, bool omitNulls = false}) {
-    var buffer = StringBuffer();
-
-    buffer.writeln(codeGenUtils.method(
-        returnType: 'Map<String, dynamic>',
-        methodName: storing ? 'toStore' : 'toJson',
-        statements: [
-          'return ${flatStart(fields)}{',
-          if (typeName != null) "'__typename': '$typeName',".ident(),
-          ...fields
-              .map((field) => (omitNulls ? 'if (${field.codeName} != null) ' : '') + forField(field, () => fieldToJson(field)))
-              .map((e) => "${e},".ident()),
-          '}${flatEnd(fields)};'
-        ]));
-    return buffer.toString();
-  }
-
-  String fieldToJson(GLField field) => "'${wireKeyOf(field)}': ${toJsonExpr(field.type, field.codeName)}";
-
-  String fieldFromJson(GLField field, {String? owner}) {
-    final source = storedValueOf(field, 'json', (key) => "json['$key']");
-    final read = fromJsonExpr(field.type, source);
-    if (!storing || owner == null) return '${field.codeName}: $read';
-    return "${field.codeName}: GLStore.field('$owner.${field.name.token}', $source, () => $read)";
-  }
-
-  @override
-  String listToJson(GLType list, String value, String element, String body, GLImportSink? context) =>
-      element == body ? value : DartCodeGenUtils.mapToList(receiver: value, param: element, body: body, nullable: list.nullable);
-
-  @override
-  String listFromJson(GLType list, String json, String element, String body, GLImportSink? context) =>
-      DartCodeGenUtils.mapToList(
-          receiver: '($json as List<dynamic>${list.nullable ? '?' : ''})', param: element, body: body, nullable: list.nullable);
-
-  @override
-  String modelToJson(GLType type, String value) => '$value${type.nullable ? "?." : "."}${storing ? 'toStore' : 'toJson'}()';
-
-  @override
-  String enumFromJson(GLType type, String json) => DartCodeGenUtils.nullSafeExpr(
-      json, '${resolveCodeName(type.token)}.${storing ? 'fromStore' : 'fromJson'}($json as String)', type.nullable);
-
-  @override
-  String modelFromJson(GLType type, String json) => DartCodeGenUtils.nullSafeExpr(
-      json, '${resolveCodeName(type.token)}.${storing ? 'fromStore' : 'fromJson'}($json${_isColumnsRead(json) ? '' : ' as Map<String, dynamic>'})', type.nullable);
-
-  bool _isColumnsRead(String json) => storing && json.startsWith('GLStore.columns(');
-
-  @override
-  String plainFromJson(GLType type, String json, {GLImportSink? context}) {
-    final serialized = serializeType(type);
-    if (serialized == 'double' || serialized == 'double?') {
-      return '($json as num${type.nullable ? '?' : ''})${type.nullable ? '?.' : '.'}toDouble()';
-    }
-    if (storing && (serialized == 'int' || serialized == 'int?')) return 'GLStore.integer($json)${type.nullable ? '' : '!'}';
-    return '$json as $serialized';
-  }
-
-  static const _jsonTypeCasts = {
-    'String': '(@ as String)',
-    'Int': '(@ as int)',
-    'Double': '(@ as num).toDouble()',
-    'Bool': '(@ as bool)',
-    'Map': '(@ as Map<String, dynamic>)',
-    'List': '(@ as List<dynamic>)',
-  };
-
-  @override
-  String scalarFromJson(GLScalarCodec codec, String json, {required bool nullable, GLImportSink? context}) {
-    final cast = _jsonTypeCasts[codec.jsonType];
-    final source = cast != null && codec.canDecode ? cast.replaceAll('@', json) : json;
-    return DartCodeGenUtils.nullSafeExpr(json, codec.decode(source), nullable);
-  }
-
-  @override
-  String scalarToJson(GLScalarCodec codec, String value, {required bool nullable}) {
-    if (!nullable) return codec.encode(value);
-    final encoded = codec.encode('$value!');
-    final chain = RegExp('^${RegExp.escape(value)}!(\\.\\w+(\\(\\))?)+\$');
-    if (chain.hasMatch(encoded)) return encoded.replaceFirst('$value!', '$value?');
-    return DartCodeGenUtils.nullSafeExpr(value, encoded, nullable);
-  }
-
   @override
   String doSerializeTypeDefinition(GLTypeDefinition def) {
     if (def is GLInterfaceDefinition) {
@@ -438,42 +239,11 @@ class DartSerializer extends GLSerializer with JsonExpressions {
             isConst: true,
             arguments: [serializeContructorArgs(fields)]),
         if (equalsHascodeCode.isNotEmpty) equalsHascodeCode,
-        if (emitsToJson(def)) generateToJson(fields, typeName: def.jsonTypeName),
-        if (emitsFromJson(def)) generateFromJson(fields, codeName),
-        if (grammar.isGeoType(def)) ..._geoJsonStoreMethods(def),
-        if (!grammar.isGeoType(def) && grammar.isStoreType(def)) ..._storeMethods(def, fields),
+        ...codec.methodsOf(def, fields: fields),
         ...generateMappingMethods(def),
       ],
     ));
     return buffer.toString();
-  }
-
-  List<String> _storeMethods(GLTypeDefinition def, List<GLField> fields) {
-    def.addImport('$importPrefix/client/graph_link_store.dart');
-    return inStoreForm(() => [
-          generateToJson(fields.where((f) => !grammar.isResolved(f)).toList()),
-          generateFromJson(fields, def.codeName),
-        ]);
-  }
-
-  List<String> _geoJsonStoreMethods(GLTypeDefinition def) {
-    def.addImport('$importPrefix/client/graph_link_store.dart');
-    final coordinates = def.fields.single;
-    final typeName = grammar.geoJsonTypeName(grammar.geoKindOfType(def)!);
-    return inStoreForm(() => [
-          codeGenUtils.createMethod(
-              returnType: 'Map<String, dynamic>',
-              methodName: 'toStore',
-              namedArguments: false,
-              arguments: [],
-              statements: [
-                'return {',
-                "'type': ${stringLiteral(typeName)},".ident(),
-                '${forField(coordinates, () => fieldToJson(coordinates))},'.ident(),
-                '};',
-              ]),
-          generateFromJson([coordinates], def.codeName),
-        ]);
   }
 
   String serializeErrorDefinition(GLErrorDefinition def) {
@@ -491,17 +261,7 @@ class DartSerializer extends GLSerializer with JsonExpressions {
           arguments: ['{${[...fields.map(toConstructorDeclaration), "String message = ''"].join(', ')}}'],
           initializers: ['super(message)'],
         ),
-        codeGenUtils.createMethod(
-          returnType: 'static $codeName',
-          methodName: 'fromJson',
-          namedArguments: false,
-          arguments: ['Map<String, dynamic> json', "{String message = ''}"],
-          statements: [
-            'return $codeName(',
-            ...[...fields.map(fieldFromJson), 'message: message'].map((e) => '$e,'.ident()),
-            ');',
-          ],
-        ),
+        codec.errorFromMethod(def.type, fields),
       ],
     );
     return serializeWithImport(def.type, '${serializeImport('$importPrefix/client/$dartDomainErrorFile')}\n\n$source');
@@ -565,99 +325,16 @@ class DartSerializer extends GLSerializer with JsonExpressions {
     return "{${[nonCommonFields].join(", ")}}";
   }
 
-  static String _serializeToJsonForInterface(String token) {
-    return "Map<String, dynamic> toJson();";
-  }
-
-  @override
-  String serializeSyntheticInterfaceFromJson(GLInterfaceDefinition interface) {
-    return codeGenUtils.createMethod(
-        returnType: 'static ${interface.codeName}',
-        methodName: 'fromJson',
-        namedArguments: false,
-        arguments: ['Map<String, dynamic> json'],
-        statements: ['return ${interface.syntheticImplementation!.codeName}.fromJson(json);']);
-  }
-
-  String _serializeFromJsonForInterface(
-    String token,
-    Set<GLTypeDefinition> implementations,
-  ) {
-    return codeGenUtils.createMethod(
-        returnType: 'static ${token}',
-        methodName: 'fromJson',
-        namedArguments: false,
-        arguments: [
-          'Map<String, dynamic> json'
-        ],
-        statements: grammar.restDiscriminators.containsKey(token)
-            ? _discriminatedFromJsonBody(token, implementations, grammar.restDiscriminators[token]!)
-            : [
-          "var typename = json['__typename'] as String;",
-          codeGenUtils.switchStatement(
-            expression: 'typename',
-            cases: [
-              ...implementations.map((st) => DartCaseStatement(
-                  caseValue:
-                      "'${st.derivedFromType?.tokenInfo.token ?? st.tokenInfo.token}'",
-                  statement: 'return ${st.codeName}.fromJson(json);'))
-            ],
-            defaultStatements:
-                ['throw ArgumentError("Invalid type \$typename. \$typename does not implement $token or not defined");'],
-          ),
-        ]);
-  }
-
-  List<String> _discriminatedFromJsonBody(
-    String token,
-    Set<GLTypeDefinition> implementations,
-    GLRestDiscriminator discriminator,
-  ) {
-    String typeName(GLTypeDefinition t) => t.derivedFromType?.tokenInfo.token ?? t.tokenInfo.token;
-    final byTypename = codeGenUtils.switchStatement(
-      expression: 'typename',
-      cases: [
-        for (final t in implementations)
-          DartCaseStatement(caseValue: "'${typeName(t)}'", statement: 'return ${t.codeName}.fromJson(json);'),
-      ],
-    );
-    final byValue = codeGenUtils.switchStatement(
-      expression: 'discriminator',
-      cases: [
-        for (final t in implementations)
-          DartCaseStatement(
-              caseValue: "'${discriminator.valueByType[typeName(t)] ?? typeName(t)}'",
-              statement: 'return ${t.codeName}.fromJson(json);'),
-      ],
-      defaultStatements: [
-        "throw ArgumentError('Cannot decode $token: unknown or missing \"${discriminator.field}\" value (\$discriminator)');",
-      ],
-    );
-    return [
-      "final typename = json['__typename'];",
-      byTypename,
-      "final discriminator = json['${discriminator.field}'];",
-      byValue,
-    ];
-  }
-
   String serializeInterface(GLInterfaceDefinition interface) {
     final codeName = interface.codeName;
     final fields = interface.getSerializableFields(grammar.mode);
     final decorators = serializeDecorators(interface.getDirectives());
-    final serialisableImplemenations = interface.getSerializableImplementations(mode);
     final source = codeGenUtils.createInterface(
       className: codeName,
       baseInterfaceNames: interface.interfaces.map((e) => resolveCodeName(e.tokenInfo.token)).toList(),
       statements: [
         for (var field in fields) _serializeInterfaceMember(interface, field),
-        if (emitsToJson(interface)) _serializeToJsonForInterface(codeName),
-        if (emitsFromJson(interface)) ...[
-          if (interface.syntheticImplementation != null)
-            serializeSyntheticInterfaceFromJson(interface)
-          else if (serialisableImplemenations.isNotEmpty)
-            _serializeFromJsonForInterface(codeName, serialisableImplemenations),
-        ],
+        ...codec.interfaceMethods(interface),
       ],
     );
     return decorators.isEmpty ? "$source\n" : "${decorators.trim()}\n$source\n";

@@ -1,4 +1,5 @@
 import 'package:graphlink/src/code_gen_utils.dart';
+import 'package:graphlink/src/serializers/json_codec.dart';
 import 'dart:convert';
 
 import 'package:graphlink/src/extensions.dart';
@@ -123,7 +124,7 @@ class PythonDataSerializer {
   /// The methods the plain input path adds to [input]: what a filter, a patch or a document stores.
   List<String> inputMethods(GLInputDefinition input) {
     final kind = grammar.dataInputKindOf(input);
-    if (kind == null) return documentMethods(input);
+    if (kind == null) return const [];
     switch (kind) {
       case GLDataInputKind.geoCompanion:
         return [_method('to_store', [], _doc, _geoFragment(input, grammar.geoCompanionOperatorOf(input)!))];
@@ -230,7 +231,7 @@ class PythonDataSerializer {
   String _isInstance(String name, GLType type) => 'isinstance($name, ${serializer.resolveCodeName(type.token)})';
 
   String _tagged(GLInputDefinition input, GLType of, String source) =>
-      'tag(${serializer.inStoreForm(() => serializer.toJsonExpr(of, source, context: input))})';
+      'tag(${serializer.codec.toExpr(of, source, context: input, scope: const GLCodecScope.store())})';
 
   String _encodedList(GLListType type, String name, String Function(GLType of, String source) encode) =>
       'GLQuery.list($name, ${_utils.lambda(['element'], encode(type.type, 'element'))})';
@@ -296,29 +297,8 @@ class PythonDataSerializer {
     return ['return {$key: {${_literal(shape)}: $value}}'];
   }
 
-  /// `to_store` of an input an insert takes; empty for the other inputs. A null member is left out of the document.
-  List<String> documentMethods(GLInputDefinition input) {
-    final shape = grammar.documentShapes[input];
-    if (shape == null) return const [];
-    return [
-      _method('to_store', [], _doc, [
-        'document: $_doc = {}',
-        for (final member in shape.members) _documentMember(input, member),
-        'return ${shape.hasColumns ? 'GLStore.flat(document)' : 'document'}',
-      ]),
-    ];
-  }
-
-  String _documentMember(GLInputDefinition input, GLDocumentMember member) {
-    final name = _member(member.field);
-    final put = 'document[${_literal(member.storedName)}] = ${_stored(input, member.target, member.field.type, name)}';
-    if (!member.field.type.nullable) return put;
-    return _ifPresent(name, [put]);
-  }
-
   /// [value], of type [type], as [entityField] stores it.
-  String _stored(GLInputDefinition context, GLField entityField, GLType type, String value) => serializer.inStoreForm(
-      () => serializer.forField(entityField, () => serializer.toJsonExpr(type, value, context: context)));
+  String _stored(GLInputDefinition context, GLField entityField, GLType type, String value) => serializer.codec.toExpr(type, value, context: context, scope: serializer.codec.storeScopeOf(entityField));
 
   String _tagger(GLField entityField) {
     final tag = grammar.storeTagOf(entityField);
@@ -707,8 +687,7 @@ class PythonDataSerializer {
     final field = argument.type.firstType.token == 'ID'
         ? grammar.idFieldOf(projection.operation.entity)
         : GLField(name: argument.tokenInfo, type: argument.type, arguments: [], directives: []);
-    return serializer.inStoreForm(() => serializer.forField(field, () => serializer.toJsonExpr(argument.type, name, context: null),
-            tag: projection.operation.native?.tagOf(argument)));
+    return serializer.codec.toExpr(argument.type, name, scope: serializer.codec.storeScopeOf(field, tag: projection.operation.native?.tagOf(argument)));
   }
 
   List<String> _bindNative(GLDataProjection projection) => [
@@ -767,7 +746,7 @@ class PythonDataSerializer {
 
   String _readId(GLDataProjection projection, String stored) {
     final id = grammar.idFieldOf(projection.operation.entity);
-    return serializer.inStoreForm(() => serializer.forField(id, () => serializer.fromJsonExpr(id.type, stored)));
+    return serializer.codec.fromExpr(id.type, stored, scope: serializer.codec.storeScopeOf(id));
   }
 
   String _decodeAll(String type, String documents) =>
@@ -811,7 +790,7 @@ class PythonDataSerializer {
       case GLOperationKind.upsert:
         final tag = grammar.storeTagOf(grammar.idFieldOf(operation.entity));
         const upsertedId = 'gl_result__.get("upsertedId")';
-        final read = tag == null ? upsertedId : serializer.readTagged(tag, upsertedId);
+        final read = tag == null ? upsertedId : serializer.codec.readTagged(tag, upsertedId);
         return [
           'gl_upserted_id__ = $read',
           'return ${_returnType(projection)}.from_json({**gl_result__, "upsertedId": ${_utils.nullSafe('gl_upserted_id__', 'str(gl_upserted_id__)', true)}})',
@@ -832,8 +811,7 @@ class PythonDataSerializer {
         final context = field.type.token == 'ID'
             ? grammar.idFieldOf(operation.entity)
             : GLField(name: field.name, type: field.type, arguments: [], directives: []);
-        final read = serializer.inStoreForm(() => serializer.forField(
-            context, () => serializer.checkedFromJsonExpr(field.type, 'gl_result__["values"]', operation.valuesPath!)));
+        final read = serializer.codec.checkedFromExpr(field.type, 'gl_result__["values"]', operation.valuesPath!, scope: serializer.codec.storeScopeOf(context));
         return ['return $read'];
     }
   }
@@ -897,7 +875,7 @@ class PythonDataSerializer {
     final value = '$map.get("${grammar.storedNameOf(field)}")';
     return _utils.nullSafe(
         value,
-        serializer.inStoreForm(() => serializer.forField(field, () => serializer.checkedFromJsonExpr(field.type, value, path))),
+        serializer.codec.checkedFromExpr(field.type, value, path, scope: serializer.codec.storeScopeOf(field)),
         true);
   }
 
@@ -943,8 +921,7 @@ class PythonDataSerializer {
     final resolver = step.call.resolver;
     final relation = resolver.relation!;
     final matched = relation.matchedField;
-    final encoded = serializer.inStoreForm(() => serializer.forField(
-        matched, () => serializer.toJsonExpr(GLType.makeNonNull(matched.type), 'key', context: null)));
+    final encoded = serializer.codec.toExpr(GLType.makeNonNull(matched.type), 'key', scope: serializer.codec.storeScopeOf(matched));
     final read = _utils.lambda(['row'], _read(matched, 'row', relation.matchedPath));
     final group = relation.many
         ? 'GLResolving.group_many(rows, $read)'
@@ -995,8 +972,7 @@ class PythonDataSerializer {
         ? '$target($context, keys)'
         : 'GLResolving.each(keys, ${_utils.lambda(['key'], '$target($context, key)')})';
     final type = GLType.makeNonNull(grammar.resolverReturnType(resolver));
-    final stored = serializer.inStoreForm(
-        () => serializer.forField(resolver.field, () => serializer.toJsonExpr(type, 'value', context: null)));
+    final stored = serializer.codec.toExpr(type, 'value', scope: serializer.codec.storeScopeOf(resolver.field));
     return 'GLResolving.stored($found, ${_utils.lambda(['value'], stored)})';
   }
 }

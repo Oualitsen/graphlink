@@ -594,7 +594,7 @@ class JavaClientOperationSerializer {
         return 'null';
       }
     }
-    return _ctx.serializer.toJsonExpr(arg.type, arg.codeName, context: container);
+    return _ctx.serializer.codec.toExpr(arg.type, arg.codeName, context: container);
   }
 
   String _resolveArgType(arg) {

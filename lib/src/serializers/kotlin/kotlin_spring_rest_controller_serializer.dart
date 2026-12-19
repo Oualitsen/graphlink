@@ -153,7 +153,7 @@ class KotlinSpringRestControllerSerializer extends JvmSpringRestControllerSerial
       return RestHandlerResult(returnType: 'Any?', statements: [
         ...before,
         codeGenUtils.constDecl(resultVar, value.expression),
-        'return ${wrapCall(op, serializer.toJsonExpr(field.type, resultVar, context: context))}',
+        'return ${wrapCall(op, serializer.codec.toExpr(field.type, resultVar, context: context))}',
       ]);
     }
     if (returnsVoid(op)) {
@@ -165,7 +165,7 @@ class KotlinSpringRestControllerSerializer extends JvmSpringRestControllerSerial
       return RestHandlerResult(returnType: returnType, statements: [...before, 'return ${value.expression}']);
     }
     final resultVar = codeGenUtils.safeLocalVar('result');
-    final json = serializer.toJsonExpr(field.type, resultVar, context: context);
+    final json = serializer.codec.toExpr(field.type, resultVar, context: context);
     return RestHandlerResult(returnType: returnType, statements: [
       ...before,
       codeGenUtils.constDecl(resultVar, value.expression),

@@ -1,12 +1,8 @@
-import 'package:graphlink/src/serializers/java/java_imports.dart';
 import 'package:graphlink/src/extensions.dart';
 import 'package:graphlink/src/java_code_gen_utils.dart';
-import 'package:graphlink/src/model/built_in_dirctive_definitions.dart';
 import 'package:graphlink/src/model/gl_field.dart';
-import 'package:graphlink/src/model/gl_rest_discriminator.dart';
 import 'package:graphlink/src/model/gl_interface_definition.dart';
 import 'package:graphlink/src/model/gl_type.dart';
-import 'package:graphlink/src/model/gl_type_definition.dart';
 import 'package:graphlink/src/serializers/java/java_serializer.dart';
 
 class JavaInterfaceSerializer {
@@ -90,93 +86,12 @@ class JavaInterfaceSerializer {
     if (decorators.isNotEmpty) {
       buffer.writeln(decorators.trim());
     }
-    final jsonAllowed = !skipJsonConversionMethods && interface.getDirectiveByName(glInterfaceFieldAsProperties) == null;
-    final toJson = jsonAllowed && withToJson;
-    final fromJson = jsonAllowed && withFromJson;
-    if (toJson || fromJson) {
-      interface.addImport(JavaImports.map);
-    }
     buffer.writeln(_owner.codeGenUtils
         .createInterface(interfaceName: codeName, interfaceNames: interfaces.map((e) => _owner.resolveCodeName(e.tokenInfo.token)).toList(), statements: [
       ...fields.map((f) => _serializeInterfaceField(f, getters, interface, forceClassGetters: forceClassGetters)),
-      if ((toJson || fromJson) && interface.getSerializableImplementations(_owner.mode).isNotEmpty) ...[
-        "",
-        if (toJson) "Map<String, Object> toJson();",
-        if (fromJson)
-          interface.syntheticImplementation != null
-              ? _owner.serializeSyntheticInterfaceFromJson(interface)
-              : _serializeFromJsonForInterface(codeName, interface.getSerializableImplementations(_owner.mode))
-      ]
+      ..._owner.codec.interfaceMethods(interface,
+          to: withToJson && !skipJsonConversionMethods, from: withFromJson && !skipJsonConversionMethods),
     ]));
     return buffer.toString();
-  }
-
-  String _discriminatedFromJson(String token, Set<GLTypeDefinition> subTypes, GLRestDiscriminator discriminator) {
-    String typeName(GLTypeDefinition t) => t.derivedFromType?.tokenInfo.token ?? t.tokenInfo.token;
-    final byTypename = _owner.codeGenUtils.switchStatement(
-      expression: 'typename',
-      cases: [
-        for (final t in subTypes)
-          JavaCaseStatement(caseValue: '"${typeName(t)}"', statement: 'return ${t.codeName}.fromJson(json);'),
-      ],
-      defaultStatements: ['break;'],
-    );
-    final byValue = _owner.codeGenUtils.switchStatement(
-      expression: 'value',
-      cases: [
-        for (final t in subTypes)
-          JavaCaseStatement(
-              caseValue: '"${discriminator.valueByType[typeName(t)] ?? typeName(t)}"',
-              statement: 'return ${t.codeName}.fromJson(json);'),
-      ],
-      defaultStatements: [
-        'throw new IllegalArgumentException("Cannot decode $token: unknown \\"${discriminator.field}\\" value (" + value + ")");',
-      ],
-    );
-    return _owner.codeGenUtils.createMethod(
-      returnType: 'static $token',
-      methodName: 'fromJson',
-      arguments: ['${mapOf("String", "Object")} json'],
-      statements: [
-        'String typename = (String)json.get("__typename");',
-        _owner.codeGenUtils.ifStatement(condition: 'typename != null', ifBlockStatements: [byTypename]),
-        'Object discriminator = json.get("${discriminator.field}");',
-        _owner.codeGenUtils.ifStatement(
-          condition: 'discriminator == null',
-          ifBlockStatements: ['throw new IllegalArgumentException("Cannot decode $token: missing \\"${discriminator.field}\\" value");'],
-        ),
-        'String value = discriminator.toString();',
-        byValue,
-      ],
-    );
-  }
-
-  String _serializeFromJsonForInterface(String token, Set<GLTypeDefinition> subTypes) {
-    if (subTypes.isEmpty) {
-      return "";
-    }
-    final discriminator = _owner.grammar.restDiscriminators[token];
-    if (discriminator != null) return _discriminatedFromJson(token, subTypes, discriminator);
-    return _owner.codeGenUtils.createMethod(
-      returnType: "static $token",
-      methodName: "fromJson",
-      arguments: ["${mapOf("String", "Object")} json"],
-      statements: [
-        'String typename = (String)json.get("__typename");',
-        _owner.codeGenUtils.switchStatement(
-          expression: "typename",
-          cases: [
-            for (var st in subTypes)
-              JavaCaseStatement(
-                caseValue: '"${st.derivedFromType?.tokenInfo.token ?? st.tokenInfo.token}"',
-                statement: "return ${st.codeName}.fromJson(json);",
-              ),
-          ],
-          defaultStatements: [
-            'throw new RuntimeException(String.format("Invalid type %s. %s does not implement $token or not defined", typename, typename));',
-          ],
-        ),
-      ],
-    );
   }
 }

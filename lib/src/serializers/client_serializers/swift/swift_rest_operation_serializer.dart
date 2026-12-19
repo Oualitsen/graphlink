@@ -40,7 +40,7 @@ class SwiftRestOperationSerializer {
 
   bool _nullable(GLRestArgument a) => a.argument.type.nullable;
 
-  String _value(GLRestArgument a) => _serializer.toJsonExpr(a.argument.type, _name(a));
+  String _value(GLRestArgument a) => _serializer.codec.toExpr(a.argument.type, _name(a));
 
   String operationToMethod(GLRestOperation op) {
     final statements = _throwingTypedErrors(op, [
@@ -262,7 +262,7 @@ class SwiftRestOperationSerializer {
     return 'restParts(${_entry(a)})';
   }
 
-  String _decode(GLRestOperation op, String value) => _serializer.checkedFromJsonExpr(op.field.type, value, op.name);
+  String _decode(GLRestOperation op, String value) => _serializer.codec.checkedFromExpr(op.field.type, value, op.name);
 
   List<String> _execution(GLRestOperation op) {
     final invalidation = _invalidation(op);

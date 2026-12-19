@@ -193,7 +193,7 @@ void main() {
     var userInput = g.inputs["UserInput"]!;
 
     var serializer = JavaSerializer(g, importPrefix: "");
-    var fromJson = serializer.generateFromJson(
+    var fromJson = serializer.codec.fromMethod(
         userInput.getSerializableFields(g.mode), "UserInput", userInput);
 
     expect(
@@ -219,7 +219,7 @@ void main() {
     var userInput = g.inputs["UserInput"]!;
 
     var serializer = JavaSerializer(g, importPrefix: "");
-    var fromJson = serializer.generateFromJson(
+    var fromJson = serializer.codec.fromMethod(
         userInput.getSerializableFields(g.mode), "UserInput", userInput);
 
     expect(
@@ -245,7 +245,7 @@ void main() {
     var userInput = g.inputs["UserInput"]!;
 
     var serializer = JavaSerializer(g, importPrefix: "");
-    var fromJson = serializer.generateFromJson(
+    var fromJson = serializer.codec.fromMethod(
         userInput.getSerializableFields(g.mode), "UserInput", userInput);
 
     expect(
@@ -271,7 +271,7 @@ void main() {
     var userInput = g.inputs["UserInput"]!;
 
     var serializer = JavaSerializer(g, importPrefix: "");
-    var fromJson = serializer.generateFromJson(
+    var fromJson = serializer.codec.fromMethod(
         userInput.getSerializableFields(g.mode), "UserInput", userInput);
 
     expect(
@@ -297,7 +297,7 @@ void main() {
     var userInput = g.inputs["UserInput"]!;
 
     var serializer = JavaSerializer(g, importPrefix: "");
-    var fromJson = serializer.generateFromJson(
+    var fromJson = serializer.codec.fromMethod(
         userInput.getSerializableFields(g.mode), "UserInput", userInput);
     expect(
         fromJson.split("\n").map((e) => e.trim()),
@@ -323,7 +323,7 @@ void main() {
     var userInput = g.inputs["UserInput"]!;
 
     var serializer = JavaSerializer(g, importPrefix: "");
-    var fromJson = serializer.generateFromJson(
+    var fromJson = serializer.codec.fromMethod(
         userInput.getSerializableFields(g.mode), "UserInput", userInput);
     expect(
         fromJson.split("\n").map((e) => e.trim()),
@@ -349,7 +349,7 @@ void main() {
     var userInput = g.inputs["UserInput"]!;
 
     var serializer = JavaSerializer(g, importPrefix: "");
-    var fromJson = serializer.generateFromJson(
+    var fromJson = serializer.codec.fromMethod(
         userInput.getSerializableFields(g.mode), "UserInput", userInput);
     expect(
         fromJson.split("\n").map((e) => e.trim()),
@@ -377,7 +377,7 @@ void main() {
     var userInput = g.inputs["UserInput"]!;
 
     var serializer = JavaSerializer(g, importPrefix: "");
-    var fromJson = serializer.generateFromJson(
+    var fromJson = serializer.codec.fromMethod(
         userInput.getSerializableFields(g.mode), "UserInput", userInput);
     expect(
         fromJson.split("\n").map((e) => e.trim()),
@@ -405,7 +405,7 @@ void main() {
     var userInput = g.inputs["UserInput"]!;
 
     var serializer = JavaSerializer(g, importPrefix: "");
-    var fromJson = serializer.generateFromJson(
+    var fromJson = serializer.codec.fromMethod(
         userInput.getSerializableFields(g.mode), "UserInput", userInput);
     expect(
         fromJson.split("\n").map((e) => e.trim()),

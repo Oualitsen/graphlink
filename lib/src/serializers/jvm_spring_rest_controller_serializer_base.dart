@@ -314,7 +314,7 @@ abstract class JvmSpringRestControllerSerializerBase {
     params.add(renderParam('@$annotationName(${attributes.join(', ')})', wireName,
         _wireType(arg.type, nullable: !mustBePresent && arg.type.nullable)));
     if (converts) {
-      declarations.add(codeGenUtils.constDecl(arg.codeName, decodeCall(serializer.fromJsonExpr(arg.type, wireName, context: context)), type: localType(serializer.serializeType(arg.type))));
+      declarations.add(codeGenUtils.constDecl(arg.codeName, decodeCall(serializer.codec.fromExpr(arg.type, wireName, context: context)), type: localType(serializer.serializeType(arg.type))));
     }
     serviceArgs.add(arg.codeName);
   }
@@ -335,7 +335,7 @@ abstract class JvmSpringRestControllerSerializerBase {
           _wireType(field.type, nullable: true)));
       declarations.add(putIfPresent(mapName, field.name.token, paramName));
     }
-    final decoded = decodeCall(serializer.fromJsonExpr(GLType(arg.type.tokenInfo, false), mapName, context: context));
+    final decoded = decodeCall(serializer.codec.fromExpr(GLType(arg.type.tokenInfo, false), mapName, context: context));
     declarations.add(codeGenUtils.constDecl(
         arg.codeName,
         arg.type.nullable
@@ -370,7 +370,7 @@ abstract class JvmSpringRestControllerSerializerBase {
     final wireName = '${arg.codeName}Wire';
     final wireType = serializer.serializeType(_wireType(arg.type, nullable: arg.type.nullable)).replaceAll('? extends ', '');
     declarations.add(codeGenUtils.constDecl(wireName, decodeCall(read), type: wireType));
-    declarations.add(codeGenUtils.constDecl(arg.codeName, decodeCall(serializer.fromJsonExpr(arg.type, wireName, context: context)), type: localType(serializer.serializeType(arg.type))));
+    declarations.add(codeGenUtils.constDecl(arg.codeName, decodeCall(serializer.codec.fromExpr(arg.type, wireName, context: context)), type: localType(serializer.serializeType(arg.type))));
     serviceArgs.add(arg.codeName);
   }
 
@@ -497,7 +497,7 @@ abstract class JvmSpringRestControllerSerializerBase {
     context.addImport(SpringRestImports.requestBody);
     final wireName = '${arg.codeName}Wire';
     params.add(renderParam('@RequestBody(required = ${!optional})', wireName, _wireType(arg.type, nullable: optional)));
-    declarations.add(codeGenUtils.constDecl(arg.codeName, decodeCall(serializer.fromJsonExpr(arg.type, wireName, context: context)), type: localType(serializer.serializeType(arg.type))));
+    declarations.add(codeGenUtils.constDecl(arg.codeName, decodeCall(serializer.codec.fromExpr(arg.type, wireName, context: context)), type: localType(serializer.serializeType(arg.type))));
     serviceArgs.add(arg.codeName);
   }
 

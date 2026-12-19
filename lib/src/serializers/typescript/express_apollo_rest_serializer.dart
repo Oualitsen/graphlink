@@ -260,7 +260,7 @@ class ExpressApolloRestSerializer {
     if (op.responseKind == RestResponseKind.binary) return [result, 'await sendDownload(res, result);'];
     if (op.responseKind == RestResponseKind.text) return [result, 'sendText(res, result);'];
     final needsJson = _needsConversion(op.field.type);
-    final json = needsJson ? tsSerializer.toJsonExpr(op.field.type, 'result') : 'result';
+    final json = needsJson ? tsSerializer.codec.toExpr(op.field.type, 'result') : 'result';
     final path = op.responsePathSegments;
     return [result, 'sendJson(res, ${path.isEmpty ? json : 'wrap($json, [${path.map((s) => s.quote()).join(', ')}])'});'];
   }
@@ -358,16 +358,16 @@ class ExpressApolloRestSerializer {
         ? _cg.ternaryOp(
             condition: 'Object.keys($wireName).length === 0',
             positiveStatement: 'null',
-            negativeStatement: tsSerializer.fromJsonExpr(
+            negativeStatement: tsSerializer.codec.fromExpr(
                 GLType(arg.type.tokenInfo, false), "checked($wireName, $shape, shapes)"))
-        : tsSerializer.fromJsonExpr(GLType(arg.type.tokenInfo, false), "checked($wireName, $shape, shapes)");
+        : tsSerializer.codec.fromExpr(GLType(arg.type.tokenInfo, false), "checked($wireName, $shape, shapes)");
     return [collected, _cg.constDecl(arg.codeName, value)];
   }
 
   List<String> _convert(String name, GLType type, String read) {
     if (!_needsConversion(type)) return [_cg.constDecl(name, read)];
     final wire = '${name}Wire';
-    return [_cg.constDecl(wire, read), _cg.constDecl(name, tsSerializer.fromJsonExpr(type, wire))];
+    return [_cg.constDecl(wire, read), _cg.constDecl(name, tsSerializer.codec.fromExpr(type, wire))];
   }
 
   String _options(GLArgumentDefinition arg) {
