@@ -146,10 +146,10 @@ void _javaClient(GLParser parser, JavaSerializer serializer, String packageName,
       output.add(subdir, '$name.java', content, packageName: packageName);
 
   for (final input in [...parser.filterInputs, ...parser.generatedComparisonTypes]) {
-    add('inputs', input.codeName, data.serializeFilter(input));
+    add('inputs', input.codeName, serializer.serializeInputDefinition(input));
   }
   for (final input in [...parser.patchInputs, ...parser.generatedUpdateTypes.keys]) {
-    add('inputs', input.codeName, data.serializePatch(input));
+    add('inputs', input.codeName, serializer.serializeInputDefinition(input));
   }
   for (final input in parser.documentShapes.keys) {
     add('inputs', input.codeName, serializer.serializeInputDefinition(input));
@@ -213,10 +213,10 @@ void _kotlinClient(GLParser parser, KotlinSerializer serializer, String packageN
   void add(String subdir, String name, String content) => output.add(subdir, '$name.kt', content, packageName: packageName);
 
   for (final input in [...parser.filterInputs, ...parser.generatedComparisonTypes]) {
-    add('inputs', input.codeName, data.serializeFilter(input));
+    add('inputs', input.codeName, serializer.serializeInputDefinition(input));
   }
   for (final input in [...parser.patchInputs, ...parser.generatedUpdateTypes.keys]) {
-    add('inputs', input.codeName, data.serializePatch(input));
+    add('inputs', input.codeName, serializer.serializeInputDefinition(input));
   }
   for (final input in parser.documentShapes.keys) {
     add('inputs', input.codeName, serializer.serializeInputDefinition(input));
@@ -298,10 +298,10 @@ void _dartClient(GLParser parser, DartSerializer serializer, _DatabaseOutput out
   void add(String subdir, String name, String content) => output.add(subdir, DartDataSerializer.fileName(name), content);
 
   for (final input in [...parser.filterInputs, ...parser.generatedComparisonTypes]) {
-    add('inputs', input.codeName, data.serializeFilter(input));
+    add('inputs', input.codeName, serializer.serializeInputDefinition(input));
   }
   for (final input in [...parser.patchInputs, ...parser.generatedUpdateTypes.keys]) {
-    add('inputs', input.codeName, data.serializePatch(input));
+    add('inputs', input.codeName, serializer.serializeInputDefinition(input));
   }
   for (final input in parser.documentShapes.keys) {
     output.add('inputs', serializer.getFileNameFor(input), serializer.serializeInputDefinition(input));
@@ -357,10 +357,10 @@ void _typeScriptClient(GLParser parser, TypeScriptSerializer serializer, _Databa
   void add(String subdir, String name, String content) => output.add(subdir, TypeScriptDataSerializer.fileName(name), content);
 
   for (final input in [...parser.filterInputs, ...parser.generatedComparisonTypes]) {
-    add('inputs', input.codeName, data.serializeFilter(input));
+    add('inputs', input.codeName, serializer.serializeInputDefinition(input));
   }
   for (final input in [...parser.patchInputs, ...parser.generatedUpdateTypes.keys]) {
-    add('inputs', input.codeName, data.serializePatch(input));
+    add('inputs', input.codeName, serializer.serializeInputDefinition(input));
   }
   for (final input in parser.documentShapes.keys) {
     output.add('inputs', serializer.getFileNameFor(input), serializer.serializeInputDefinition(input));
@@ -448,10 +448,10 @@ void _pythonClient(GLParser parser, PythonSerializer serializer, _DatabaseOutput
   }
 
   for (final input in [...parser.filterInputs, ...parser.generatedComparisonTypes]) {
-    add('inputs', input.codeName, data.serializeFilter(input), model: true);
+    add('inputs', input.codeName, serializer.serializeInputDefinition(input), model: true);
   }
   for (final input in [...parser.patchInputs, ...parser.generatedUpdateTypes.keys]) {
-    add('inputs', input.codeName, data.serializePatch(input), model: true);
+    add('inputs', input.codeName, serializer.serializeInputDefinition(input), model: true);
   }
   for (final input in parser.documentShapes.keys) {
     addModel('inputs', input, serializer.serializeInputDefinition(input));
@@ -523,10 +523,10 @@ void _goClient(GLParser parser, GoSerializer serializer, _DatabaseOutput output,
   void runtime(String fileName, String content) => _addGo(output, fileName, 'package $packageName\n$content');
 
   for (final input in [...parser.filterInputs, ...parser.generatedComparisonTypes]) {
-    add(input.codeName, data.serializeFilter(input));
+    add(input.codeName, serializer.serializeInputDefinition(input));
   }
   for (final input in [...parser.patchInputs, ...parser.generatedUpdateTypes.keys]) {
-    add(input.codeName, data.serializePatch(input));
+    add(input.codeName, serializer.serializeInputDefinition(input));
   }
   for (final input in parser.documentShapes.keys) {
     _addGo(output, serializer.getFileNameFor(input), serializer.serializeInputDefinition(input));

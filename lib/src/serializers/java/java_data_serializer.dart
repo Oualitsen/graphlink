@@ -13,6 +13,7 @@ import 'package:graphlink/src/model/gl_type.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_data_projection_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_geo_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_native_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_sort_extension.dart';
@@ -37,8 +38,32 @@ class JavaDataSerializer {
 
   String get _package => serializer.importPrefix;
 
-  String serializeFilter(GLInputDefinition input) {
-    final comparison = grammar.generatedComparisonTypes.contains(input);
+  /// The methods the plain input path adds to [input]: what a filter, a patch or a document stores.
+  List<String> inputMethods(GLInputDefinition input) {
+    switch (grammar.dataInputKindOf(input)) {
+      case GLDataInputKind.filter:
+        _filterImports(input);
+        return _filterStatements(input);
+      case GLDataInputKind.comparison:
+        _filterImports(input);
+        return _comparisonStatements(input);
+      case GLDataInputKind.geoComparison:
+        _filterImports(input);
+        return _geoComparisonStatements(input);
+      case GLDataInputKind.geoCompanion:
+        _filterImports(input);
+        return _geoCompanion(input);
+      case GLDataInputKind.patch:
+      case GLDataInputKind.update:
+      case GLDataInputKind.edit:
+        _patchImports(input);
+        return _patchStatements(input);
+      case null:
+        return documentMethods(input);
+    }
+  }
+
+  void _filterImports(GLInputDefinition input) {
     input
       ..addImport('java.util.Map')
       ..addImport('java.util.List')
@@ -50,20 +75,12 @@ class JavaDataSerializer {
       ..addImport('java.util.function.UnaryOperator')
       ..addImport('$_package.client.GLQuery')
       ..addImport('$_package.client.GLDbException');
-    final body = comparison ? _comparisonStatements(input) : _filterStatements(input);
-    return serializer.serializeWithImport(
-        input, serializer.codeGenUtils.createClass(className: input.codeName, statements: body));
   }
 
   List<String> _filterStatements(GLInputDefinition input) {
     final utils = serializer.codeGenUtils;
     final fields = input.fields.toList();
-    final required = fields.where((f) => !f.type.nullable).toList();
     return [
-      ...fields.map(_declaration),
-      '',
-      if (required.isNotEmpty) _constructor(input, required),
-      for (final f in fields) ..._setters(input, f),
       utils.createMethod(returnType: 'public $_map', methodName: 'toStore', statements: [
         'GLQuery query = new GLQuery();',
         'writeTo(query, "");',
@@ -77,15 +94,6 @@ class JavaDataSerializer {
     ];
   }
 
-  String _constructor(GLInputDefinition input, List<GLField> required) => serializer.codeGenUtils.createMethod(
-          returnType: 'public',
-          methodName: input.codeName,
-          arguments: [for (final f in required) '${serializer.serializeType(f.type)} ${f.codeName}'],
-          statements: [
-            for (final f in required)
-              'this.${f.codeName} = Objects.requireNonNull(${f.codeName}, "${input.token}.${f.name.token}");'
-          ]);
-
   /// Qualified, so a field named like a local of the generated method (`query`, `prefix`, `update`) is not shadowed.
   /// The stored key `prefix` followed by [name], then by the value of [then] when it is given.
   String _prefixed(String name, {String? then}) => serializer.codeGenUtils.interpolate([
@@ -95,23 +103,6 @@ class JavaDataSerializer {
       ]);
 
   String _memberRef(GLField field) => 'this.${field.codeName}';
-
-  String _declaration(GLField field) => 'private ${serializer.serializeType(field.type)} ${field.codeName};';
-
-  List<String> _setters(GLInputDefinition owner, GLField field) {
-    final utils = serializer.codeGenUtils;
-    final type = field.type;
-    String setter(String argument, String value) => utils.createMethod(
-        returnType: 'public ${owner.codeName}',
-        methodName: field.codeName,
-        arguments: [argument],
-        statements: ['this.${field.codeName} = $value;', 'return this;']);
-    return [
-      setter('${serializer.serializeType(type)} ${field.codeName}', field.codeName),
-      if (type is GLListType)
-        setter('${serializer.serializeType(type.type)}... ${field.codeName}', 'Arrays.asList(${field.codeName})'),
-    ];
-  }
 
   String _write(GLInputDefinition input, GLField field) {
     final utils = serializer.codeGenUtils;
@@ -130,6 +121,10 @@ class JavaDataSerializer {
         final value = _stored(input, entityField, field.type, name);
         if (operators.isEmpty) return 'query.field($key, $value, null);';
         final other = _memberRef(operators.single);
+        if (grammar.isGeoValueField(entityField)) {
+          return 'query.field($key, ${_either('$other != null', 'null', value)}, '
+              '${_either('$other == null', 'null', '$other.toStore()')});';
+        }
         return 'query.field($key, $value, ${_either('$other == null', 'null', '$other.toStore(${_tagger(input, entityField)})')});';
       case GLFilterMemberKind.nested:
         final nested = member.elementMatch
@@ -163,9 +158,6 @@ class JavaDataSerializer {
     final utils = serializer.codeGenUtils;
     final fields = input.fields.toList();
     return [
-      ...fields.map(_declaration),
-      '',
-      for (final f in fields) ..._setters(input, f),
       utils.createMethod(
           returnType: 'public $_map',
           methodName: 'toStore',
@@ -177,6 +169,69 @@ class JavaDataSerializer {
             'return ${_either('operators.isEmpty()', 'null', 'operators')};',
           ]),
     ];
+  }
+
+  List<String> _geoComparisonStatements(GLInputDefinition input) {
+    final fields = input.fields.toList();
+    return [
+      serializer.codeGenUtils.createMethod(
+          returnType: 'public $_map',
+          methodName: 'toStore',
+          statements: [
+            '$_map operators = new LinkedHashMap<>();',
+            for (final f in fields) _geoOperatorMerge(f),
+            'return ${_either('operators.isEmpty()', 'null', 'operators')};',
+          ]),
+    ];
+  }
+
+  String _geoOperatorMerge(GLField field) => serializer.codeGenUtils.ifStatement(
+      condition: '${field.codeName} != null',
+      ifBlockStatements: ['operators.putAll(${field.codeName}.toStore());']);
+
+  List<String> _geoCompanion(GLInputDefinition input) {
+    return [
+      serializer.codeGenUtils.createMethod(
+          returnType: 'public $_map',
+          methodName: 'toStore',
+          statements: _geoFragment(input, grammar.geoCompanionOperatorOf(input)!)),
+    ];
+  }
+
+  String _geoOperand(GLInputDefinition input, GLField field) => _stored(input, field, field.type, field.codeName);
+
+  List<String> _geoFragment(GLInputDefinition input, GLGeoFilterOperator operator) {
+    final utils = serializer.codeGenUtils;
+    final dialect = grammar.store.dialect;
+    final key = '"${dialect.geoOperatorKey(operator)}"';
+    final shape = dialect.geoWithinShape(operator);
+    final fields = input.fields.toList();
+    if (shape == null && grammar.isGeoJsonCompanion(input)) {
+      return [
+        '$_map geometry = new LinkedHashMap<>();',
+        'geometry.put("\$geometry", ${_geoOperand(input, fields.first)});',
+        for (final f in fields.skip(1))
+          utils.ifStatement(
+              condition: '${f.codeName} != null',
+              ifBlockStatements: ['geometry.put("\$${f.name.token}", ${_geoOperand(input, f)});']),
+        'return Collections.<String, Object>singletonMap($key, geometry);',
+      ];
+    }
+    if (shape == null) {
+      return [
+        '$_map operators = new LinkedHashMap<>();',
+        'operators.put($key, ${_geoOperand(input, fields.first)});',
+        for (final f in fields.skip(1))
+          utils.ifStatement(
+              condition: '${f.codeName} != null',
+              ifBlockStatements: ['operators.put("\$${f.name.token}", ${_geoOperand(input, f)});']),
+        'return operators;',
+      ];
+    }
+    final value = fields.length == 1
+        ? _geoOperand(input, fields.single)
+        : 'Arrays.<Object>asList(${fields.map((f) => _geoOperand(input, f)).join(', ')})';
+    return ['return Collections.<String, Object>singletonMap($key, Collections.<String, Object>singletonMap("$shape", $value));'];
   }
 
   List<String> _requirement(GLInputDefinition input, GLField field) {
@@ -259,8 +314,7 @@ class JavaDataSerializer {
     return 'GLStore::${tag.write}';
   }
 
-  String serializePatch(GLInputDefinition input) {
-    final update = grammar.generatedUpdateTypes.containsKey(input);
+  void _patchImports(GLInputDefinition input) {
     input
       ..addImport('java.util.Map')
       ..addImport('java.util.List')
@@ -273,23 +327,17 @@ class JavaDataSerializer {
     if (grammar.popPositions.isNotEmpty && input.fields.any((f) => f.type.firstType.token == popPositionEnumName)) {
       input.addImport('$_package.enums.${grammar.enums[popPositionEnumName]!.codeName}');
     }
-    final utils = serializer.codeGenUtils;
-    final fields = input.fields.toList();
-    final required = fields.where((f) => !f.type.nullable).toList();
-    return serializer.serializeWithImport(
-        input,
-        utils.createClass(className: input.codeName, statements: [
-          ...fields.map(_declaration),
-          '',
-          if (required.isNotEmpty) _constructor(input, required),
-          for (final f in fields) ..._setters(input, f),
-          if (grammar.generatedEditTypes.contains(input))
-            _writeEdit()
-          else if (update)
-            _writeUpdate(input)
-          else
-            ..._writePatch(input),
-        ]));
+  }
+
+  List<String> _patchStatements(GLInputDefinition input) {
+    switch (grammar.dataInputKindOf(input)!) {
+      case GLDataInputKind.edit:
+        return [_writeEdit()];
+      case GLDataInputKind.update:
+        return [_writeUpdate(input)];
+      default:
+        return _writePatch(input);
+    }
   }
 
   List<String> _writePatch(GLInputDefinition input) {

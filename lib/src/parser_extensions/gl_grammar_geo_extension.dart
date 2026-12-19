@@ -80,6 +80,28 @@ extension GLGrammarGeoExtension on GLParser {
     }
   }
 
+  /// Whether [field]'s type is a `@glGeo` geometry type (GeoJSON form).
+  bool isGeoFieldType(GLField field) {
+    final type = types[field.type.firstType.token];
+    return type != null && isGeoType(type);
+  }
+
+  /// The geometry a field of a `@glGeo` type holds (GeoJSON form).
+  GLGeometryKind? geoKindOfFieldType(GLField field) {
+    final type = types[field.type.firstType.token];
+    return type == null ? null : geoKindOfType(type);
+  }
+
+  /// Whether [field] holds geospatial data in either form: a legacy `@glGeo` field, or a field of a `@glGeo` type.
+  bool isGeoValueField(GLField field) => isGeoField(field) || isGeoFieldType(field);
+
+  /// The geometry [field] holds, whatever its form.
+  GLGeometryKind? geoKindOfValueField(GLField field) =>
+      isGeoField(field) ? geoKindOfField(field) : geoKindOfFieldType(field);
+
+  /// The GeoJSON `type` member a geometry of [kind] is written with (`Point`, `LineString`, …).
+  String geoJsonTypeName(GLGeometryKind kind) => '${kind.name[0].toUpperCase()}${kind.name.substring(1)}';
+
   /// Number of nested list levels of a type: `[N!]!` is 1, `[[N!]!]!` is 2.
   int listDepthOf(GLType type) {
     var depth = 0;

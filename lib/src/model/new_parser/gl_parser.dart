@@ -287,6 +287,9 @@ class GLParser {
   final Map<GLField, GLFilterMember> filterMembers = {};
   final Map<GLField, GLFilterOperator> filterOperators = {};
   final Map<GLField, GLGeoFilterOperator> geoFilterOperators = {};
+  final Map<GLInputDefinition, GLGeoFilterOperator> geoCompanionOperators = {};
+  final Map<GLInputDefinition, bool> geoCompanionIsGeoJson = {};
+  final Map<GLInputDefinition, bool> geoComparisonIsGeoJson = {};
   final Set<GLInputDefinition> generatedComparisonTypes = {};
 
   /// Filled by `processPatches`; an update type maps to the shape it was generated for.

@@ -80,7 +80,7 @@ class GeneratedWritesTest {
     }
 
     private static UserFilter named(String name) {
-        return new UserFilter().name(name);
+        return UserFilter.builder().name(name).build();
     }
 
     private static Document stored(String name) {
@@ -97,7 +97,7 @@ class GeneratedWritesTest {
         UserInput zed = UserInput.builder().name("zed").status(UserStatus.ACTIVE).tags(Collections.<String>emptyList())
                 .address(AddressInput.builder().city("Nice").build()).createdAt(DATE).build();
         String id = client.mutations.createUser(zed);
-        User found = client.queries.findUser(new UserFilter().id(id));
+        User found = client.queries.findUser(UserFilter.builder().id(id).build());
         assertEquals("zed", found.getName());
         assertEquals("Nice", found.getAddress().getCity());
         Document document = stored("zed");
@@ -110,18 +110,18 @@ class GeneratedWritesTest {
     @Test
     void createsMany() {
         List<String> ids = client.mutations.createUsers(Arrays.asList(input("x"), input("y")));
-        assertEquals("y", client.queries.findUser(new UserFilter().id(ids.get(1))).getName());
+        assertEquals("y", client.queries.findUser(UserFilter.builder().id(ids.get(1)).build()).getName());
         assertEquals(Collections.emptyList(), client.mutations.createUsers(Collections.<UserInput>emptyList()));
         assertEquals(5L, client.queries.countUsers(null));
     }
 
     @Test
     void updatesMany() {
-        GlUpdateResult result = client.mutations.banUsers(new UserFilter().ageFilter(new GlFloatFilter().gte(18.0)),
-                new UserPatch().status(UserStatus.BANNED).ageUpdate(new GlFloatUpdate().inc(1.0))
-                        .tagsUpdate(new GlStringListRequiredUpdate().pushAll("x", "y"))
-                        .createdAtUpdate(new GlDateTimeRequiredUpdate().max("2027-01-01T00:00:00Z"))
-                        .address(new AddressPatch().zip("1000")));
+        GlUpdateResult result = client.mutations.banUsers(UserFilter.builder().ageFilter(GlFloatFilter.builder().gte(18.0).build()).build(),
+                UserPatch.builder().status(UserStatus.BANNED).ageUpdate(GlFloatUpdate.builder().inc(1.0).build())
+                        .tagsUpdate(GlStringListRequiredUpdate.builder().pushAll(Arrays.asList("x", "y")).build())
+                        .createdAtUpdate(GlDateTimeRequiredUpdate.builder().max("2027-01-01T00:00:00Z").build())
+                        .address(AddressPatch.builder().zip("1000").build()).build());
         assertEquals(2L, result.getMatched());
         assertEquals(2L, result.getModified());
         User bob = client.queries.findUser(named("bob"));
@@ -135,22 +135,22 @@ class GeneratedWritesTest {
 
     @Test
     void removesFromListsAndUnsets() {
-        client.mutations.banUsers(named("bob"), new UserPatch()
-                .nameUpdate(new GlStringUpdate().unset(true))
-                .tagsUpdate(new GlStringListRequiredUpdate().pop(GlPopFrom.LAST)));
-        User bob = client.queries.findUser(new UserFilter().id(BOB));
+        client.mutations.banUsers(named("bob"), UserPatch.builder()
+                .nameUpdate(GlStringUpdate.builder().unset(true).build())
+                .tagsUpdate(GlStringListRequiredUpdate.builder().pop(GlPopFrom.LAST).build()).build());
+        User bob = client.queries.findUser(UserFilter.builder().id(BOB).build());
         assertNull(bob.getName());
         assertEquals(Collections.emptyList(), bob.getTags());
     }
 
     @Test
     void upserts() {
-        UserPatch patch = new UserPatch().status(UserStatus.TRIAL)
-                .createdAtUpdate(new GlDateTimeRequiredUpdate().setOnInsert(DATE))
-                .tagsUpdate(new GlStringListRequiredUpdate().setOnInsert("new"));
+        UserPatch patch = UserPatch.builder().status(UserStatus.TRIAL)
+                .createdAtUpdate(GlDateTimeRequiredUpdate.builder().setOnInsert(DATE).build())
+                .tagsUpdate(GlStringListRequiredUpdate.builder().setOnInsert(Arrays.asList("new")).build()).build();
         GlUpsertResult inserted = client.mutations.saveUser(named("zed"), patch);
         assertEquals(0L, inserted.getMatched());
-        assertEquals("zed", client.queries.findUser(new UserFilter().id(inserted.getUpsertedId())).getName());
+        assertEquals("zed", client.queries.findUser(UserFilter.builder().id(inserted.getUpsertedId()).build()).getName());
         GlUpsertResult matched = client.mutations.saveUser(named("zed"), patch);
         assertEquals(1L, matched.getMatched());
         assertNull(matched.getUpsertedId());
@@ -193,14 +193,14 @@ class GeneratedWritesTest {
 
     @Test
     void updatesAndReturnsOne() {
-        User renamed = client.mutations.renameUser(new UserFilter().id(BOB), new UserPatch().name("robert"));
+        User renamed = client.mutations.renameUser(UserFilter.builder().id(BOB).build(), UserPatch.builder().name("robert").build());
         assertEquals("robert", renamed.getName());
-        assertNull(client.mutations.renameUser(named("nobody"), new UserPatch().name("x")));
+        assertNull(client.mutations.renameUser(named("nobody"), UserPatch.builder().name("x").build()));
     }
 
     @Test
     void popsOneInSortOrder() {
-        User popped = client.mutations.popUser(new UserFilter().ageFilter(new GlFloatFilter().gt(0.0)),
+        User popped = client.mutations.popUser(UserFilter.builder().ageFilter(GlFloatFilter.builder().gt(0.0).build()).build(),
                 new GLPopUserOptions().sort(GlUserSortField.AGE, GlSortDirection.DESC));
         assertEquals("ann", popped.getName());
         assertEquals(2L, client.queries.countUsers(null));
@@ -208,26 +208,26 @@ class GeneratedWritesTest {
 
     @Test
     void refusesToWriteWithoutAFilter() {
-        assertThrows(IllegalArgumentException.class, () -> client.mutations.deleteUsers(new UserFilter()));
-        assertThrows(IllegalArgumentException.class, () -> client.mutations.deleteUsers(new UserFilter().name(null)));
-        assertThrows(IllegalArgumentException.class, () -> client.mutations.deleteUsers(new UserFilter().and()));
+        assertThrows(IllegalArgumentException.class, () -> client.mutations.deleteUsers(UserFilter.builder().build()));
+        assertThrows(IllegalArgumentException.class, () -> client.mutations.deleteUsers(UserFilter.builder().name(null).build()));
+        assertThrows(IllegalArgumentException.class, () -> client.mutations.deleteUsers(UserFilter.builder().and(java.util.Collections.emptyList()).build()));
         assertThrows(IllegalArgumentException.class,
-                () -> client.mutations.deleteUsers(new UserFilter().and(new UserFilter())));
+                () -> client.mutations.deleteUsers(UserFilter.builder().and(Arrays.asList(UserFilter.builder().build())).build()));
         assertThrows(IllegalArgumentException.class,
-                () -> client.mutations.deleteUsers(new UserFilter().or(named("bob"), named(null))));
+                () -> client.mutations.deleteUsers(UserFilter.builder().or(Arrays.asList(named("bob"), named(null))).build()));
         assertEquals(3L, client.queries.countUsers(null));
     }
 
     @Test
     void refusesToWriteWithAFilterThatMatchesEveryDocument() {
-        UserFilter excludingNone = new UserFilter().nameFilter(new GlStringFilter().nin());
-        UserFilter nothing = new UserFilter().nameFilter(new GlStringFilter().in());
+        UserFilter excludingNone = UserFilter.builder().nameFilter(GlStringFilter.builder().nin(java.util.Collections.emptyList()).build()).build();
+        UserFilter nothing = UserFilter.builder().nameFilter(GlStringFilter.builder().in(java.util.Collections.emptyList()).build()).build();
         for (UserFilter filter : Arrays.asList(
                 excludingNone,
-                new UserFilter().and(excludingNone),
-                new UserFilter().or(named("bob"), excludingNone),
-                new UserFilter().not(nothing),
-                new UserFilter().not(new UserFilter().or()))) {
+                UserFilter.builder().and(Arrays.asList(excludingNone)).build(),
+                UserFilter.builder().or(Arrays.asList(named("bob"), excludingNone)).build(),
+                UserFilter.builder().not(nothing).build(),
+                UserFilter.builder().not(UserFilter.builder().or(java.util.Collections.emptyList()).build()).build())) {
             assertThrows(IllegalArgumentException.class, () -> client.mutations.deleteUsers(filter));
         }
         assertEquals(3L, client.queries.countUsers(null));
@@ -236,21 +236,21 @@ class GeneratedWritesTest {
 
     @Test
     void writesWhenAnotherConditionNarrowsTheFilter() {
-        UserFilter nobody = new UserFilter().not(named("bob")).nameFilter(new GlStringFilter().in());
+        UserFilter nobody = UserFilter.builder().not(named("bob")).nameFilter(GlStringFilter.builder().in(java.util.Collections.emptyList()).build()).build();
         assertEquals(0L, client.mutations.deleteUsers(nobody).getDeleted());
-        assertEquals(0L, client.mutations.deleteUsers(new UserFilter().not(new UserFilter())).getDeleted());
-        UserFilter bob = new UserFilter().name("bob").nameFilter(new GlStringFilter().nin());
+        assertEquals(0L, client.mutations.deleteUsers(UserFilter.builder().not(UserFilter.builder().build()).build()).getDeleted());
+        UserFilter bob = UserFilter.builder().name("bob").nameFilter(GlStringFilter.builder().nin(java.util.Collections.emptyList()).build()).build();
         assertEquals(1L, client.mutations.deleteUsers(bob).getDeleted());
         assertEquals(2L, client.queries.countUsers(null));
     }
 
     @Test
     void refusesAPatchThatCannotBeApplied() {
-        assertThrows(IllegalArgumentException.class, () -> client.mutations.banUsers(named("bob"), new UserPatch()));
+        assertThrows(IllegalArgumentException.class, () -> client.mutations.banUsers(named("bob"), UserPatch.builder().build()));
         assertThrows(IllegalArgumentException.class, () -> client.mutations.banUsers(named("bob"),
-                new UserPatch().age(1.0).ageUpdate(new GlFloatUpdate().inc(1.0))));
+                UserPatch.builder().age(1.0).ageUpdate(GlFloatUpdate.builder().inc(1.0).build()).build()));
         assertThrows(IllegalArgumentException.class, () -> client.mutations.banUsers(named("bob"),
-                new UserPatch().ageUpdate(new GlFloatUpdate().setOnInsert(1.0))));
+                UserPatch.builder().ageUpdate(GlFloatUpdate.builder().setOnInsert(1.0).build()).build()));
         assertEquals(25.0, client.queries.findUser(named("bob")).getAge());
     }
 }

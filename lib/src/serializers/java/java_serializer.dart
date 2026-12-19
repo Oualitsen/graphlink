@@ -1,5 +1,6 @@
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/serializers/java/java_data_serializer.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_geo_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/serializers/code_generation_mode.dart';
 import 'package:graphlink/src/model/scalar_codec.dart';
@@ -388,7 +389,7 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
       buffer.writeln(serializeRecord(def.codeName, def.fields, {}, def,
           withToJson: emitsToJson(def),
           withFromJson: emitsFromJson(def),
-          extraStatements: [...JavaDataSerializer(this).documentMethods(def), ...generateMappingMethods(def)]));
+          extraStatements: [...JavaDataSerializer(this).inputMethods(def), ...generateMappingMethods(def)]));
       return buffer.toString();
     }
     var class_ = codeGenUtils.createClass(className: def.codeName, statements: [
@@ -406,7 +407,7 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
       }).map((e) => accessors.serializeSetter(e, def, checkForNulls: inputsCheckForNulls)),
       if (emitsToJson(def)) generateToJson(def.getSerializableFields(grammar.mode), def),
       if (emitsFromJson(def)) generateFromJson(def.getSerializableFields(mode), def.codeName, def),
-      ...JavaDataSerializer(this).documentMethods(def),
+      ...JavaDataSerializer(this).inputMethods(def),
       ...generateMappingMethods(def),
     ]);
     buffer.write(class_);
@@ -731,7 +732,11 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
           requiredFields: _checksClientNulls ? def.getSerializableFields(grammar.mode) : const [],
           withToJson: emitsToJson(def),
           withFromJson: emitsFromJson(def),
-          extraStatements: [if (grammar.isStoreType(def)) ..._storeMethods(def), ...generateMappingMethods(def)]));
+          extraStatements: [
+            if (grammar.isGeoType(def)) ..._geoJsonStoreMethods(def),
+            if (!grammar.isGeoType(def) && grammar.isStoreType(def)) ..._storeMethods(def),
+            ...generateMappingMethods(def),
+          ]));
       return buffer.toString();
     }
     buffer.writeln(codeGenUtils.createClass(className: codeName, interfaceNames: interfaceNames.toList(), statements: [
@@ -755,7 +760,8 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
       generateEqualsAndHashCode(def),
       if (emitsFromJson(def)) generateFromJson(def.getSerializableFields(grammar.mode), codeName, def),
       if (emitsToJson(def)) generateToJson(def.getSerializableFields(grammar.mode), def),
-      if (grammar.isStoreType(def)) ..._storeMethods(def),
+      if (grammar.isGeoType(def)) ..._geoJsonStoreMethods(def),
+      if (!grammar.isGeoType(def) && grammar.isStoreType(def)) ..._storeMethods(def),
       ...generateMappingMethods(def),
     ]));
     return buffer.toString();
@@ -771,6 +777,25 @@ class JavaSerializer extends GLSerializer with JsonExpressions {
     return inStoreForm(() => [
           generateFromJson(fields, def.codeName, def),
           generateToJson(fields.where((f) => !grammar.isResolved(f)).toList(), def),
+        ]);
+  }
+
+  List<String> _geoJsonStoreMethods(GLTypeDefinition def) {
+    def.addImport('$importPrefix.client.GLStore');
+    def.addImport('$importPrefix.client.GLDbException');
+    def.addImport(JavaImports.map);
+    def.addImport(JavaImports.hashMap);
+    final coordinates = def.fields.single;
+    final typeName = grammar.geoJsonTypeName(grammar.geoKindOfType(def)!);
+    return inStoreForm(() => [
+          codeGenUtils.createMethod(returnType: 'public ${mapOf('String', 'Object')}', methodName: 'toStore', statements: [
+            '${mapOf('String', 'Object')} glMap__ = new HashMap<>();',
+            'glMap__.put("type", "$typeName");',
+            forField(coordinates,
+                () => 'glMap__.put("${wireKeyOf(coordinates)}", ${toJsonExpr(coordinates.type, coordinates.codeName, context: def)});'),
+            'return glMap__;',
+          ]),
+          generateFromJson([coordinates], def.codeName, def),
         ]);
   }
 

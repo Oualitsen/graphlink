@@ -160,44 +160,44 @@ class EdgeCasesTest {
     @Test
     void aBadDateInAPatchIsRefusedBeforeTheDatabase() {
         Document before = stored("users", new ObjectId(ANN));
-        refused(() -> users.mutations.banUsers(new UserFilter().name("ann"), new UserPatch().createdAt("yesterday")));
-        refused(() -> users.mutations.banUsers(new UserFilter().name("ann"), new UserPatch().createdAt("2026-02-30T10:00:00Z")));
+        refused(() -> users.mutations.banUsers(UserFilter.builder().name("ann").build(), UserPatch.builder().createdAt("yesterday").build()));
+        refused(() -> users.mutations.banUsers(UserFilter.builder().name("ann").build(), UserPatch.builder().createdAt("2026-02-30T10:00:00Z").build()));
         assertEquals(before, stored("users", new ObjectId(ANN)));
     }
 
     @Test
     void aMalformedIdInAFilterIsRefused() {
-        refused(() -> users.queries.findUsers(new UserFilter().id("bad")));
-        refused(() -> users.queries.findUsers(new UserFilter().idFilter(new GlidFilter().in("bad"))));
-        refused(() -> users.mutations.deleteUsers(new UserFilter().idFilter(new GlidFilter().nin("bad"))));
+        refused(() -> users.queries.findUsers(UserFilter.builder().id("bad").build()));
+        refused(() -> users.queries.findUsers(UserFilter.builder().idFilter(GlidFilter.builder().in(Arrays.asList("bad")).build()).build()));
+        refused(() -> users.mutations.deleteUsers(UserFilter.builder().idFilter(GlidFilter.builder().nin(Arrays.asList("bad")).build()).build()));
         assertEquals(3, userCount());
     }
 
     @Test
     void aDateStoredAsTextNamesTheField() {
         database.getCollection("users").insertOne(rawUser("texted").append("createdAt", "2026-01-01T00:00:00Z"));
-        failsNaming("createdAt", () -> users.queries.findUser(new UserFilter().name("texted")));
+        failsNaming("createdAt", () -> users.queries.findUser(UserFilter.builder().name("texted").build()));
     }
 
     @Test
     void aListStoredAsAValueNamesTheField() {
         database.getCollection("users").insertOne(rawUser("flat").append("tags", "vip"));
-        failsNaming("tags", () -> users.queries.findUser(new UserFilter().name("flat")));
+        failsNaming("tags", () -> users.queries.findUser(UserFilter.builder().name("flat").build()));
     }
 
     @Test
     void anEmbeddedDocumentStoredAsAValueNamesTheField() {
         database.getCollection("users").insertOne(rawUser("flat").append("address", "Paris"));
-        failsNaming("address", () -> users.queries.findUser(new UserFilter().name("flat")));
+        failsNaming("address", () -> users.queries.findUser(UserFilter.builder().name("flat").build()));
     }
 
     @Test
     void anUpsertCountsOnlyTheEqualitiesOfItsFilter() {
-        UserPatch patch = new UserPatch().tags(Collections.<String>emptyList()).createdAt("2026-04-01T10:00:00Z");
-        users.mutations.saveUser(new UserFilter().and(new UserFilter().name("new"), new UserFilter().status(UserStatus.TRIAL)), patch);
-        assertEquals(UserStatus.TRIAL, users.queries.findUser(new UserFilter().name("new")).getStatus());
+        UserPatch patch = UserPatch.builder().tags(Collections.<String>emptyList()).createdAt("2026-04-01T10:00:00Z").build();
+        users.mutations.saveUser(UserFilter.builder().and(Arrays.asList(UserFilter.builder().name("new").build(), UserFilter.builder().status(UserStatus.TRIAL).build())).build(), patch);
+        assertEquals(UserStatus.TRIAL, users.queries.findUser(UserFilter.builder().name("new").build()).getStatus());
         containsText("status", assertThrows(IllegalArgumentException.class, () -> users.mutations.saveUser(
-                new UserFilter().name("other").statusFilter(new GlUserStatusFilter().in(UserStatus.TRIAL)), patch)));
+                UserFilter.builder().name("other").statusFilter(GlUserStatusFilter.builder().in(Arrays.asList(UserStatus.TRIAL)).build()).build(), patch)));
         assertEquals(0, database.getCollection("users").countDocuments(new Document("user_name", "other")));
     }
 
@@ -214,22 +214,22 @@ class EdgeCasesTest {
     @Test
     void badValuesInAFilterAreRefused() {
         complex.mutations.createCustomer(customer("ann").build());
-        refused(() -> complex.queries.findCustomers(new CustomerFilter().since("yesterday")));
-        refused(() -> complex.queries.findCustomers(new CustomerFilter().ownerRef("bad")));
-        refused(() -> complex.queries.findCustomers(new CustomerFilter().balance("abc")));
-        refused(() -> complex.queries.findCustomers(new CustomerFilter().sinceFilter(new GlDateTimeFilter().gt("2026-02-30T00:00:00Z"))));
+        refused(() -> complex.queries.findCustomers(CustomerFilter.builder().since("yesterday").build()));
+        refused(() -> complex.queries.findCustomers(CustomerFilter.builder().ownerRef("bad").build()));
+        refused(() -> complex.queries.findCustomers(CustomerFilter.builder().balance("abc").build()));
+        refused(() -> complex.queries.findCustomers(CustomerFilter.builder().sinceFilter(GlDateTimeFilter.builder().gt("2026-02-30T00:00:00Z").build()).build()));
     }
 
     @Test
     void badValuesInAPatchAreRefusedBeforeTheDatabase() {
         String id = complex.mutations.createCustomer(customer("ann").build());
         Document before = stored("customers", new ObjectId(id));
-        CustomerFilter ann = new CustomerFilter().id(id);
-        refused(() -> complex.mutations.updateCustomers(ann, new CustomerPatch().since("yesterday")));
-        refused(() -> complex.mutations.updateCustomers(ann, new CustomerPatch().balance("abc")));
-        refused(() -> complex.mutations.updateCustomers(ann, new CustomerPatch().balance("1.2.3")));
-        refused(() -> complex.mutations.updateCustomers(ann, new CustomerPatch().ownerRef("bad")));
-        refused(() -> complex.mutations.updateCustomers(ann, new CustomerPatch().profile(new ProfilePatch().born("1990-02-30"))));
+        CustomerFilter ann = CustomerFilter.builder().id(id).build();
+        refused(() -> complex.mutations.updateCustomers(ann, CustomerPatch.builder().since("yesterday").build()));
+        refused(() -> complex.mutations.updateCustomers(ann, CustomerPatch.builder().balance("abc").build()));
+        refused(() -> complex.mutations.updateCustomers(ann, CustomerPatch.builder().balance("1.2.3").build()));
+        refused(() -> complex.mutations.updateCustomers(ann, CustomerPatch.builder().ownerRef("bad").build()));
+        refused(() -> complex.mutations.updateCustomers(ann, CustomerPatch.builder().profile(ProfilePatch.builder().born("1990-02-30").build()).build()));
         assertEquals(before, stored("customers", new ObjectId(id)));
     }
 
@@ -245,7 +245,7 @@ class EdgeCasesTest {
     @Test
     void aLongBeyondTheDoublePrecisionReadsExactly() {
         database.getCollection("counters").insertOne(new Document("_id", 1).append("hits", 9007199254740993L));
-        assertEquals(Long.valueOf(9007199254740993L), complex.queries.findCounter(new CounterFilter().id(1)).getHits());
+        assertEquals(Long.valueOf(9007199254740993L), complex.queries.findCounter(CounterFilter.builder().id(1).build()).getHits());
     }
 
     @Test
@@ -258,7 +258,7 @@ class EdgeCasesTest {
     @Test
     void aSmallLongIsStoredAsA64BitInteger() {
         complex.mutations.createCounter(CounterInput.builder().id(3).hits(5L).build());
-        complex.mutations.saveCounter(new CounterFilter().id(4), new CounterPatch().hits(7L));
+        complex.mutations.saveCounter(CounterFilter.builder().id(4).build(), CounterPatch.builder().hits(7L).build());
         assertEquals(1, database.getCollection("counters").countDocuments(
                 new Document("_id", 3).append("hits", new Document("$type", "long"))));
         assertEquals(1, database.getCollection("counters").countDocuments(
@@ -337,7 +337,7 @@ class EdgeCasesTest {
         database.getCollection("Product").insertOne(new Document("_id", "p").append("title", "t")
                 .append("price", Decimal128.parse("1.00")).append("stock", 3000000000L));
         dev.graphlink.data.complex.client.GLDbException error = assertThrows(dev.graphlink.data.complex.client.GLDbException.class,
-                () -> complex.queries.findProduct(new ProductFilter().sku("p")));
+                () -> complex.queries.findProduct(ProductFilter.builder().sku("p").build()));
         assertEquals(dev.graphlink.data.complex.client.GLDbErrorKind.DECODE, error.getKind());
         assertTrue(String.valueOf(error.getMessage()).contains("stock"), String.valueOf(error));
     }
@@ -347,7 +347,7 @@ class EdgeCasesTest {
         database.getCollection("Product").insertOne(new Document("_id", "p").append("title", "t")
                 .append("price", 1.5).append("stock", 1));
         assertEquals(0, new java.math.BigDecimal("1.5").compareTo(
-                new java.math.BigDecimal(complex.queries.findProduct(new ProductFilter().sku("p")).getPrice())));
+                new java.math.BigDecimal(complex.queries.findProduct(ProductFilter.builder().sku("p").build()).getPrice())));
     }
 
     // Native writes
@@ -419,7 +419,7 @@ class EdgeCasesTest {
         java.lang.reflect.Method score = CustomerInput.Builder.class.getMethod("score", Integer.class);
         assertThrows(IllegalArgumentException.class, () -> score.invoke(customer("ann"), 1.5));
         java.lang.reflect.Method patch = CustomerPatch.class.getMethod("score", Integer.class);
-        assertThrows(IllegalArgumentException.class, () -> patch.invoke(new CustomerPatch(), 2.5));
+        assertThrows(IllegalArgumentException.class, () -> patch.invoke(CustomerPatch.builder().build(), 2.5));
         assertEquals(0, database.getCollection("customers").countDocuments());
     }
 
@@ -433,7 +433,7 @@ class EdgeCasesTest {
         String id = complex.mutations.createCustomer(customer("ann").build());
         Document before = stored("customers", new ObjectId(id));
         for (Double ratio : bad) {
-            refused(() -> complex.mutations.updateCustomers(new CustomerFilter().id(id), new CustomerPatch().ratio(ratio)));
+            refused(() -> complex.mutations.updateCustomers(CustomerFilter.builder().id(id).build(), CustomerPatch.builder().ratio(ratio).build()));
         }
         assertEquals(before, stored("customers", new ObjectId(id)));
     }

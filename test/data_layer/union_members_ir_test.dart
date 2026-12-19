@@ -102,6 +102,13 @@ void main() {
       ]);
     });
 
+    test('the other type of a merged member is an import dependency', () {
+      final filterDeps = parser.inputs['UserFilter']!.getImportDependecies(parser).map((d) => d.token);
+      expect(filterDeps, containsAll(['GLIntFilter', 'GLStatusFilter', 'GLDateTimeFilter', 'GLStringListFilter']));
+      final patchDeps = parser.inputs['UserPatch']!.getImportDependecies(parser).map((d) => d.token);
+      expect(patchDeps, containsAll(['GLIntUpdate', 'GLDateTimeUpdate', 'GLStringListUpdate', 'GLAddressInputListUpdate']));
+    });
+
     test('a merged member keeps its kind and value type', () {
       final age = parser.inputs['UserFilter']!.getFieldByName('age')!;
       expect(parser.filterMemberOf(age)!.kind, GLFilterMemberKind.equality);

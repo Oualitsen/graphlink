@@ -13,6 +13,7 @@ import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_data_projection_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_geo_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_native_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_patch_extension.dart';
@@ -103,13 +104,6 @@ class TypeScriptDataSerializer {
     ].join('\n');
   }
 
-  String _interface(GLInputDefinition input) => _utils.createInterface(
-      interfaceName: input.codeName, fields: [for (final f in input.fields) serializer.serializeField(f, false, false)]);
-
-  String _input(GLInputDefinition input, List<String> functions) => _withImports(
-      [_interface(input), _utils.createNamespace(namespaceName: input.codeName, statements: functions)].join('\n'),
-      own: input.codeName);
-
   String _function(String name, List<String> arguments, String returnType, List<String> statements) =>
       _utils.createFunction(exported: true, functionName: name, arguments: arguments, returnType: returnType, statements: statements);
 
@@ -118,31 +112,82 @@ class TypeScriptDataSerializer {
 
   String _typeName(GLType type) => serializer.resolveCodeName(type.firstType.token);
 
-  String serializeFilter(GLInputDefinition input) {
+  /// The functions the plain input path adds to the namespace of [input]: what a filter, a patch or a document stores.
+  List<String> inputMethods(GLInputDefinition input) {
+    final kind = grammar.dataInputKindOf(input);
+    if (kind == null) return documentMethods(input);
+    final functions = _dataFunctions(input, kind);
+    final text = functions.join('\n');
+    final runtime = [
+      for (final name in ['GLQuery', 'GLUpdate', 'GLDbBinder', 'GLDbException'])
+        if (RegExp('\\b$name\\b').hasMatch(text)) name,
+    ];
+    if (runtime.isNotEmpty) input.addImport("import { ${runtime.join(', ')} } from '$_dataModule';");
+    if (text.contains('GLStore.')) input.addImport("import { GLStore } from '$_storeModule';");
+    if (text.contains('GraphLinkJson.')) input.addImport("import * as GraphLinkJson from '$_jsonModule';");
+    return functions;
+  }
+
+  List<String> _dataFunctions(GLInputDefinition input, GLDataInputKind kind) {
     final type = input.codeName;
-    if (grammar.generatedComparisonTypes.contains(input)) {
-      return _input(input, [
-        _function('toStore', ['obj: $type', 'tag: $_tagFunction'], '$_doc | null', [
-          _checkMembers(input),
-          _utils.constDecl('operators', '{}', type: '$_doc'),
-          for (final f in input.fields) ..._requirement(input, f),
-          for (final f in input.fields) _operator(input, f),
-          'return ${_either('Object.keys(operators).length === 0', 'null', 'operators')};',
-        ]),
-      ]);
+    switch (kind) {
+      case GLDataInputKind.geoCompanion:
+        return [
+          _function('toStore', ['obj: $type'], _doc, [
+            _checkMembers(input),
+            ..._geoFragment(input, grammar.geoCompanionOperatorOf(input)!),
+          ]),
+        ];
+      case GLDataInputKind.geoComparison:
+        return [
+          _function('toStore', ['obj: $type'], '$_doc | null', [
+            _checkMembers(input),
+            _utils.constDecl('operators', '{}', type: '$_doc'),
+            for (final f in input.fields) _geoOperatorMerge(input, f),
+            'return ${_either('Object.keys(operators).length === 0', 'null', 'operators')};',
+          ]),
+        ];
+      case GLDataInputKind.comparison:
+        return [
+          _function('toStore', ['obj: $type', 'tag: $_tagFunction'], '$_doc | null', [
+            _checkMembers(input),
+            _utils.constDecl('operators', '{}', type: '$_doc'),
+            for (final f in input.fields) ..._requirement(input, f),
+            for (final f in input.fields) _operator(input, f),
+            'return ${_either('Object.keys(operators).length === 0', 'null', 'operators')};',
+          ]),
+        ];
+      case GLDataInputKind.filter:
+        return [
+          _function('toStore', ['obj: $type', 'prefix: string = ""'], _doc, [
+            _utils.constDecl('query', 'new GLQuery()'),
+            'writeTo(obj, query, prefix);',
+            'return query.toMap();',
+          ]),
+          _function('writeTo', ['obj: $type', 'query: GLQuery', 'prefix: string'], 'void', [
+            _checkMembers(input),
+            for (final f in input.fields)
+              if (grammar.filterMemberOf(f)!.kind != GLFilterMemberKind.operators) _write(input, f),
+          ]),
+        ];
+      case GLDataInputKind.edit:
+        return [_writeEdit(input)];
+      case GLDataInputKind.update:
+        return [
+          _function('writeTo', ['obj: $type', 'update: GLUpdate', 'key: string', 'tag: $_tagFunction'], 'void',
+              [_checkMembers(input), for (final f in input.fields) _updateOperator(input, f)]),
+        ];
+      case GLDataInputKind.patch:
+        return [
+          _function('toStore', ['obj: $type'], _doc, [
+            _utils.constDecl('update', 'new GLUpdate()'),
+            'writeTo(obj, update, "");',
+            'return update.toMap();',
+          ]),
+          _function('writeTo', ['obj: $type', 'update: GLUpdate', 'prefix: string'], 'void',
+              [_checkMembers(input), for (final f in input.fields) _patchMember(input, f)]),
+        ];
     }
-    return _input(input, [
-      _function('toStore', ['obj: $type', 'prefix: string = ""'], _doc, [
-        _utils.constDecl('query', 'new GLQuery()'),
-        'writeTo(obj, query, prefix);',
-        'return query.toMap();',
-      ]),
-      _function('writeTo', ['obj: $type', 'query: GLQuery', 'prefix: string'], 'void', [
-        _checkMembers(input),
-        for (final f in input.fields)
-          if (grammar.filterMemberOf(f)!.kind != GLFilterMemberKind.operators) _write(input, f),
-      ]),
-    ]);
   }
 
   String _member(GLField field) => 'obj.${field.codeName}';
@@ -176,6 +221,12 @@ class TypeScriptDataSerializer {
         }
         if (operators.isEmpty) return 'query.field($key, $value, null);';
         final other = operators.single;
+        if (grammar.isGeoValueField(member.entityField!)) {
+          final encoded = '${_typeName(other.type)}.toStore(${_member(other)})';
+          return 'query.field($key, '
+              '${_utils.ternaryOp(condition: '${_member(other)} != null', positiveStatement: 'null', negativeStatement: value)}, '
+              '${_utils.ternaryOp(condition: '${_member(other)} != null', positiveStatement: encoded, negativeStatement: 'null')});';
+        }
         final encoded = '${_typeName(other.type)}.toStore(${_member(other)}, ${_tagger(member.entityField!)})';
         return 'query.field($key, $value, ${_utils.ternaryOp(condition: '${_member(other)} != null', positiveStatement: encoded, negativeStatement: 'null')});';
       case GLFilterMemberKind.nested:
@@ -232,6 +283,48 @@ class TypeScriptDataSerializer {
         ifBlockStatements: ['operators[$key] = $value;']);
   }
 
+  /// A member of a geo comparison type: merge the companion's fragment into the operators document.
+  String _geoOperatorMerge(GLInputDefinition input, GLField field) {
+    final name = _member(field);
+    return _utils.ifStatement(
+        condition: '$name != null',
+        ifBlockStatements: ['Object.assign(operators, ${_typeName(field.type)}.toStore($name));']);
+  }
+
+  String _geoOperand(GLInputDefinition input, GLField field) => _stored(input, field, field.type, _member(field));
+
+  /// The fragment a geo companion produces: the operator key and its operand.
+  List<String> _geoFragment(GLInputDefinition input, GLGeoFilterOperator operator) {
+    final dialect = grammar.store.dialect;
+    final key = _literal(dialect.geoOperatorKey(operator));
+    final shape = dialect.geoWithinShape(operator);
+    final fields = input.fields.toList();
+    if (shape == null && grammar.isGeoJsonCompanion(input)) {
+      return [
+        _utils.constDecl('geometry', '{ ${_literal(r'$geometry')}: ${_geoOperand(input, fields.first)} }', type: '$_doc'),
+        for (final f in fields.skip(1))
+          _utils.ifStatement(
+              condition: '${_member(f)} != null',
+              ifBlockStatements: ['geometry[${_literal('\$${f.name.token}')}] = ${_geoOperand(input, f)};']),
+        'return { $key: geometry };',
+      ];
+    }
+    if (shape == null) {
+      return [
+        _utils.constDecl('operators', '{ $key: ${_geoOperand(input, fields.first)} }', type: '$_doc'),
+        for (final f in fields.skip(1))
+          _utils.ifStatement(
+              condition: '${_member(f)} != null',
+              ifBlockStatements: ['operators[${_literal('\$${f.name.token}')}] = ${_geoOperand(input, f)};']),
+        'return operators;',
+      ];
+    }
+    final value = fields.length == 1
+        ? _geoOperand(input, fields.single)
+        : '[${fields.map((f) => _geoOperand(input, f)).join(', ')}]';
+    return ['return { $key: { ${_literal(shape)}: $value } };'];
+  }
+
   /// `toStore` of an input an insert takes; empty for the other inputs. A null member is left out of the document.
   List<String> documentMethods(GLInputDefinition input) {
     final shape = grammar.documentShapes[input];
@@ -262,26 +355,6 @@ class TypeScriptDataSerializer {
   String _tagger(GLField entityField) {
     final tag = grammar.storeTagOf(entityField);
     return tag == null ? '(value) => value' : 'GLStore.${tag.write}';
-  }
-
-  String serializePatch(GLInputDefinition input) {
-    final type = input.codeName;
-    if (grammar.generatedEditTypes.contains(input)) return _input(input, [_writeEdit(input)]);
-    if (grammar.generatedUpdateTypes.containsKey(input)) {
-      return _input(input, [
-        _function('writeTo', ['obj: $type', 'update: GLUpdate', 'key: string', 'tag: $_tagFunction'], 'void',
-            [_checkMembers(input), for (final f in input.fields) _updateOperator(input, f)]),
-      ]);
-    }
-    return _input(input, [
-      _function('toStore', ['obj: $type'], _doc, [
-        _utils.constDecl('update', 'new GLUpdate()'),
-        'writeTo(obj, update, "");',
-        'return update.toMap();',
-      ]),
-      _function('writeTo', ['obj: $type', 'update: GLUpdate', 'prefix: string'], 'void',
-          [_checkMembers(input), for (final f in input.fields) _patchMember(input, f)]),
-    ]);
   }
 
   String _writeEdit(GLInputDefinition input) {

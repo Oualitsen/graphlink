@@ -1,6 +1,7 @@
 import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
 import 'package:graphlink/src/serializers/typescript/typescript_data_serializer.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_geo_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/serializers/code_generation_mode.dart';
@@ -238,7 +239,7 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
       statements: [
         if (emitsToJson(def)) _generateTypeToJson(def.codeName, fields, omitNulls: def.isOneOf),
         if (emitsFromJson(def)) _generateTypeFromJson(def.codeName, fields, def),
-        ...TypeScriptDataSerializer(this).documentMethods(def),
+        ...TypeScriptDataSerializer(this).inputMethods(def),
         ...generateMappingMethods(def),
       ],
     ));
@@ -362,14 +363,15 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
       ],
     ));
     buf.writeln();
-    if (emitsToJson(def) || emitsFromJson(def) || mappingMethods.isNotEmpty || grammar.isStoreType(def)) {
+    if (emitsToJson(def) || emitsFromJson(def) || mappingMethods.isNotEmpty || grammar.isStoreType(def) || grammar.isGeoType(def)) {
       buf.write(codeGenUtils.createNamespace(
         namespaceName: def.codeName,
         statements: [
           if (emitsToJson(def)) _generateTypeToJson(def.codeName, fields, wireTypeName: wireTypeName),
           if (emitsFromJson(def))
             _generateTypeFromJson(def.codeName, fields, def, wireTypeName: wireTypeName, requiredChecksFor: def.token),
-          if (grammar.isStoreType(def)) ..._storeMethods(def, fields),
+          if (grammar.isGeoType(def)) ..._geoJsonStoreMethods(def),
+          if (!grammar.isGeoType(def) && grammar.isStoreType(def)) ..._storeMethods(def, fields),
           ...mappingMethods,
         ],
       ));
@@ -386,6 +388,32 @@ class TypeScriptSerializer extends GLSerializer with JsonExpressions {
         ]);
     if (methods.any((m) => m.contains('GLDbException'))) def.addImport("import { GLDbException } from '../client/graph-link-store.js';");
     return methods;
+  }
+
+  List<String> _geoJsonStoreMethods(GLTypeDefinition def) {
+    if (grammar.storeTagsOf(def).isNotEmpty) def.addImport("import { GLStore } from '../client/graph-link-store.js';");
+    final coordinates = def.fields.single;
+    final typeName = grammar.geoJsonTypeName(grammar.geoKindOfType(def)!);
+    final methods = inStoreForm(() => [
+          _geoJsonToStore(def.codeName, coordinates, typeName),
+          _generateTypeFromJson(def.codeName, [coordinates], def, requiredChecksFor: def.token),
+        ]);
+    if (methods.any((m) => m.contains('GLDbException'))) def.addImport("import { GLDbException } from '../client/graph-link-store.js';");
+    return methods;
+  }
+
+  String _geoJsonToStore(String typeName, GLField coordinates, String geoType) {
+    final entries = [
+      '"type": "$geoType"',
+      _fieldToJsonExpr(coordinates),
+    ].map((e) => '$e,').toList();
+    final func = codeGenUtils.createMethod(
+      methodName: 'toStore',
+      arguments: ['obj: $typeName'],
+      returnType: 'Record<string, unknown>',
+      statements: ['return ${codeGenUtils.block(entries)};'],
+    );
+    return 'export function $func';
   }
 
   /// Overridden to add interface implementations as import deps for union types,

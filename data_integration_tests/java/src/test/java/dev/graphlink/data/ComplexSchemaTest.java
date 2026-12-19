@@ -101,7 +101,7 @@ class ComplexSchemaTest {
     }
 
     private Customer customer(String id) {
-        return client.queries.findCustomer(new CustomerFilter().id(id));
+        return client.queries.findCustomer(CustomerFilter.builder().id(id).build());
     }
 
     private static Document stored(String id) {
@@ -168,59 +168,59 @@ class ComplexSchemaTest {
 
     @Test
     void filtersFieldsWithAwkwardNames() {
-        matchesAnn(new CustomerFilter().class_("class-v"));
-        matchesAnn(new CustomerFilter().query("query-v"));
-        matchesAnn(new CustomerFilter().prefix("prefix-v"));
-        matchesAnn(new CustomerFilter().update("update-v"));
-        matchesAnn(new CustomerFilter().tag("tag-v"));
-        matchesAnn(new CustomerFilter().value("value-v"));
-        matchesAnn(new CustomerFilter().key("key-v"));
-        matchesAnn(new CustomerFilter().filter("filter-v"));
-        matchesAnn(new CustomerFilter().options("options-v"));
-        matchesAnn(new CustomerFilter().operators("operators-v"));
-        matchesAnn(new CustomerFilter().document("document-v"));
-        matchesAnn(new CustomerFilter().sort("sort-v"));
-        matchesAnn(new CustomerFilter().default_(true).new_(7).limit(3).skip(4));
-        matchesAnn(new CustomerFilter().prefixFilter(new GlStringFilter().regex("^prefix")));
-        matchesAnn(new CustomerFilter().or(new CustomerFilter().query("query-v"), new CustomerFilter().query("none")));
+        matchesAnn(CustomerFilter.builder().class_("class-v").build());
+        matchesAnn(CustomerFilter.builder().query("query-v").build());
+        matchesAnn(CustomerFilter.builder().prefix("prefix-v").build());
+        matchesAnn(CustomerFilter.builder().update("update-v").build());
+        matchesAnn(CustomerFilter.builder().tag("tag-v").build());
+        matchesAnn(CustomerFilter.builder().value("value-v").build());
+        matchesAnn(CustomerFilter.builder().key("key-v").build());
+        matchesAnn(CustomerFilter.builder().filter("filter-v").build());
+        matchesAnn(CustomerFilter.builder().options("options-v").build());
+        matchesAnn(CustomerFilter.builder().operators("operators-v").build());
+        matchesAnn(CustomerFilter.builder().document("document-v").build());
+        matchesAnn(CustomerFilter.builder().sort("sort-v").build());
+        matchesAnn(CustomerFilter.builder().default_(true).new_(7).limit(3).skip(4).build());
+        matchesAnn(CustomerFilter.builder().prefixFilter(GlStringFilter.builder().regex("^prefix").build()).build());
+        matchesAnn(CustomerFilter.builder().or(Arrays.asList(CustomerFilter.builder().query("query-v").build(), CustomerFilter.builder().query("none").build())).build());
     }
 
     @Test
     void filtersTaggedValues() {
-        matchesAnn(new CustomerFilter().since(SINCE));
-        matchesAnn(new CustomerFilter().sinceFilter(new GlDateTimeFilter().gt("2026-01-01T00:00:00Z")));
-        matchesAnn(new CustomerFilter().balance("12.50"));
-        matchesAnn(new CustomerFilter().balanceFilter(new GlBigDecimalFilter().gt("2")));
-        matchesAnn(new CustomerFilter().centsFilter(new GlCentsFilter().in(150, 151)));
-        matchesAnn(new CustomerFilter().day("2026-03-15"));
-        matchesAnn(new CustomerFilter().dayFilter(new GlDateFilter().lte("2026-03-15")));
-        matchesAnn(new CustomerFilter().ownerRef(REF_1));
-        matchesAnn(new CustomerFilter().ownerRefFilter(new GlRefFilter().in(REF_1, REF_3)));
-        matchesAnn(new CustomerFilter().refs(REF_2));
-        matchesAnn(new CustomerFilter().refsFilter(new GlRefListFilter().all(REF_1, REF_2)));
-        matchesAnn(new CustomerFilter().friendIds("f2"));
-        matchesAnn(new CustomerFilter().amounts("2.25"));
-        matchesAnn(new CustomerFilter().days("2026-02-01"));
-        matchesAnn(new CustomerFilter().bigFilter(new GlLongFilter().gt(8000000000L)));
-        matchesAnn(new CustomerFilter().prioritiesFilter(new GlPriorityListFilter().all(Priority.LOW, Priority.HIGH)));
-        matchesAnn(new CustomerFilter().maybeStatusFilter(new GlStatusFilter().isNull(false)));
+        matchesAnn(CustomerFilter.builder().since(SINCE).build());
+        matchesAnn(CustomerFilter.builder().sinceFilter(GlDateTimeFilter.builder().gt("2026-01-01T00:00:00Z").build()).build());
+        matchesAnn(CustomerFilter.builder().balance("12.50").build());
+        matchesAnn(CustomerFilter.builder().balanceFilter(GlBigDecimalFilter.builder().gt("2").build()).build());
+        matchesAnn(CustomerFilter.builder().centsFilter(GlCentsFilter.builder().in(Arrays.asList(150, 151)).build()).build());
+        matchesAnn(CustomerFilter.builder().day("2026-03-15").build());
+        matchesAnn(CustomerFilter.builder().dayFilter(GlDateFilter.builder().lte("2026-03-15").build()).build());
+        matchesAnn(CustomerFilter.builder().ownerRef(REF_1).build());
+        matchesAnn(CustomerFilter.builder().ownerRefFilter(GlRefFilter.builder().in(Arrays.asList(REF_1, REF_3)).build()).build());
+        matchesAnn(CustomerFilter.builder().refs(REF_2).build());
+        matchesAnn(CustomerFilter.builder().refsFilter(GlRefListFilter.builder().all(Arrays.asList(REF_1, REF_2)).build()).build());
+        matchesAnn(CustomerFilter.builder().friendIds("f2").build());
+        matchesAnn(CustomerFilter.builder().amounts("2.25").build());
+        matchesAnn(CustomerFilter.builder().days("2026-02-01").build());
+        matchesAnn(CustomerFilter.builder().bigFilter(GlLongFilter.builder().gt(8000000000L).build()).build());
+        matchesAnn(CustomerFilter.builder().prioritiesFilter(GlPriorityListFilter.builder().all(Arrays.asList(Priority.LOW, Priority.HIGH)).build()).build());
+        matchesAnn(CustomerFilter.builder().maybeStatusFilter(GlStatusFilter.builder().isNull(false).build()).build());
     }
 
     @Test
     void filtersEmbeddedDocuments() {
-        matchesAnn(new CustomerFilter().profile(new ProfileFilter().last("Lee").born("1990-05-06")));
-        matchesAnn(new CustomerFilter().previous(new AddressFilter().geo(new GeoFilter().lat(43.7))));
-        matchesAnn(new CustomerFilter().addresses(new AddressFilter().city("Lyon").zip("69")));
-        assertEquals(Collections.emptyList(), names(new CustomerFilter().addresses(new AddressFilter().city("Lyon").zip("75"))));
-        matchesAnn(new CustomerFilter().addresses(new AddressFilter().labels("work")));
-        matchesAnn(new CustomerFilter().profile(new ProfileFilter()
-                .contact(new ContactFilter().phones(new PhoneFilter().number("2").kind(PhoneKind.HOME)))));
-        assertEquals(Collections.emptyList(), names(new CustomerFilter().profile(new ProfileFilter()
-                .contact(new ContactFilter().phones(new PhoneFilter().number("2").kind(PhoneKind.MOBILE))))));
-        matchesAnn(new CustomerFilter().tree(new NodeFilter().children(new NodeFilter().label("child"))));
-        matchesAnn(new CustomerFilter().tree(new NodeFilter().children(new NodeFilter().children(new NodeFilter().label("leaf")))));
-        matchesAnn(new CustomerFilter().addresses(new AddressFilter()
-                .or(new AddressFilter().city("Paris"), new AddressFilter().city("none"))));
+        matchesAnn(CustomerFilter.builder().profile(ProfileFilter.builder().last("Lee").born("1990-05-06").build()).build());
+        matchesAnn(CustomerFilter.builder().previous(AddressFilter.builder().geo(GeoFilter.builder().lat(43.7).build()).build()).build());
+        matchesAnn(CustomerFilter.builder().addresses(AddressFilter.builder().city("Lyon").zip("69").build()).build());
+        assertEquals(Collections.emptyList(), names(CustomerFilter.builder().addresses(AddressFilter.builder().city("Lyon").zip("75").build()).build()));
+        matchesAnn(CustomerFilter.builder().addresses(AddressFilter.builder().labels("work").build()).build());
+        matchesAnn(CustomerFilter.builder().profile(ProfileFilter.builder()
+                .contact(ContactFilter.builder().phones(PhoneFilter.builder().number("2").kind(PhoneKind.HOME).build()).build()).build()).build());
+        assertEquals(Collections.emptyList(), names(CustomerFilter.builder().profile(ProfileFilter.builder()
+                .contact(ContactFilter.builder().phones(PhoneFilter.builder().number("2").kind(PhoneKind.MOBILE).build()).build()).build()).build()));
+        matchesAnn(CustomerFilter.builder().tree(NodeFilter.builder().children(NodeFilter.builder().label("child").build()).build()).build());
+        matchesAnn(CustomerFilter.builder().tree(NodeFilter.builder().children(NodeFilter.builder().children(NodeFilter.builder().label("leaf").build()).build()).build()).build());
+        matchesAnn(CustomerFilter.builder().addresses(AddressFilter.builder()
+                .or(Arrays.asList(AddressFilter.builder().city("Paris").build(), AddressFilter.builder().city("none").build())).build()).build());
     }
 
     @Test
@@ -235,9 +235,9 @@ class ComplexSchemaTest {
 
     @Test
     void setsFieldsWithAwkwardNames() {
-        client.mutations.updateCustomers(new CustomerFilter().id(bob), new CustomerPatch().class_("c").query("q")
+        client.mutations.updateCustomers(CustomerFilter.builder().id(bob).build(), CustomerPatch.builder().class_("c").query("q")
                 .prefix("p").update("u").tag("t").value("v").key("k").filter("f").options("o").result("r")
-                .operators("op").document("d").variables("va").adapter("a").sort("s").default_(false).new_(1));
+                .operators("op").document("d").variables("va").adapter("a").sort("s").default_(false).new_(1).build());
         Customer found = customer(bob);
         assertEquals(Arrays.asList("c", "q", "p", "u", "t", "v", "k", "f", "o", "r", "op", "d", "va", "a", "s"),
                 Arrays.asList(found.getClass_(), found.getQuery(), found.getPrefix(), found.getUpdate(), found.getTag(),
@@ -247,19 +247,19 @@ class ComplexSchemaTest {
 
     @Test
     void patchesTaggedValuesAndLists() {
-        client.mutations.updateCustomers(new CustomerFilter().id(ann), new CustomerPatch()
-                .balanceUpdate(new GlBigDecimalRequiredUpdate().inc("0.25"))
-                .centsUpdate(new GlCentsUpdate().inc(5))
-                .dayUpdate(new GlDateUpdate().max("2027-01-01"))
-                .bigUpdate(new GlLongUpdate().inc(1L))
-                .refsUpdate(new GlRefListRequiredUpdate().addToSet(REF_3))
-                .amounts("9.99")
-                .days("2030-01-01")
-                .friendIdsUpdate(new GlidListUpdate().pull("f1"))
-                .prioritiesUpdate(new GlPriorityListRequiredUpdate().pullAll(Priority.LOW))
+        client.mutations.updateCustomers(CustomerFilter.builder().id(ann).build(), CustomerPatch.builder()
+                .balanceUpdate(GlBigDecimalRequiredUpdate.builder().inc("0.25").build())
+                .centsUpdate(GlCentsUpdate.builder().inc(5).build())
+                .dayUpdate(GlDateUpdate.builder().max("2027-01-01").build())
+                .bigUpdate(GlLongUpdate.builder().inc(1L).build())
+                .refsUpdate(GlRefListRequiredUpdate.builder().addToSet(REF_3).build())
+                .amounts(Arrays.asList("9.99"))
+                .days(Arrays.asList("2030-01-01"))
+                .friendIdsUpdate(GlidListUpdate.builder().pull("f1").build())
+                .prioritiesUpdate(GlPriorityListRequiredUpdate.builder().pullAll(Arrays.asList(Priority.LOW)).build())
                 .ownerRef(REF_2)
                 .matrix(Collections.singletonList(Collections.singletonList(9)))
-                .nicknames(Arrays.asList(null, "b")));
+                .nicknames(Arrays.asList(null, "b")).build());
         Customer found = customer(ann);
         assertEquals("12.75", found.getBalance());
         assertEquals(155, found.getCents());
@@ -274,18 +274,18 @@ class ComplexSchemaTest {
         assertEquals(Collections.singletonList(Collections.singletonList(9)), found.getMatrix());
         assertEquals(Arrays.asList(null, "b"), found.getNicknames());
 
-        client.mutations.updateCustomers(new CustomerFilter().id(ann),
-                new CustomerPatch().refsUpdate(new GlRefListRequiredUpdate().pull(REF_1)));
-        client.mutations.updateCustomers(new CustomerFilter().id(ann),
-                new CustomerPatch().refsUpdate(new GlRefListRequiredUpdate().pullAll(REF_2)));
+        client.mutations.updateCustomers(CustomerFilter.builder().id(ann).build(),
+                CustomerPatch.builder().refsUpdate(GlRefListRequiredUpdate.builder().pull(REF_1).build()).build());
+        client.mutations.updateCustomers(CustomerFilter.builder().id(ann).build(),
+                CustomerPatch.builder().refsUpdate(GlRefListRequiredUpdate.builder().pullAll(Arrays.asList(REF_2)).build()).build());
         assertEquals(Collections.singletonList(REF_3), customer(ann).getRefs());
     }
 
     @Test
     void patchesEmbeddedDocuments() {
-        client.mutations.updateCustomers(new CustomerFilter().id(ann), new CustomerPatch()
-                .profile(new ProfilePatch().born("2000-01-01").contact(new ContactPatch().email("new@example.com")))
-                .previous(new AddressPatch().geo(new GeoPatch().lat(1.0))));
+        client.mutations.updateCustomers(CustomerFilter.builder().id(ann).build(), CustomerPatch.builder()
+                .profile(ProfilePatch.builder().born("2000-01-01").contact(ContactPatch.builder().email("new@example.com").build()).build())
+                .previous(AddressPatch.builder().geo(GeoPatch.builder().lat(1.0).build()).build()).build());
         Customer found = customer(ann);
         assertEquals("2000-01-01", found.getProfile().getBorn());
         assertEquals("Lee", found.getProfile().getLast());
@@ -297,46 +297,46 @@ class ComplexSchemaTest {
 
     @Test
     void replacesAndUnsetsEmbeddedDocuments() {
-        client.mutations.replaceCustomers(new CustomerFilter().id(ann), new CustomerReplace()
-                .previous(AddressInput.builder().city("Lyon").build()));
+        client.mutations.replaceCustomers(CustomerFilter.builder().id(ann).build(), CustomerReplace.builder()
+                .previous(AddressInput.builder().city("Lyon").build()).build());
         Customer found = customer(ann);
         assertEquals("Lyon", found.getPrevious().getCity());
         assertNull(found.getPrevious().getZip());
         assertNull(found.getPrevious().getGeo());
 
-        client.mutations.updateCustomers(new CustomerFilter().id(ann),
-                new CustomerPatch().previousUpdate(new GlAddressUpdate().unset(true)));
+        client.mutations.updateCustomers(CustomerFilter.builder().id(ann).build(),
+                CustomerPatch.builder().previousUpdate(GlAddressUpdate.builder().unset(true).build()).build());
         assertNull(customer(ann).getPrevious());
         assertFalse(stored(ann).containsKey("previous"));
     }
 
     @Test
     void guardsAllButTheMutationThatAllowsAnEmptyFilter() {
-        CustomerPatch patch = new CustomerPatch().tag("all");
-        assertThrows(IllegalArgumentException.class, () -> client.mutations.updateCustomers(new CustomerFilter(), patch));
+        CustomerPatch patch = CustomerPatch.builder().tag("all").build();
+        assertThrows(IllegalArgumentException.class, () -> client.mutations.updateCustomers(CustomerFilter.builder().build(), patch));
         assertEquals(2L, client.mutations.updateAllCustomers(null, patch).getMatched());
     }
 
     @Test
     void returnsTheDocumentItUpdatesOrDeletes() {
-        assertEquals("x", client.mutations.updateCustomer(new CustomerFilter().id(bob), new CustomerPatch().tag("x")).getTag());
-        assertEquals("bob", client.mutations.deleteCustomer(new CustomerFilter().id(bob)).getName());
+        assertEquals("x", client.mutations.updateCustomer(CustomerFilter.builder().id(bob).build(), CustomerPatch.builder().tag("x").build()).getTag());
+        assertEquals("bob", client.mutations.deleteCustomer(CustomerFilter.builder().id(bob).build()).getName());
         assertEquals(1, client.queries.countCustomers(null));
     }
 
     @Test
     void projects() {
-        Customer_ClassIdName_ypj2wq card = client.queries.customerCards(new CustomerFilter().id(ann)).get(0);
+        Customer_ClassIdName_ypj2wq card = client.queries.customerCards(CustomerFilter.builder().id(ann).build()).get(0);
         assertEquals("class-v", card.getClass_());
         assertEquals("Lee", card.getProfile().getLast());
         assertEquals("2", card.getProfile().getContact().getPhones().get(1).getNumber());
-        Customer_AddressesPreviousShapes_1ysnl8x places = client.queries.customerPlaces(new CustomerFilter().id(ann));
+        Customer_AddressesPreviousShapes_1ysnl8x places = client.queries.customerPlaces(CustomerFilter.builder().id(ann).build());
         assertEquals("Nice", places.getPrevious().getCity());
         assertEquals("69", places.getAddresses().get(1).getZip());
         assertEquals(1, places.getShapes().get(0).get(0).getX());
         assertEquals("child", places.getTree().getChildren().get(0).getLabel());
         Customer_BalanceNameSince renamed =
-                client.mutations.rename(new CustomerPatch().name("anna"), new CustomerFilter().id(ann));
+                client.mutations.rename(CustomerPatch.builder().name("anna").build(), CustomerFilter.builder().id(ann).build());
         assertEquals("anna", renamed.getName());
         assertEquals("12.50", renamed.getBalance());
         assertEquals(SINCE, renamed.getSince());
@@ -348,21 +348,21 @@ class ComplexSchemaTest {
         assertEquals("pen", client.mutations.createProduct(pen));
         assertEquals(Collections.singletonList("cup"), client.mutations.createProducts(Collections.singletonList(
                 ProductInput.builder().sku("cup").title("Cup").price("3").stock(1).build())));
-        assertEquals("Pen", client.queries.findProduct(new ProductFilter().sku("pen")).getTitle());
-        GlUpsertResult inserted = client.mutations.saveProduct(new ProductFilter().sku("ink"), new ProductPatch()
-                .title("Ink").priceUpdate(new GlBigDecimalRequiredUpdate().setOnInsert("2"))
-                .stockUpdate(new GlIntRequiredUpdate().inc(4)));
+        assertEquals("Pen", client.queries.findProduct(ProductFilter.builder().sku("pen").build()).getTitle());
+        GlUpsertResult inserted = client.mutations.saveProduct(ProductFilter.builder().sku("ink").build(), ProductPatch.builder()
+                .title("Ink").priceUpdate(GlBigDecimalRequiredUpdate.builder().setOnInsert("2").build())
+                .stockUpdate(GlIntRequiredUpdate.builder().inc(4).build()).build());
         assertEquals("ink", inserted.getUpsertedId());
-        assertEquals(4, client.queries.findProduct(new ProductFilter().sku("ink")).getStock());
+        assertEquals(4, client.queries.findProduct(ProductFilter.builder().sku("ink").build()).getStock());
     }
 
     @Test
     void worksWithAnIntId() {
         assertEquals(5, client.mutations.createCounter(CounterInput.builder().id(5).hits(1L).build()));
-        assertEquals(3L, client.mutations.hit(new CounterFilter().id(5),
-                new CounterPatch().hitsUpdate(new GlLongRequiredUpdate().inc(2L))).getHits());
-        assertEquals("6", client.mutations.saveCounter(new CounterFilter().id(6), new CounterPatch().hits(1L)).getUpsertedId());
-        assertEquals(6, client.queries.findCounter(new CounterFilter().id(6)).getId());
+        assertEquals(3L, client.mutations.hit(CounterFilter.builder().id(5).build(),
+                CounterPatch.builder().hitsUpdate(GlLongRequiredUpdate.builder().inc(2L).build()).build()).getHits());
+        assertEquals("6", client.mutations.saveCounter(CounterFilter.builder().id(6).build(), CounterPatch.builder().hits(1L).build()).getUpsertedId());
+        assertEquals(6, client.queries.findCounter(CounterFilter.builder().id(6).build()).getId());
     }
 
     @Test
@@ -370,20 +370,20 @@ class ComplexSchemaTest {
         String id = client.mutations.createOrder(OrderInput.builder().customerId(ann).createdAt(SINCE).state(OrderState.DRAFT)
                 .lines(Arrays.asList(LineInput.builder().sku("pen").qty(2).price("1.20").build(),
                         LineInput.builder().sku("cup").qty(1).price("3").build())).build());
-        OrderFilter expensive = new OrderFilter().lines(new LineFilter().sku("cup")
-                .priceFilter(new GlBigDecimalFilter().gte("3")));
+        OrderFilter expensive = OrderFilter.builder().lines(LineFilter.builder().sku("cup")
+                .priceFilter(GlBigDecimalFilter.builder().gte("3").build()).build()).build();
         assertEquals(id, client.queries.findOrders(expensive).get(0).getId());
         assertNotNull(client.queries.orderLines(expensive).get(0).getLines().get(1).getPrice());
         assertEquals(OrderState.PAID,
-                client.mutations.updateOrder(new OrderFilter().id(id), new OrderPatch().state(OrderState.PAID)).getState());
+                client.mutations.updateOrder(OrderFilter.builder().id(id).build(), OrderPatch.builder().state(OrderState.PAID).build()).getState());
     }
 
     @Test
     void worksWithAnEntityNamedDocument() {
         String id = client.mutations.createDocument(DocumentInput.builder().list(Collections.singletonList("a")).map("m").build());
-        assertEquals("m", client.queries.findDocuments(new DocumentFilter().id(id).list("a")).get(0).getMap());
-        assertNull(client.mutations.updateDocument(new DocumentFilter().map("none"), new DocumentPatch().map("x")));
-        assertEquals(1L, client.mutations.deleteDocuments(new DocumentFilter().id(id)).getDeleted());
+        assertEquals("m", client.queries.findDocuments(DocumentFilter.builder().id(id).list("a").build()).get(0).getMap());
+        assertNull(client.mutations.updateDocument(DocumentFilter.builder().map("none").build(), DocumentPatch.builder().map("x").build()));
+        assertEquals(1L, client.mutations.deleteDocuments(DocumentFilter.builder().id(id).build()).getDeleted());
         assertTrue(client.queries.findDocuments(null).isEmpty());
     }
 }

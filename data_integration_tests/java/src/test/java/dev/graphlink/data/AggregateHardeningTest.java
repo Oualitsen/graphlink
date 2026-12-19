@@ -123,14 +123,14 @@ class AggregateHardeningTest {
     @Test
     void combinesHavingConditions() {
         threeCustomers();
-        ByCustomerFilter twoOrders = new ByCustomerFilter().orders(2L);
-        ByCustomerFilter big = new ByCustomerFilter().totalFilter(new GlFloatFilter().gt(50.0));
+        ByCustomerFilter twoOrders = ByCustomerFilter.builder().orders(2L).build();
+        ByCustomerFilter big = ByCustomerFilter.builder().totalFilter(GlFloatFilter.builder().gt(50.0).build()).build();
         GLByCustomerOptions byName = new GLByCustomerOptions().sort(GlByCustomerSortField.CUSTOMER_ID, GlSortDirection.ASC);
-        assertEquals(Arrays.asList("c1", "c3"), customers(queries.byCustomer(null, new ByCustomerFilter().or(twoOrders, big), byName)));
-        assertEquals(Arrays.asList("c2", "c3"), customers(queries.byCustomer(null, new ByCustomerFilter().not(twoOrders), byName)));
-        assertEquals(Arrays.asList("c1", "c2", "c3"), customers(queries.byCustomer(null, new ByCustomerFilter(), byName)));
+        assertEquals(Arrays.asList("c1", "c3"), customers(queries.byCustomer(null, ByCustomerFilter.builder().or(Arrays.asList(twoOrders, big)).build(), byName)));
+        assertEquals(Arrays.asList("c2", "c3"), customers(queries.byCustomer(null, ByCustomerFilter.builder().not(twoOrders).build(), byName)));
+        assertEquals(Arrays.asList("c1", "c2", "c3"), customers(queries.byCustomer(null, ByCustomerFilter.builder().build(), byName)));
         assertEquals(Arrays.asList("c1", "c2", "c3"),
-                customers(queries.byCustomer(null, new ByCustomerFilter().ordersFilter(new GlLongFilter()), byName)));
+                customers(queries.byCustomer(null, ByCustomerFilter.builder().ordersFilter(GlLongFilter.builder().build()).build(), byName)));
     }
 
     @Test

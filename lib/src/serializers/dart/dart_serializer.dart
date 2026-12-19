@@ -1,5 +1,6 @@
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/serializers/dart/dart_data_serializer.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_geo_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/serializers/gl_mapping_serializer.dart';
 import 'package:graphlink/src/graphql_string_literal.dart';
@@ -229,7 +230,7 @@ class DartSerializer extends GLSerializer with JsonExpressions {
           arguments: fields.map((e) => toConstructorDeclaration(e)).toList()),
       if (emitsToJson(def)) generateToJson(fields, omitNulls: def.isOneOf),
       if (emitsFromJson(def)) generateFromJson(fields, def.codeName),
-      ...DartDataSerializer(this).documentMethods(def),
+      ...DartDataSerializer(this).inputMethods(def),
       ...mappingMethods,
     ]);
 
@@ -439,7 +440,8 @@ class DartSerializer extends GLSerializer with JsonExpressions {
         if (equalsHascodeCode.isNotEmpty) equalsHascodeCode,
         if (emitsToJson(def)) generateToJson(fields, typeName: def.jsonTypeName),
         if (emitsFromJson(def)) generateFromJson(fields, codeName),
-        if (grammar.isStoreType(def)) ..._storeMethods(def, fields),
+        if (grammar.isGeoType(def)) ..._geoJsonStoreMethods(def),
+        if (!grammar.isGeoType(def) && grammar.isStoreType(def)) ..._storeMethods(def, fields),
         ...generateMappingMethods(def),
       ],
     ));
@@ -451,6 +453,26 @@ class DartSerializer extends GLSerializer with JsonExpressions {
     return inStoreForm(() => [
           generateToJson(fields.where((f) => !grammar.isResolved(f)).toList()),
           generateFromJson(fields, def.codeName),
+        ]);
+  }
+
+  List<String> _geoJsonStoreMethods(GLTypeDefinition def) {
+    def.addImport('$importPrefix/client/graph_link_store.dart');
+    final coordinates = def.fields.single;
+    final typeName = grammar.geoJsonTypeName(grammar.geoKindOfType(def)!);
+    return inStoreForm(() => [
+          codeGenUtils.createMethod(
+              returnType: 'Map<String, dynamic>',
+              methodName: 'toStore',
+              namedArguments: false,
+              arguments: [],
+              statements: [
+                'return {',
+                "'type': ${stringLiteral(typeName)},".ident(),
+                '${forField(coordinates, () => fieldToJson(coordinates))},'.ident(),
+                '};',
+              ]),
+          generateFromJson([coordinates], def.codeName),
         ]);
   }
 

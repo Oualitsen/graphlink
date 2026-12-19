@@ -1,3 +1,4 @@
+import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_scalar_codec_extension.dart';
 import 'package:graphlink/src/exceptions/parse_exception.dart';
 import 'package:graphlink/src/extensions.dart';
@@ -231,6 +232,8 @@ abstract class GLTokenWithFields extends GLExtensibleToken {
     var fields = getSerializableFields(g.mode);
     for (var f in fields) {
       _collectTypeDependencies(f.type, g, result);
+      final other = g.unionTypeOf(f);
+      if (other != null) _collectTypeDependencies(other, g, result);
       for (var arg in f.arguments) {
         _collectTypeDependencies(arg.type, g, result);
       }

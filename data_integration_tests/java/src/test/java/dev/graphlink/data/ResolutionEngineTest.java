@@ -98,7 +98,7 @@ class ResolutionEngineTest {
         @Override
         public Map<String, List<ItemRow>> items(GLDbContext context, List<String> keys) {
             calls.add("items " + keys.size());
-            ItemFilter filter = new ItemFilter().orderIdFilter(new GlidFilter().in(keys));
+            ItemFilter filter = ItemFilter.builder().orderIdFilter(GlidFilter.builder().in(keys).build()).build();
             if (throughClient) {
                 context.client.queries.findItems(filter);
             }
@@ -110,7 +110,7 @@ class ResolutionEngineTest {
         @Override
         public Map<String, OrderRow> order(GLDbContext context, List<String> keys) {
             calls.add("order " + keys.size());
-            OrderFilter filter = new OrderFilter().idFilter(new GlidFilter().in(keys));
+            OrderFilter filter = OrderFilter.builder().idFilter(GlidFilter.builder().in(keys).build()).build();
             if (throughClient) {
                 context.client.queries.findOrders(filter);
             }
@@ -123,7 +123,7 @@ class ResolutionEngineTest {
         @Override
         public Map<String, List<EmployeeRow>> reports(GLDbContext context, List<String> keys) {
             calls.add("reports " + keys.size());
-            return context.client.queries.findEmployees(new EmployeeFilter().managerIdFilter(new GlidFilter().in(keys)))
+            return context.client.queries.findEmployees(EmployeeFilter.builder().managerIdFilter(GlidFilter.builder().in(keys).build()).build())
                     .stream()
                     .map(e -> new EmployeeRow(e.getId(), e.getName(), e.getManagerId()))
                     .collect(Collectors.groupingBy(EmployeeRow::getManagerId));
@@ -162,7 +162,7 @@ class ResolutionEngineTest {
 
     @Test
     void sendsNoReadForNoDocuments() {
-        assertTrue(client.queries.findUsers(new UserFilter().name("nobody")).isEmpty());
+        assertTrue(client.queries.findUsers(UserFilter.builder().name("nobody").build()).isEmpty());
         assertEquals(Arrays.asList("users"), commands);
     }
 
@@ -177,7 +177,7 @@ class ResolutionEngineTest {
 
     @Test
     void resolvesTheDocumentOfAWrite() {
-        assertEquals(2, client.mutations.renameUser(new UserFilter().id(ann), new UserPatch().name("anna"))
+        assertEquals(2, client.mutations.renameUser(UserFilter.builder().id(ann).build(), UserPatch.builder().name("anna").build())
                 .getOrders().size());
     }
 
@@ -204,7 +204,7 @@ class ResolutionEngineTest {
         String boss = insert("employees", new Document("name", "boss"));
         String lead = insert("employees", new Document("name", "lead").append("managerId", boss));
         insert("employees", new Document("name", "dev").append("managerId", lead));
-        List<Employee> found = client.queries.findEmployees(new EmployeeFilter().name("boss"));
+        List<Employee> found = client.queries.findEmployees(EmployeeFilter.builder().name("boss").build());
         assertEquals("lead", found.get(0).getReports().get(0).getName());
         assertTrue(new ObjectId(boss).toHexString().equals(found.get(0).getId()));
     }

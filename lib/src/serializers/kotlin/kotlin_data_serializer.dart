@@ -11,6 +11,7 @@ import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_data_projection_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_geo_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_native_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_patch_extension.dart';
@@ -52,34 +53,50 @@ class KotlinDataSerializer {
     ]);
   }
 
-  String _param(GLField field) {
-    final type = serializer.serializeType(field.type);
-    return field.type.nullable ? 'val ${field.codeName}: $type = null' : 'val ${field.codeName}: $type';
-  }
-
-  String _class(GLInputDefinition input, List<String> body) => serializer.serializeWithImport(
-      input, _utils.dataClass(name: input.codeName, params: input.fields.map(_param).toList(), body: body));
-
   /// Qualified, so a field named like a local of the generated method (`query`, `prefix`, `update`) is not shadowed.
   String _memberRef(GLField field) => 'this.${field.codeName}';
 
-  String serializeFilter(GLInputDefinition input) {
+  /// The methods the plain input path adds to [input]: what a filter, a patch or a document stores.
+  List<String> inputMethods(GLInputDefinition input) {
+    switch (grammar.dataInputKindOf(input)) {
+      case GLDataInputKind.filter:
+        _filterImports(input);
+        return _filterToStore(input);
+      case GLDataInputKind.comparison:
+        _filterImports(input);
+        return [_comparisonToStore(input)];
+      case GLDataInputKind.geoComparison:
+        _filterImports(input);
+        return [_geoComparisonToStore(input)];
+      case GLDataInputKind.geoCompanion:
+        _filterImports(input);
+        return [_geoCompanion(input)];
+      case GLDataInputKind.patch:
+      case GLDataInputKind.update:
+      case GLDataInputKind.edit:
+        input.addImport('$_package.client.GLUpdate');
+        return _patchMethods(input);
+      case null:
+        return documentMethods(input);
+    }
+  }
+
+  void _filterImports(GLInputDefinition input) {
     input.addImport('$_package.client.GLQuery');
     input.addImport('$_package.client.GLDbException');
-    if (grammar.generatedComparisonTypes.contains(input)) return _class(input, [_comparisonToStore(input)]);
-    final fields = input.fields.toList();
-    return _class(input, [
-      _utils.createMethod(returnType: _map, methodName: 'toStore', statements: [
-        _utils.constDecl('query', 'GLQuery()'),
-        'writeTo(query, "")',
-        'return query.toMap()',
-      ]),
-      _utils.createMethod(methodName: 'writeTo', arguments: ['query: GLQuery', 'prefix: String'], statements: [
-        for (final f in fields)
-          if (grammar.filterMemberOf(f)!.kind != GLFilterMemberKind.operators) _write(input, f),
-      ]),
-    ]);
   }
+
+  List<String> _filterToStore(GLInputDefinition input) => [
+        _utils.createMethod(returnType: _map, methodName: 'toStore', statements: [
+          _utils.constDecl('query', 'GLQuery()'),
+          'writeTo(query, "")',
+          'return query.toMap()',
+        ]),
+        _utils.createMethod(methodName: 'writeTo', arguments: ['query: GLQuery', 'prefix: String'], statements: [
+          for (final f in input.fields)
+            if (grammar.filterMemberOf(f)!.kind != GLFilterMemberKind.operators) _write(input, f),
+        ]),
+      ];
 
   String _write(GLInputDefinition input, GLField field) {
     final member = grammar.filterMemberOf(field)!;
@@ -97,6 +114,9 @@ class KotlinDataSerializer {
         final value = _stored(input, entityField, field.type, name);
         if (operators.isEmpty) return 'query.field($key, $value, null)';
         final other = _memberRef(operators.single);
+        if (grammar.isGeoValueField(entityField)) {
+          return 'query.field($key, ${_either('$other != null', 'null', value)}, $other?.toStore())';
+        }
         return 'query.field($key, $value, $other?.toStore(${_tagger(input, entityField)}))';
       case GLFilterMemberKind.nested:
         final nested = member.elementMatch
@@ -125,6 +145,56 @@ class KotlinDataSerializer {
         for (final f in input.fields) _operator(input, f),
         'return ${_either('operators.isEmpty()', 'null', 'operators')}',
       ]);
+
+  String _geoComparisonToStore(GLInputDefinition input) =>
+      _utils.createMethod(returnType: '$_map?', methodName: 'toStore', statements: [
+        _utils.constDecl('operators', 'LinkedHashMap<String, Any?>()'),
+        for (final f in input.fields) _geoOperatorMerge(f),
+        'return ${_either('operators.isEmpty()', 'null', 'operators')}',
+      ]);
+
+  String _geoOperatorMerge(GLField field) => _utils.ifStatement(
+      condition: '${_memberRef(field)} != null',
+      ifBlockStatements: ['operators.putAll(${_memberRef(field)}.toStore())']);
+
+  String _geoCompanion(GLInputDefinition input) =>
+      _utils.createMethod(returnType: _map, methodName: 'toStore',
+          statements: _geoFragment(input, grammar.geoCompanionOperatorOf(input)!));
+
+  String _geoOperand(GLInputDefinition input, GLField field) => _stored(input, field, field.type, _memberRef(field));
+
+  List<String> _geoFragment(GLInputDefinition input, GLGeoFilterOperator operator) {
+    final dialect = grammar.store.dialect;
+    final key = _literal(dialect.geoOperatorKey(operator));
+    final shape = dialect.geoWithinShape(operator);
+    final fields = input.fields.toList();
+    if (shape == null && grammar.isGeoJsonCompanion(input)) {
+      return [
+        _utils.constDecl('geometry', 'LinkedHashMap<String, Any?>()'),
+        'geometry[${_literal(r'$geometry')}] = ${_geoOperand(input, fields.first)}',
+        for (final f in fields.skip(1))
+          _utils.ifStatement(
+              condition: '${_memberRef(f)} != null',
+              ifBlockStatements: ['geometry[${_literal('\$${f.name.token}')}] = ${_geoOperand(input, f)}']),
+        'return mapOf($key to geometry)',
+      ];
+    }
+    if (shape == null) {
+      return [
+        _utils.constDecl('operators', 'LinkedHashMap<String, Any?>()'),
+        'operators[$key] = ${_geoOperand(input, fields.first)}',
+        for (final f in fields.skip(1))
+          _utils.ifStatement(
+              condition: '${_memberRef(f)} != null',
+              ifBlockStatements: ['operators[${_literal('\$${f.name.token}')}] = ${_geoOperand(input, f)}']),
+        'return operators',
+      ];
+    }
+    final value = fields.length == 1
+        ? _geoOperand(input, fields.single)
+        : 'listOf(${fields.map((f) => _geoOperand(input, f)).join(', ')})';
+    return ['return mapOf($key to mapOf(${_literal(shape)} to $value))'];
+  }
 
   List<String> _requirement(GLInputDefinition input, GLField field) {
     final needed = grammar.requiredMemberOf(input, field);
@@ -206,21 +276,25 @@ class KotlinDataSerializer {
     return 'GLStore::${tag.write}';
   }
 
-  String serializePatch(GLInputDefinition input) {
-    input.addImport('$_package.client.GLUpdate');
-    if (grammar.generatedEditTypes.contains(input)) return _class(input, [_writeEdit()]);
-    if (grammar.generatedUpdateTypes.containsKey(input)) return _class(input, [_writeUpdate(input)]);
-    return _class(input, [
-      _utils.createMethod(returnType: _map, methodName: 'toStore', statements: [
-        _utils.constDecl('update', 'GLUpdate()'),
-        'writeTo(update, "")',
-        'return update.toMap()',
-      ]),
-      _utils.createMethod(
-          methodName: 'writeTo',
-          arguments: ['update: GLUpdate', 'prefix: String'],
-          statements: [for (final f in input.fields) _patchMember(input, f)]),
-    ]);
+  List<String> _patchMethods(GLInputDefinition input) {
+    switch (grammar.dataInputKindOf(input)!) {
+      case GLDataInputKind.edit:
+        return [_writeEdit()];
+      case GLDataInputKind.update:
+        return [_writeUpdate(input)];
+      default:
+        return [
+          _utils.createMethod(returnType: _map, methodName: 'toStore', statements: [
+            _utils.constDecl('update', 'GLUpdate()'),
+            'writeTo(update, "")',
+            'return update.toMap()',
+          ]),
+          _utils.createMethod(
+              methodName: 'writeTo',
+              arguments: ['update: GLUpdate', 'prefix: String'],
+              statements: [for (final f in input.fields) _patchMember(input, f)]),
+        ];
+    }
   }
 
   String _patchMember(GLInputDefinition input, GLField field) {

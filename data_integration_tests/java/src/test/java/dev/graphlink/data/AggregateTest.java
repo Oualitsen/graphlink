@@ -128,10 +128,10 @@ class AggregateTest {
     @Test
     void filtersBeforeAndAfterTheGroupingSortsSkipsAndLimits() {
         seed();
-        List<ByCustomer> web = queries.byCustomer(new SaleFilter().channel(Channel.WEB), null);
+        List<ByCustomer> web = queries.byCustomer(SaleFilter.builder().channel(Channel.WEB).build(), null);
         assertEquals(expected("c1", 2, "c2", 1, "null", 1), counted(web, ByCustomer::getCustomerId, ByCustomer::getOrders));
-        assertEquals(2, queries.byCustomer(null, new ByCustomerFilter().totalFilter(new GlFloatFilter().gt(50.0))).size());
-        assertEquals(1, queries.byCustomer(null, new ByCustomerFilter().orders(3L)).size());
+        assertEquals(2, queries.byCustomer(null, ByCustomerFilter.builder().totalFilter(GlFloatFilter.builder().gt(50.0).build()).build()).size());
+        assertEquals(1, queries.byCustomer(null, ByCustomerFilter.builder().orders(3L).build()).size());
 
         GLByCustomerOptions desc = new GLByCustomerOptions().sort(GlByCustomerSortField.TOTAL, GlSortDirection.DESC);
         assertEquals(Arrays.asList(101.0, 60.0, 5.0),
@@ -201,7 +201,7 @@ class AggregateTest {
     void groupedResultsAreEmptyLists() {
         assertTrue(queries.byCustomer(null, null).isEmpty());
         seed();
-        assertTrue(queries.byCustomer(new SaleFilter().customerId("nobody"), null).isEmpty());
+        assertTrue(queries.byCustomer(SaleFilter.builder().customerId("nobody").build(), null).isEmpty());
     }
 
     @Test
@@ -267,7 +267,7 @@ class AggregateTest {
     void aNumberScalarIsStoredInItsDeclaredType() {
         database.getCollection("sales").insertOne(sale("c1", "WEB", 10, 1, "2026-01-31T23:30:00Z", MISSING, "Paris", MISSING));
         new dev.graphlink.data.aggregate.client.GraphLinkDataClient(new GLMongoAdapter(database)).mutations
-                .retimeSales(new SaleFilter().customerId("c1"), new SaleTimesPatch().stamp(86400000L).seconds(86400L));
+                .retimeSales(SaleFilter.builder().customerId("c1").build(), SaleTimesPatch.builder().stamp(86400000L).seconds(86400L).build());
         assertEquals(1, database.getCollection("sales")
                 .countDocuments(new Document("stamp", new Document("$type", "long")).append("seconds", new Document("$type", "long"))));
     }

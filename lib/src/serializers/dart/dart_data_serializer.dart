@@ -12,6 +12,7 @@ import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_data_projection_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_geo_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_native_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_patch_extension.dart';
@@ -98,20 +99,6 @@ class DartDataSerializer {
       .key)
       .replaceAll(RegExp("import '[^']*/client/$fileName';\n"), '');
 
-  String _class(GLInputDefinition input, List<String> methods) {
-    final fields = input.fields;
-    return _withImports(
-        _utils.createClass(className: input.codeName, statements: [
-          for (final f in fields) serializer.serializeField(f, true, false),
-          _utils.createMethod(
-              methodName: input.codeName,
-              isConst: true,
-              arguments: fields.isEmpty ? null : [for (final f in fields) serializer.toConstructorDeclaration(f)]),
-          ...methods,
-        ]),
-        own: input.codeName);
-  }
-
   String _method(String returnType, String name, List<String> arguments, List<String> statements) =>
       _utils.createMethod(returnType: returnType, methodName: name, arguments: arguments, namedArguments: false, statements: statements);
 
@@ -149,28 +136,71 @@ class DartDataSerializer {
   /// [name] once it is known not to be null.
   String _present(GLField field) => field.type.nullable ? '${_member(field)}!' : _member(field);
 
-  String serializeFilter(GLInputDefinition input) {
-    if (grammar.generatedComparisonTypes.contains(input)) {
-      return _class(input, [
-        _method('$_doc?', 'toStore', ['$_tagFunction tag'], _within({'tag', 'operators'}, () => [
-          _utils.constDecl('operators', '<String, dynamic>{}'),
-          for (final f in input.fields) ..._requirement(input, f),
-          for (final f in input.fields) _operator(input, f),
-          'return ${_either('operators.isEmpty', 'null', 'operators')};',
-        ])),
-      ]);
+  /// The methods the plain input path adds to [input]: what a filter, a patch or a document stores.
+  List<String> inputMethods(GLInputDefinition input) {
+    final kind = grammar.dataInputKindOf(input);
+    if (kind == null) return documentMethods(input);
+    final methods = _dataMethods(input, kind);
+    final text = methods.join('\n');
+    for (final entry in _runtime.entries) {
+      if (RegExp('\\b${entry.key}\\b').hasMatch(text)) {
+        input.addImport('${serializer.importPrefix}/client/${entry.value}');
+      }
     }
-    return _class(input, [
-      _method(_doc, 'toStore', ["[String prefix = '']"], [
-        _utils.constDecl('query', 'GLQuery()'),
-        'writeTo(query, prefix);',
-        'return query.toMap();',
-      ]),
-      _method('void', 'writeTo', ['GLQuery query', 'String prefix'], _within({'query', 'prefix'}, () => [
-        for (final f in input.fields)
-          if (grammar.filterMemberOf(f)!.kind != GLFilterMemberKind.operators) _write(input, f),
-      ])),
-    ]);
+    return methods;
+  }
+
+  List<String> _dataMethods(GLInputDefinition input, GLDataInputKind kind) {
+    switch (kind) {
+      case GLDataInputKind.geoCompanion:
+        return [_method(_doc, 'toStore', [], _geoCompanion(input))];
+      case GLDataInputKind.geoComparison:
+        return [
+          _method('$_doc?', 'toStore', [], _within({'operators'}, () => [
+            _utils.constDecl('operators', '<String, dynamic>{}'),
+            for (final f in input.fields) _geoOperatorMerge(input, f),
+            'return ${_either('operators.isEmpty', 'null', 'operators')};',
+          ])),
+        ];
+      case GLDataInputKind.comparison:
+        return [
+          _method('$_doc?', 'toStore', ['$_tagFunction tag'], _within({'tag', 'operators'}, () => [
+            _utils.constDecl('operators', '<String, dynamic>{}'),
+            for (final f in input.fields) ..._requirement(input, f),
+            for (final f in input.fields) _operator(input, f),
+            'return ${_either('operators.isEmpty', 'null', 'operators')};',
+          ])),
+        ];
+      case GLDataInputKind.filter:
+        return [
+          _method(_doc, 'toStore', ["[String prefix = '']"], [
+            _utils.constDecl('query', 'GLQuery()'),
+            'writeTo(query, prefix);',
+            'return query.toMap();',
+          ]),
+          _method('void', 'writeTo', ['GLQuery query', 'String prefix'], _within({'query', 'prefix'}, () => [
+            for (final f in input.fields)
+              if (grammar.filterMemberOf(f)!.kind != GLFilterMemberKind.operators) _write(input, f),
+          ])),
+        ];
+      case GLDataInputKind.edit:
+        return [_writeEdit(input)];
+      case GLDataInputKind.update:
+        return [
+          _method('void', 'writeTo', ['GLUpdate update', 'String key', '$_tagFunction tag'],
+              _within({'update', 'key', 'tag'}, () => [for (final f in input.fields) _updateOperator(input, f)])),
+        ];
+      case GLDataInputKind.patch:
+        return [
+          _method(_doc, 'toStore', [], [
+            _utils.constDecl('update', 'GLUpdate()'),
+            "writeTo(update, '');",
+            'return update.toMap();',
+          ]),
+          _method('void', 'writeTo', ['GLUpdate update', 'String prefix'],
+              _within({'update', 'prefix'}, () => [for (final f in input.fields) _patchMember(input, f)])),
+        ];
+    }
   }
 
   List<String> _requirement(GLInputDefinition input, GLField field) {
@@ -195,6 +225,10 @@ class DartDataSerializer {
         final value = _stored(input, member.entityField!, field.type, name);
         if (operators.isEmpty) return 'query.field($key, $value, null);';
         final other = operators.single;
+        if (grammar.isGeoValueField(member.entityField!)) {
+          return 'query.field($key, ${_either('${_member(other)} != null', 'null', value)}, '
+              '${_member(other)}?.toStore());';
+        }
         return 'query.field($key, $value, ${_member(other)}?.toStore(${_tagger(member.entityField!)}));';
       case GLFilterMemberKind.nested:
         final nested = member.elementMatch
@@ -247,6 +281,49 @@ class DartDataSerializer {
         ifBlockStatements: ['operators[$key] = $value;']);
   }
 
+  /// A member of a geo comparison type: merge the companion's fragment, which is keyed with its own operator.
+  String _geoOperatorMerge(GLInputDefinition input, GLField field) => _utils.ifStatement(
+      condition: '${_member(field)} != null',
+      ifBlockStatements: ['operators.addAll(${_member(field)}!.toStore());']);
+
+  /// The operand of a geo companion field, in the store form of its geometry field.
+  String _geoOperand(GLInputDefinition input, GLField field) => _stored(input, field, field.type, _member(field));
+
+  /// The fragment a geo companion produces: the operator key and its operand. A flat operator (`$near`) holds the
+  /// first operand under the key and the rest as sibling keys; a `$geoWithin` operator nests a one- or two-operand
+  /// shape.
+  List<String> _geoCompanion(GLInputDefinition input) {
+    final operator = grammar.geoCompanionOperatorOf(input)!;
+    final dialect = grammar.store.dialect;
+    final key = _literal(dialect.geoOperatorKey(operator));
+    final shape = dialect.geoWithinShape(operator);
+    final fields = input.fields;
+    if (shape == null && grammar.isGeoJsonCompanion(input)) {
+      return [
+        _utils.constDecl('geometry', '<String, dynamic>{${_literal(r'$geometry')}: ${_geoOperand(input, fields.first)}}'),
+        for (final f in fields.skip(1))
+          _utils.ifStatement(
+              condition: '${_member(f)} != null',
+              ifBlockStatements: ['geometry[${_literal('\$${f.name.token}')}] = ${_geoOperand(input, f)};']),
+        'return {$key: geometry};',
+      ];
+    }
+    if (shape == null) {
+      return [
+        _utils.constDecl('operators', '<String, dynamic>{$key: ${_geoOperand(input, fields.first)}}'),
+        for (final f in fields.skip(1))
+          _utils.ifStatement(
+              condition: '${_member(f)} != null',
+              ifBlockStatements: ['operators[${_literal('\$${f.name.token}')}] = ${_geoOperand(input, f)};']),
+        'return operators;',
+      ];
+    }
+    final value = fields.length == 1
+        ? _geoOperand(input, fields.single)
+        : '[${fields.map((f) => _geoOperand(input, f)).join(', ')}]';
+    return ['return {$key: {${_literal(shape)}: $value}};'];
+  }
+
   /// `toStore` of an input an insert takes; empty for the other inputs. A null member is left out of the document.
   List<String> documentMethods(GLInputDefinition input) {
     final shape = grammar.documentShapes[input];
@@ -277,25 +354,6 @@ class DartDataSerializer {
   String _tagger(GLField entityField) {
     final tag = grammar.storeTagOf(entityField);
     return tag == null ? '(value) => value' : 'GLStore.${tag.write}';
-  }
-
-  String serializePatch(GLInputDefinition input) {
-    if (grammar.generatedEditTypes.contains(input)) return _class(input, [_writeEdit(input)]);
-    if (grammar.generatedUpdateTypes.containsKey(input)) {
-      return _class(input, [
-        _method('void', 'writeTo', ['GLUpdate update', 'String key', '$_tagFunction tag'],
-            _within({'update', 'key', 'tag'}, () => [for (final f in input.fields) _updateOperator(input, f)])),
-      ]);
-    }
-    return _class(input, [
-      _method(_doc, 'toStore', [], [
-        _utils.constDecl('update', 'GLUpdate()'),
-        "writeTo(update, '');",
-        'return update.toMap();',
-      ]),
-      _method('void', 'writeTo', ['GLUpdate update', 'String prefix'],
-          _within({'update', 'prefix'}, () => [for (final f in input.fields) _patchMember(input, f)])),
-    ]);
   }
 
   String _writeEdit(GLInputDefinition input) {
