@@ -306,6 +306,7 @@ class JavaSerializer extends GLSerializer {
             ...codec.methodsOf(def, fields: def.fields),
             ...JavaDataSerializer(this).inputMethods(def),
             ...generateMappingMethods(def),
+            accessors.generateBuilder(def, def.codeName, def.fields, true),
           ]));
       return buffer.toString();
     }
@@ -316,7 +317,7 @@ class JavaSerializer extends GLSerializer {
       "",
       accessors.generateContructor(def.codeName, def.getSerializableFields(grammar.mode), immutableInputFields ? "public" : "private", def,
           checkForNulls: inputsCheckForNulls),
-      accessors.generateBuilder(def.codeName, def.getSerializableFields(grammar.mode), true),
+      accessors.generateBuilder(def, def.codeName, def.getSerializableFields(grammar.mode), true),
       ...def.getSerializableFields(grammar.mode).map((e) => accessors.serializeGetter(e, def, checkForNulls: inputsCheckForNulls)),
       ...def.getSerializableFields(grammar.mode).where((field) {
         //check for the next directive here
@@ -463,6 +464,7 @@ class JavaSerializer extends GLSerializer {
           extraStatements: [
             ...codec.methodsOf(def, fields: def.fields),
             ...generateMappingMethods(def),
+            accessors.generateBuilder(def, codeName, def.fields, false),
           ]));
       return buffer.toString();
     }
@@ -474,7 +476,7 @@ class JavaSerializer extends GLSerializer {
       accessors.generateContructor(codeName, def.getSerializableFields(grammar.mode), immutableTypeFields ? "public" : "private", def,
           checkForNulls: checksClientNulls, isTypeField: true),
       "",
-      accessors.generateBuilder(codeName, def.getSerializableFields(grammar.mode), false),
+      accessors.generateBuilder(def, codeName, def.getSerializableFields(grammar.mode), false),
       "",
       ...def
           .getSerializableFields(grammar.mode)

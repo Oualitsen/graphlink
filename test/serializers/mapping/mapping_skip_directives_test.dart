@@ -207,7 +207,7 @@ void _case4Tests() {
 
       test('toEmployee() has no params and does not forward salary to target', () {
         expect(out, contains('public Employee toEmployee()'));
-        expect(out, isNot(contains('.salary(')));
+        expect(out, isNot(contains('.salary(getSalary())')));
       });
       test('fromEmployee() still accepts salary as input-only param', () {
         expect(out, contains('int salary'));
