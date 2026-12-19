@@ -4,6 +4,7 @@ import 'package:graphlink/src/parser_extensions/gl_grammar_keyword_extension.dar
 import 'package:graphlink/src/parser_extensions/gl_grammar_normalization_extension.dart';
 import 'package:graphlink/src/naming_convention.dart';
 import 'package:graphlink/src/model/gl_store.dart';
+import 'package:graphlink/src/model/gl_store_writes.dart';
 import 'package:graphlink/src/model/gl_argument.dart';
 import 'package:graphlink/src/model/gl_directive.dart';
 import 'package:graphlink/src/model/gl_fragment.dart';
@@ -274,6 +275,9 @@ class GLParser {
   final Map<GLInputDefinition, GLDocumentShape> documentShapes = {};
 
   GLStore store = mongoStore;
+
+  /// What the members of filters and patches write to [store].
+  late final GLStoreWrites storeWrites = store.writesFor(this);
 
   /// Filled by `buildDataProjections`: one entry per root field of a data operation, in the order selected.
   final Map<GLQueryDefinition, List<GLDataProjection>> dataProjections = {};
