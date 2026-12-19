@@ -362,7 +362,7 @@ class JavaDataSerializer {
 
   String _unsetOperator() => grammar.store.dialect.updateTerm(GLPatchOperator.unset).name;
 
-  String _keys(GLPatchMember member) => 'new String[] {${member.columnKeys.map(javaLiteral).join(', ')}}';
+  String _keys(GLPatchMember member) => 'new String[] {${member.columnKeys.map(serializer.codeGenUtils.literal).join(', ')}}';
 
   String _writeEdit() => serializer.codeGenUtils.createMethod(
       returnType: 'public void',
@@ -422,9 +422,9 @@ class JavaDataSerializer {
     final sortField = definition.token != sortDirectionEnumName && definition.token != popPositionEnumName;
     final type = sortField ? 'String' : 'Object';
     String literal(GLEnumValue value) {
-      if (sortField) return javaLiteral(grammar.sortPathOf(value)!);
+      if (sortField) return serializer.codeGenUtils.literal(grammar.sortPathOf(value)!);
       final order = grammar.sortOrderOf(value);
-      return javaLiteral(order != null ? dialect.sortDirection(order) : dialect.popValue(grammar.popPositionOf(value)!));
+      return serializer.codeGenUtils.literal(order != null ? dialect.sortDirection(order) : dialect.popValue(grammar.popPositionOf(value)!));
     }
     return serializer.serializeWithImport(
         definition,
@@ -507,7 +507,7 @@ class JavaDataSerializer {
       utils.createClass(className: className, statements: [
         for (final field in fields) 'private final $field;',
         for (final operation in operations)
-          'private static final $_map ${_constantName(operation)} = ${javaLiteral(grammar.commandOf(operation))};',
+          'private static final $_map ${_constantName(operation)} = ${serializer.codeGenUtils.literal(grammar.commandOf(operation))};',
         '',
         utils.createMethod(methodName: className, arguments: fields, statements: [
           for (final field in fields) 'this.${field.split(' ').last} = ${field.split(' ').last};',
@@ -788,7 +788,7 @@ class JavaDataSerializer {
         _throwIf('glChanges__.containsKey("$setOnInsert")', 'GLDbException',
             '${methodName(projection)}: setOnInsert only applies to an upsert'),
       if (operation.kind == GLOperationKind.upsert)
-        'GLDbBinder.requireInsertable(glWhere__, glChanges__, ${javaLiteral(grammar.requiredStoredPathsOf(operation.entity))}, ${serializer.stringLiteral(methodName(projection))});',
+        'GLDbBinder.requireInsertable(glWhere__, glChanges__, ${serializer.codeGenUtils.literal(grammar.requiredStoredPathsOf(operation.entity))}, ${serializer.stringLiteral(methodName(projection))});',
       'glVariables__.put("patch", glChanges__);',
     ];
   }
@@ -812,7 +812,7 @@ class JavaDataSerializer {
     final options = grammar.optionsTypeOf(projection.operation);
     if (options == null) return const [];
     return [
-      '$_map glStore__ = GLDbBinder.options(${_either('options == null', 'null', 'options.toStore()')}, ${javaLiteral(options.tieBreakers)});',
+      '$_map glStore__ = GLDbBinder.options(${_either('options == null', 'null', 'options.toStore()')}, ${serializer.codeGenUtils.literal(options.tieBreakers)});',
       'glVariables__.put("options", glStore__);',
       if (options.paging)
         serializer.codeGenUtils.ifStatement(
@@ -893,7 +893,7 @@ class JavaDataSerializer {
         }
         return [
           'List<$_map> glDocuments__ = GLDbBinder.documents(glResult__);',
-          'return $type.fromStore(${_either('glDocuments__.isEmpty()', javaLiteral(projection.operation.aggregate!.emptyRow), 'glDocuments__.get(0)')});',
+          'return $type.fromStore(${_either('glDocuments__.isEmpty()', serializer.codeGenUtils.literal(projection.operation.aggregate!.emptyRow), 'glDocuments__.get(0)')});',
         ];
       case GLOperationKind.native:
         return _decodeNative(projection, returnType);
@@ -910,17 +910,5 @@ class JavaDataSerializer {
           'return $returnType.fromJson(glDecoded__);',
         ];
     }
-  }
-
-  /// A command template as Java.
-  String javaLiteral(Object? value) {
-    if (value == null) return 'null';
-    if (value is String) return serializer.stringLiteral(value);
-    if (value is List) return 'Arrays.<Object>asList(${value.map(javaLiteral).join(', ')})';
-    if (value is Map) {
-      return 'GLDoc.of(${[for (final e in value.entries) ...[javaLiteral(e.key), javaLiteral(e.value)]].join(', ')})';
-    }
-    if (value is int && (value < -2147483648 || value > 2147483647)) return '${value}L';
-    return '$value';
   }
 }

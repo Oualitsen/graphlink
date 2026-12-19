@@ -1,5 +1,6 @@
 import 'package:graphlink/src/code_gen_utils.dart';
 import 'package:graphlink/src/extensions.dart';
+import 'package:graphlink/src/graphql_string_literal.dart';
 
 class KotlinCodeGenUtils implements CodeGenUtilsBase {
   @override
@@ -93,6 +94,20 @@ class KotlinCodeGenUtils implements CodeGenUtilsBase {
       buffer.write(block(statements));
     }
     return buffer.toString();
+  }
+
+  String stringLiteral(String decoded) =>
+      '"${escapeStringBody(decoded, quote: '"', dollar: true, control: (unit) => '\\u${unit.toRadixString(16).padLeft(4, '0')}')}"';
+
+  String literal(Object? value) {
+    if (value == null) return 'null';
+    if (value is String) return stringLiteral(value);
+    if (value == -9223372036854775808) return 'Long.MIN_VALUE';
+    if (value is List) return 'listOf<Any?>(${value.map(literal).join(', ')})';
+    if (value is Map) {
+      return 'mapOf<String, Any?>(${[for (final e in value.entries) '${literal(e.key)} to ${literal(e.value)}'].join(', ')})';
+    }
+    return '$value';
   }
 
   @override

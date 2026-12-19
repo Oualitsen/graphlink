@@ -1,6 +1,7 @@
 import 'package:graphlink/src/code_gen_utils.dart';
 import 'package:graphlink/src/constants.dart';
 import 'package:graphlink/src/extensions.dart';
+import 'package:graphlink/src/graphql_string_literal.dart';
 import 'package:graphlink/src/model/gl_type.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/model/token_info.dart';
@@ -200,6 +201,20 @@ class JavaCodeGenUtils implements CodeGenUtilsBase {
     ]));
 
     return buffer.toString();
+  }
+
+  String stringLiteral(String decoded) =>
+      '"${escapeStringBody(decoded, quote: '"', control: (unit) => '\\u${unit.toRadixString(16).padLeft(4, '0')}')}"';
+
+  String literal(Object? value) {
+    if (value == null) return 'null';
+    if (value is String) return stringLiteral(value);
+    if (value is List) return 'Arrays.<Object>asList(${value.map(literal).join(', ')})';
+    if (value is Map) {
+      return 'GLDoc.of(${[for (final e in value.entries) ...[literal(e.key), literal(e.value)]].join(', ')})';
+    }
+    if (value is int && (value < -2147483648 || value > 2147483647)) return '${value}L';
+    return '$value';
   }
 
   @override

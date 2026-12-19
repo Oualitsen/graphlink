@@ -477,17 +477,6 @@ class DartDataSerializer {
 
   String _resolverVariable(GLTypeDefinition entity) => grammar.resolverInterfaceName(entity).firstLow;
 
-  /// A Dart literal of a command template or a selection; `$` is escaped.
-  String _dartLiteral(Object? value) {
-    if (value == null) return 'null';
-    if (value is String) return _literal(value);
-    if (value is Map) {
-      return '<String, dynamic>{${value.entries.map((e) => '${_literal(e.key as String)}: ${_dartLiteral(e.value)}').join(', ')}}';
-    }
-    if (value is List) return '<dynamic>[${value.map(_dartLiteral).join(', ')}]';
-    return '$value';
-  }
-
   /// The class of the client methods for the operations of one root: queries, mutations or rows.
   String serializeOperations(String className, List<GLDataProjection> operations) {
     final entities = resolvedEntitiesOf(operations);
@@ -500,14 +489,14 @@ class DartDataSerializer {
     ];
     final body = [
       for (final operation in operations)
-        'const $_doc ${_constantName(operation)} = ${_dartLiteral(grammar.commandOf(operation))};',
+        'const $_doc ${_constantName(operation)} = ${_utils.literal(grammar.commandOf(operation))};',
       for (final operation in operations)
         for (final step in grammar.resolutionStepsOf(operation))
           if (step.call.query == null)
             'const ${_stepConstant(operation, step)} = GLSelection(<String, String?>{'
                 '${step.call.selection.entries.map((e) => '${_literal(e.key)}: ${e.value == null ? 'null' : _literal(e.value!)}').join(', ')}});'
           else
-            'const $_doc ${_stepConstant(operation, step)} = ${_dartLiteral(grammar.relationCommandOf(step.call.query!))};',
+            'const $_doc ${_stepConstant(operation, step)} = ${_utils.literal(grammar.relationCommandOf(step.call.query!))};',
       '',
       _utils.createClass(className: className, statements: [
         for (final field in fields) 'final $field;',
@@ -718,7 +707,7 @@ class DartDataSerializer {
       if (operation.rejectsSetOnInsert)
         _throwIf('glChanges__.containsKey(${_literal(setOnInsert)})', '${methodName(projection)}: setOnInsert only applies to an upsert'),
       if (operation.kind == GLOperationKind.upsert)
-        'GLDbBinder.requireInsertable(glWhere__, glChanges__, ${_dartLiteral(grammar.requiredStoredPathsOf(operation.entity))}, ${_literal(methodName(projection))});',
+        'GLDbBinder.requireInsertable(glWhere__, glChanges__, ${_utils.literal(grammar.requiredStoredPathsOf(operation.entity))}, ${_literal(methodName(projection))});',
       "glVariables__['patch'] = glChanges__;",
     ];
   }
@@ -740,7 +729,7 @@ class DartDataSerializer {
     final options = grammar.optionsTypeOf(projection.operation);
     if (options == null) return const [];
     return [
-      _utils.constDecl('glStore__', 'GLDbBinder.options(options?.toStore(), ${_dartLiteral(options.tieBreakers)})'),
+      _utils.constDecl('glStore__', 'GLDbBinder.options(options?.toStore(), ${_utils.literal(options.tieBreakers)})'),
       "glVariables__['options'] = glStore__;",
       if (options.paging) _utils.ifStatement(condition: 'GLDbBinder.noRows(glStore__)', ifBlockStatements: ['return [];']),
       if (projection.operation.aggregate?.grouped ?? false) "glVariables__['$glSortDocumentSlot'] = GLDbBinder.sortDocument(glStore__?['sort']);",
@@ -803,7 +792,7 @@ class DartDataSerializer {
         if (field.type.isList) return [_decodeAll(type!, 'GLDbBinder.documents(glResult__)')];
         return [
           _utils.constDecl('glDocuments__', 'GLDbBinder.documents(glResult__)'),
-          'return $type.fromStore(${_utils.ternaryOp(condition: 'glDocuments__.isEmpty', positiveStatement: _dartLiteral(operation.aggregate!.emptyRow), negativeStatement: 'glDocuments__.first')});',
+          'return $type.fromStore(${_utils.ternaryOp(condition: 'glDocuments__.isEmpty', positiveStatement: _utils.literal(operation.aggregate!.emptyRow), negativeStatement: 'glDocuments__.first')});',
         ];
       case GLOperationKind.native:
         final native = operation.native!;

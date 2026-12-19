@@ -362,9 +362,9 @@ class KotlinDataSerializer {
     final dialect = grammar.store.dialect;
     final sortField = definition.token != sortDirectionEnumName && definition.token != popPositionEnumName;
     String literal(GLEnumValue value) {
-      if (sortField) return kotlinLiteral(grammar.sortPathOf(value)!);
+      if (sortField) return _utils.literal(grammar.sortPathOf(value)!);
       final order = grammar.sortOrderOf(value);
-      return kotlinLiteral(order != null ? dialect.sortDirection(order) : dialect.popValue(grammar.popPositionOf(value)!));
+      return _utils.literal(order != null ? dialect.sortDirection(order) : dialect.popValue(grammar.popPositionOf(value)!));
     }
 
     return serializer.serializeWithImport(
@@ -433,7 +433,7 @@ class KotlinDataSerializer {
         for (final operation in operations) ...[..._methods(operation), ...resolving.members(operation)],
         _utils.companionObject([
           for (final operation in operations)
-            'private val ${_constantName(operation)}: $_map = ${kotlinLiteral(grammar.commandOf(operation))}',
+            'private val ${_constantName(operation)}: $_map = ${_utils.literal(grammar.commandOf(operation))}',
           for (final operation in operations) ...resolving.constants(operation),
         ]),
       ]),
@@ -627,7 +627,7 @@ class KotlinDataSerializer {
         _throwIf('glChanges__.containsKey(${_literal(setOnInsert)})', 'GLDbException',
             '${methodName(projection)}: setOnInsert only applies to an upsert'),
       if (operation.kind == GLOperationKind.upsert)
-        'GLDbBinder.requireInsertable(glWhere__, glChanges__, ${kotlinLiteral(grammar.requiredStoredPathsOf(operation.entity))}, ${_literal(methodName(projection))})',
+        'GLDbBinder.requireInsertable(glWhere__, glChanges__, ${_utils.literal(grammar.requiredStoredPathsOf(operation.entity))}, ${_literal(methodName(projection))})',
       'glVariables__["patch"] = glChanges__',
     ];
   }
@@ -655,7 +655,7 @@ class KotlinDataSerializer {
     final options = grammar.optionsTypeOf(projection.operation);
     if (options == null) return const [];
     return [
-      _utils.constDecl('glStore__', 'GLDbBinder.options(options?.toStore(), ${kotlinLiteral(options.tieBreakers)})'),
+      _utils.constDecl('glStore__', 'GLDbBinder.options(options?.toStore(), ${_utils.literal(options.tieBreakers)})'),
       'glVariables__["options"] = glStore__',
       if (options.paging) _utils.ifStatement(condition: 'GLDbBinder.noRows(glStore__)', ifBlockStatements: ['return emptyList()']),
       if (projection.operation.aggregate?.grouped ?? false)
@@ -729,7 +729,7 @@ class KotlinDataSerializer {
         if (field.type.isList) return [_decodeAll(resultType!, 'GLDbBinder.documents(glResult__)')];
         return [
           _utils.constDecl('glDocuments__', 'GLDbBinder.documents(glResult__)'),
-          'return $resultType.fromStore(${_utils.ternaryOp(condition: 'glDocuments__.isEmpty()', positiveStatement: kotlinLiteral(operation.aggregate!.emptyRow), negativeStatement: 'glDocuments__[0]')})',
+          'return $resultType.fromStore(${_utils.ternaryOp(condition: 'glDocuments__.isEmpty()', positiveStatement: _utils.literal(operation.aggregate!.emptyRow), negativeStatement: 'glDocuments__[0]')})',
         ];
       case GLOperationKind.native:
         final native = operation.native!;
@@ -745,17 +745,5 @@ class KotlinDataSerializer {
         final read = serializer.codec.fromExpr(field.type, values, scope: serializer.codec.storeScopeOf(context));
         return ['return GLStore.field("${operation.valuesPath}", $values) { $read }'];
     }
-  }
-
-  /// A command template as Kotlin.
-  String kotlinLiteral(Object? value) {
-    if (value == null) return 'null';
-    if (value is String) return _literal(value);
-    if (value == -9223372036854775808) return 'Long.MIN_VALUE';
-    if (value is List) return 'listOf<Any?>(${value.map(kotlinLiteral).join(', ')})';
-    if (value is Map) {
-      return 'mapOf<String, Any?>(${[for (final e in value.entries) '${kotlinLiteral(e.key)} to ${kotlinLiteral(e.value)}'].join(', ')})';
-    }
-    return '$value';
   }
 }

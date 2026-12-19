@@ -107,10 +107,10 @@ class KotlinDataResolverSerializer {
   List<String> constants(GLDataProjection projection) => [
         for (final step in serializer.grammar.resolutionStepsOf(projection))
           if (step.call.query == null)
-            'private val ${_constantName(projection, step)} = GLSelection(${data.kotlinLiteral(step.call.selection)})'
+            'private val ${_constantName(projection, step)} = GLSelection(${_utils.literal(step.call.selection)})'
           else
             'private val ${_constantName(projection, step)}: $_map = '
-                '${data.kotlinLiteral(serializer.grammar.relationCommandOf(step.call.query!))}',
+                '${_utils.literal(serializer.grammar.relationCommandOf(step.call.query!))}',
       ];
 
   /// The methods that fill the resolved fields of one operation.

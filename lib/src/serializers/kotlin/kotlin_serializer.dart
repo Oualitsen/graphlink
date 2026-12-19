@@ -221,8 +221,7 @@ class KotlinSerializer extends GLSerializer {
   // constants instead. A Kotlin Float literal also needs an explicit `f`
   // suffix, since a bare decimal literal defaults to Double.
   @override
-  String stringLiteral(String decoded) =>
-      '"${escapeStringBody(decoded, quote: '"', dollar: true, control: (unit) => '\\u${unit.toRadixString(16).padLeft(4, '0')}')}"';
+  String stringLiteral(String decoded) => codeGenUtils.stringLiteral(decoded);
 
   String _serializeFloatingLiteral(double value, String kotlinType) {
     final isFloat = kotlinType == 'Float';

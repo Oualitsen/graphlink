@@ -1,5 +1,6 @@
 import 'package:graphlink/src/code_gen_utils.dart';
 import 'package:graphlink/src/extensions.dart';
+import 'package:graphlink/src/graphql_string_literal.dart';
 
 class GoCodeGenUtils implements CodeGenUtilsBase {
   @override
@@ -94,6 +95,18 @@ class GoCodeGenUtils implements CodeGenUtilsBase {
     head.write('(${(arguments ?? const []).join(', ')})');
     if (returnType != null && returnType.isNotEmpty) head.write(' $returnType');
     return braces(head.toString(), statements);
+  }
+
+  String stringLiteral(String value) =>
+      '"${escapeStringBody(value, quote: '"', control: (unit) => '\\x${unit.toRadixString(16).padLeft(2, '0')}')}"';
+
+  String literal(Object? value) {
+    if (value == null) return 'nil';
+    if (value is bool || value is num) return '$value';
+    if (value is String) return stringLiteral(value);
+    if (value is List) return '[]any{${value.map(literal).join(', ')}}';
+    if (value is Map) return 'map[string]any{${value.entries.map((e) => '${stringLiteral('${e.key}')}: ${literal(e.value)}').join(', ')}}';
+    return '$value';
   }
 
   /// `name := value` (inferred) or `var name type = value`.
