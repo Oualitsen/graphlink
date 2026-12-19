@@ -484,7 +484,7 @@ class GoDataSerializer {
           if (step.call.query == null)
             'var ${_stepConstant(operation, step)} = NewGLSelection(${_selection(step.call.selection)})'
           else
-            'var ${_stepConstant(operation, step)} = ${_goLiteral(grammar.relationCommandOf(step.call.query!))}',
+            'var ${_stepConstant(operation, step)} = ${_utils.literal(grammar.relationCommandOf(step.call.query!))}',
       _utils.structDecl(className, [
         'adapter GLDbAdapter',
         if (resolves) ...[
@@ -559,23 +559,14 @@ class GoDataSerializer {
 
   /// The selected paths in their order, then their stored names.
   String _selection(Map<String, Object?> selection) =>
-      '[]string{${selection.keys.map(_literal).join(', ')}}, ${_goLiteral(selection)}';
-
-  String _goLiteral(Object? value) {
-    if (value == null) return 'nil';
-    if (value is bool || value is num) return '$value';
-    if (value is String) return _literal(value);
-    if (value is List) return '[]any{${value.map(_goLiteral).join(', ')}}';
-    if (value is Map) return '$_doc{${value.entries.map((e) => '${_literal('${e.key}')}: ${_goLiteral(e.value)}').join(', ')}}';
-    return '$value';
-  }
+      '[]string{${selection.keys.map(_literal).join(', ')}}, ${_utils.literal(selection)}';
 
   /// A native command is written by hand, where the order of keys can matter, as in a `sort`. The command and the
   /// statement of an update or delete stay maps, which is what the adapter reads.
   String _commandLiteral(GLDataProjection projection) {
     final command = grammar.commandOf(projection);
     final native = projection.operation.native;
-    if (native == null) return _goLiteral(command);
+    if (native == null) return _utils.literal(command);
     String plain(Map<Object?, Object?> map, String Function(Object? key, Object? value) member) =>
         '$_doc{${[for (final e in map.entries) '${_literal('${e.key}')}: ${member(e.key, e.value)}'].join(', ')}}';
     return plain(command, (key, value) {
@@ -586,7 +577,7 @@ class GoDataSerializer {
 
   String _orderedLiteral(Object? value) {
     if (value is List) return '[]any{${value.map(_orderedLiteral).join(', ')}}';
-    if (value is! Map) return _goLiteral(value);
+    if (value is! Map) return _utils.literal(value);
     final members = [for (final e in value.entries) MapEntry(_literal('${e.key}'), _orderedLiteral(e.value))];
     if (members.length < 2) return '$_doc{${members.map((e) => '${e.key}: ${e.value}').join(', ')}}';
     return 'glDbOrdered(${members.map((e) => '${e.key}, ${e.value}').join(', ')})';
@@ -774,7 +765,7 @@ class GoDataSerializer {
             '${projection.query.tokenInfo.token}: setOnInsert only applies to an upsert'),
       if (operation.kind == GLOperationKind.upsert)
         _utils.ifStatement(
-            condition: 'glErr__ := GLDbRequireInsertable(glWhere__, glChanges__, ${_goLiteral(grammar.requiredStoredPathsOf(operation.entity)).replaceFirst('[]any{', '[]string{')}, '
+            condition: 'glErr__ := GLDbRequireInsertable(glWhere__, glChanges__, ${_utils.literal(grammar.requiredStoredPathsOf(operation.entity)).replaceFirst('[]any{', '[]string{')}, '
                 '${_literal(projection.query.tokenInfo.token)}); glErr__ != nil',
             ifBlockStatements: ['return $zero, glErr__']),
       'glVariables__["patch"] = glChanges__',
@@ -804,7 +795,7 @@ class GoDataSerializer {
     final options = grammar.optionsTypeOf(projection.operation);
     if (options == null) return const [];
     return [
-      'glStore__, glErr__ := GLDbOptions(options.ToStore(), ${_goLiteral(options.tieBreakers)})',
+      'glStore__, glErr__ := GLDbOptions(options.ToStore(), ${_utils.literal(options.tieBreakers)})',
       _fail(zero, 'glErr__'),
       'glVariables__["options"] = glStore__',
       if (options.paging) _utils.ifStatement(condition: 'GLDbNoRows(glStore__)', ifBlockStatements: ['return $zero, nil']),
@@ -870,7 +861,7 @@ class GoDataSerializer {
         if (field.type.isList) return ['return GLDbDecodeAll(GLDbDocuments(glResult__), ${type}FromStore)'];
         return [
           _utils.constDecl('glDocuments__', 'GLDbDocuments(glResult__)'),
-          _utils.constDecl('glDocument__', '${_goLiteral(operation.aggregate!.emptyRow)}'),
+          _utils.constDecl('glDocument__', '${_utils.literal(operation.aggregate!.emptyRow)}'),
           _utils.ifStatement(condition: 'len(glDocuments__) > 0', ifBlockStatements: ['glDocument__ = glDocuments__[0]']),
           'return ${type}FromStore(glDocument__)',
         ];

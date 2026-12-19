@@ -148,8 +148,7 @@ class JavaSerializer extends GLSerializer {
   // instead. A Java float literal also needs an explicit `f` suffix, since a
   // bare decimal literal defaults to double.
   @override
-  String stringLiteral(String decoded) =>
-      '"${escapeStringBody(decoded, quote: '"', control: (unit) => '\\u${unit.toRadixString(16).padLeft(4, '0')}')}"';
+  String stringLiteral(String decoded) => codeGenUtils.stringLiteral(decoded);
 
   String _serializeFloatingLiteral(double value, String javaType) {
     final isFloat = javaType == 'Float';

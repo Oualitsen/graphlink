@@ -472,13 +472,13 @@ class PythonDataSerializer {
       if (resolves) ...['client: GraphLinkDataClient', ..._resolverParameters(entities)],
     ];
     final body = [
-      for (final operation in operations) '${_constantName(operation)}: $_doc = ${_pythonLiteral(grammar.commandOf(operation))}',
+      for (final operation in operations) '${_constantName(operation)}: $_doc = ${_utils.literal(grammar.commandOf(operation))}',
       for (final operation in operations)
         for (final step in grammar.resolutionStepsOf(operation))
           if (step.call.query == null)
-            '${_stepConstant(operation, step)} = GLSelection(${_pythonLiteral(step.call.selection)})'
+            '${_stepConstant(operation, step)} = GLSelection(${_utils.literal(step.call.selection)})'
           else
-            '${_stepConstant(operation, step)}: $_doc = ${_pythonLiteral(grammar.relationCommandOf(step.call.query!))}',
+            '${_stepConstant(operation, step)}: $_doc = ${_utils.literal(grammar.relationCommandOf(step.call.query!))}',
       '',
       '',
       _utils.createClass(className: className, statements: [
@@ -551,16 +551,6 @@ class PythonDataSerializer {
           if (resolves) 'from .graph_link_resolving import GLResolutionPath',
         ],
         typeChecking: {for (final entity in entities) grammar.resolverInterfaceName(entity)});
-  }
-
-  /// [value] as a Python literal: JSON with `None`, `True` and `False`.
-  String _pythonLiteral(Object? value) {
-    if (value == null) return 'None';
-    if (value is bool) return value ? 'True' : 'False';
-    if (value is String) return jsonEncode(value);
-    if (value is List) return '[${value.map(_pythonLiteral).join(', ')}]';
-    if (value is Map) return '{${value.entries.map((e) => '${jsonEncode(e.key)}: ${_pythonLiteral(e.value)}').join(', ')}}';
-    return '$value';
   }
 
   String methodName(GLDataProjection projection) => projection.query.tokenInfo.token.toSnakeCase();
@@ -799,7 +789,7 @@ class PythonDataSerializer {
         if (field.type.isList) return [_decodeAll(type!, 'GLDbBinder.documents(gl_result__)')];
         return [
           'gl_documents__ = GLDbBinder.documents(gl_result__)',
-          'return $type.from_store(${_utils.ternaryOp(condition: 'not gl_documents__', positiveStatement: _pythonLiteral(operation.aggregate!.emptyRow), negativeStatement: 'gl_documents__[0]')})',
+          'return $type.from_store(${_utils.ternaryOp(condition: 'not gl_documents__', positiveStatement: _utils.literal(operation.aggregate!.emptyRow), negativeStatement: 'gl_documents__[0]')})',
         ];
       case GLOperationKind.native:
         final native = operation.native!;

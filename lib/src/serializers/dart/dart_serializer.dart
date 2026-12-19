@@ -189,8 +189,7 @@ class DartSerializer extends GLSerializer {
   }
 
   @override
-  String stringLiteral(String decoded) =>
-      "'${escapeStringBody(decoded, quote: "'", dollar: true, control: (unit) => '\\x${unit.toRadixString(16).padLeft(2, '0')}')}'";
+  String stringLiteral(String decoded) => codeGenUtils.stringLiteral(decoded);
 
   String toConstructorDeclaration(GLField field) {
     if (grammar.nullableFieldsRequired || (!field.type.nullable && field.initialValue == null)) {

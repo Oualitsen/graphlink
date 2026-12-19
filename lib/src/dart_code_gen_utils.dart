@@ -1,5 +1,6 @@
 import 'package:graphlink/src/code_gen_utils.dart';
 import 'package:graphlink/src/extensions.dart';
+import 'package:graphlink/src/graphql_string_literal.dart';
 
 class DartCodeGenUtils implements CodeGenUtilsBase {
   @override
@@ -302,6 +303,19 @@ class DartCodeGenUtils implements CodeGenUtilsBase {
   /// Emits `receiver.toList()`, or `receiver?.toList()` if [nullable].
   static String toListCopy(String receiver, bool nullable) =>
       '$receiver${nullable ? '?.' : '.'}toList()';
+
+  String stringLiteral(String decoded) =>
+      "'${escapeStringBody(decoded, quote: "'", dollar: true, control: (unit) => '\\x${unit.toRadixString(16).padLeft(2, '0')}')}'";
+
+  String literal(Object? value) {
+    if (value == null) return 'null';
+    if (value is String) return stringLiteral(value);
+    if (value is Map) {
+      return '<String, dynamic>{${value.entries.map((e) => '${stringLiteral(e.key as String)}: ${literal(e.value)}').join(', ')}}';
+    }
+    if (value is List) return '<dynamic>[${value.map(literal).join(', ')}]';
+    return '$value';
+  }
 
   @override
   String interpolate(List<Object> parts) => dollarInterpolation(parts, "'");

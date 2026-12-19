@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:graphlink/src/code_gen_utils.dart';
 import 'package:graphlink/src/extensions.dart';
 
@@ -106,6 +108,15 @@ class PythonCodeGenUtils implements CodeGenUtilsBase {
     buffer.write(':\n');
     buffer.write(block(statements ?? const ['...']));
     return buffer.toString();
+  }
+
+  String literal(Object? value) {
+    if (value == null) return 'None';
+    if (value is bool) return value ? 'True' : 'False';
+    if (value is String) return jsonEncode(value);
+    if (value is List) return '[${value.map(literal).join(', ')}]';
+    if (value is Map) return '{${value.entries.map((e) => '${jsonEncode(e.key)}: ${literal(e.value)}').join(', ')}}';
+    return '$value';
   }
 
   @override

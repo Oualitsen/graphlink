@@ -129,10 +129,10 @@ class JavaDataResolverSerializer {
       final call = step.call;
       final name = '${data.methodName(projection)}_${step.name}';
       if (call.query == null) {
-        constants.add('private static final GLSelection GL_$name = new GLSelection(${data.javaLiteral(call.selection)});');
+        constants.add('private static final GLSelection GL_$name = new GLSelection(${serializer.codeGenUtils.literal(call.selection)});');
       } else {
         constants.add(
-            'private static final $_map GL_$name = ${data.javaLiteral(serializer.grammar.relationCommandOf(call.query!))};');
+            'private static final $_map GL_$name = ${serializer.codeGenUtils.literal(serializer.grammar.relationCommandOf(call.query!))};');
         methods.add(_readMethod(call, name));
       }
       final resolve = _call(step, name);

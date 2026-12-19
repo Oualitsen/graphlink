@@ -117,8 +117,7 @@ class GoSerializer extends GLSerializer {
   }
 
   @override
-  String stringLiteral(String value) =>
-      '"${escapeStringBody(value, quote: '"', control: (unit) => '\\x${unit.toRadixString(16).padLeft(2, '0')}')}"';
+  String stringLiteral(String value) => codeGenUtils.stringLiteral(value);
 
   @override
   String serializeFieldDeprecation(GLField field) {
