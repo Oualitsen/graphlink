@@ -1,5 +1,6 @@
 package dev.graphlink.data;
 
+import java.util.Arrays;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoClients;
 import com.mongodb.client.MongoDatabase;
@@ -77,7 +78,7 @@ class ColumnsTest {
         Document document = stored(id);
         assertTrue(document.keySet().stream().noneMatch(key -> key.startsWith("rn_")));
         assertFalse(document.containsKey("ward_bed_number"));
-        Booking read = client.queries.findBookings(new BookingFilter().id(id)).get(0);
+        Booking read = client.queries.findBookings(BookingFilter.builder().id(id).build()).get(0);
         assertNull(read.getNurse());
         assertNull(read.getWard().getBed());
         assertEquals("W1", read.getWard().getCode());
@@ -86,7 +87,7 @@ class ColumnsTest {
     @Test
     void readsTheColumnsBack() {
         String id = client.mutations.createBooking(booking("a", "W1", 2, 7, NurseInput.builder().name("Ann").build()));
-        Booking read = client.queries.findBookings(new BookingFilter().id(id)).get(0);
+        Booking read = client.queries.findBookings(BookingFilter.builder().id(id).build()).get(0);
         assertEquals(Integer.valueOf(2), read.getWard().getFloor());
         assertEquals(7, read.getWard().getBed().getNumber());
         assertEquals("Ann", read.getNurse().getName());
@@ -97,16 +98,16 @@ class ColumnsTest {
     void filtersOnTheColumns() {
         client.mutations.createBooking(booking("a", "W1", 2, 7, NurseInput.builder().name("Ann").build()));
         client.mutations.createBooking(booking("b", "W2", 3, 8, null));
-        assertEquals(1, client.queries.findBookings(new BookingFilter().ward(new WardFilter().code("W2"))).size());
-        assertEquals("a", client.queries.findBookings(new BookingFilter().nurse(new NurseFilter().name("Ann"))).get(0).getLabel());
-        assertEquals("b", client.queries.findBookings(new BookingFilter().ward(new WardFilter().bed(new BedFilter().number(8)))).get(0).getLabel());
+        assertEquals(1, client.queries.findBookings(BookingFilter.builder().ward(WardFilter.builder().code("W2").build()).build()).size());
+        assertEquals("a", client.queries.findBookings(BookingFilter.builder().nurse(NurseFilter.builder().name("Ann").build()).build()).get(0).getLabel());
+        assertEquals("b", client.queries.findBookings(BookingFilter.builder().ward(WardFilter.builder().bed(BedFilter.builder().number(8).build()).build()).build()).get(0).getLabel());
     }
 
     @Test
     void patchesTheColumns() {
         String id = client.mutations.createBooking(booking("a", "W1", 2, 7, null));
-        client.mutations.updateBookings(new BookingFilter().id(id),
-                new BookingPatch().ward(new WardPatch().floor(5).bed(new BedPatch(9))).nurse(new NursePatch("Joy").shift("day")));
+        client.mutations.updateBookings(BookingFilter.builder().id(id).build(),
+                BookingPatch.builder().ward(WardPatch.builder().floor(5).bed(new BedPatch(9)).build()).nurse(NursePatch.builder().name("Joy").shift("day").build()).build());
         Document document = stored(id);
         assertEquals(5, document.get("ward_floor"));
         assertEquals(9, document.get("ward_bed_number"));
@@ -118,16 +119,16 @@ class ColumnsTest {
     void replacesTheColumns() {
         String id = client.mutations.createBooking(booking("a", "W1", 2, 7,
                 NurseInput.builder().name("Ann").shift("night").build()));
-        client.mutations.replaceBookings(new BookingFilter().id(id), new BookingReplace()
+        client.mutations.replaceBookings(BookingFilter.builder().id(id).build(), BookingReplace.builder()
                 .ward(WardInput.builder().code("W9").build())
-                .nurse(NurseInput.builder().name("Joy").build()));
+                .nurse(NurseInput.builder().name("Joy").build()).build());
         Document document = stored(id);
         assertEquals("W9", document.get("ward_c"));
         assertFalse(document.containsKey("ward_floor"));
         assertFalse(document.containsKey("ward_bed_number"));
         assertEquals("Joy", document.get("rn_name"));
         assertFalse(document.containsKey("rn_shift"));
-        Booking found = client.queries.findBookings(new BookingFilter().id(id)).get(0);
+        Booking found = client.queries.findBookings(BookingFilter.builder().id(id).build()).get(0);
         assertNull(found.getWard().getBed());
         assertEquals("Joy", found.getNurse().getName());
     }
@@ -136,54 +137,54 @@ class ColumnsTest {
     void unsetsTheColumns() {
         String id = client.mutations.createBooking(booking("a", "W1", 2, 7,
                 NurseInput.builder().name("Ann").shift("night").build()));
-        client.mutations.updateBookings(new BookingFilter().id(id), new BookingPatch().nurseUpdate(new GlNurseUpdate().unset(true)));
+        client.mutations.updateBookings(BookingFilter.builder().id(id).build(), BookingPatch.builder().nurseUpdate(GlNurseUpdate.builder().unset(true).build()).build());
         Document document = stored(id);
         assertFalse(document.containsKey("rn_name"));
         assertFalse(document.containsKey("rn_shift"));
         assertEquals("W1", document.get("ward_c"));
-        assertNull(client.queries.findBookings(new BookingFilter().id(id)).get(0).getNurse());
+        assertNull(client.queries.findBookings(BookingFilter.builder().id(id).build()).get(0).getNurse());
     }
 
     @Test
     void setsEmptiesAndUnsetsAListOfEmbeddedDocuments() {
         String id = client.mutations.createBooking(booking("a", "W1", 2, 7, null));
-        client.mutations.replaceBookings(new BookingFilter().id(id), new BookingReplace().stays(java.util.Arrays.asList(
-                StayInput.builder().room("1").nights(2).build(), StayInput.builder().room("2").build())));
-        assertEquals(2, client.queries.findBookings(new BookingFilter().id(id)).get(0).getStays().size());
+        client.mutations.replaceBookings(BookingFilter.builder().id(id).build(), BookingReplace.builder().stays(java.util.Arrays.asList(
+                StayInput.builder().room("1").nights(2).build(), StayInput.builder().room("2").build())).build());
+        assertEquals(2, client.queries.findBookings(BookingFilter.builder().id(id).build()).get(0).getStays().size());
 
-        client.mutations.replaceBookings(new BookingFilter().id(id),
-                new BookingReplace().stays(java.util.Collections.<StayInput>emptyList()));
-        assertEquals(0, client.queries.findBookings(new BookingFilter().id(id)).get(0).getStays().size());
+        client.mutations.replaceBookings(BookingFilter.builder().id(id).build(),
+                BookingReplace.builder().stays(java.util.Collections.<StayInput>emptyList()).build());
+        assertEquals(0, client.queries.findBookings(BookingFilter.builder().id(id).build()).get(0).getStays().size());
         assertTrue(stored(id).containsKey("stays"));
 
-        client.mutations.updateBookings(new BookingFilter().id(id), new BookingPatch().staysUpdate(new GlStayInputListUpdate().unset(true)));
+        client.mutations.updateBookings(BookingFilter.builder().id(id).build(), BookingPatch.builder().staysUpdate(GlStayInputListUpdate.builder().unset(true).build()).build());
         assertFalse(stored(id).containsKey("stays"));
-        assertNull(client.queries.findBookings(new BookingFilter().id(id)).get(0).getStays());
+        assertNull(client.queries.findBookings(BookingFilter.builder().id(id).build()).get(0).getStays());
     }
 
     @Test
     void changesAListOfEmbeddedDocumentsElementByElement() {
         String id = client.mutations.createBooking(booking("a", "W1", 2, 7, null));
-        BookingFilter only = new BookingFilter().id(id);
+        BookingFilter only = BookingFilter.builder().id(id).build();
         StayInput one = StayInput.builder().room("1").nights(2).build();
         StayInput two = StayInput.builder().room("2").build();
         StayInput three = StayInput.builder().room("3").nights(1).build();
-        client.mutations.updateBookings(only, new BookingPatch().staysUpdate(new GlStayInputListUpdate().push(one)));
-        client.mutations.updateBookings(only, new BookingPatch().staysUpdate(new GlStayInputListUpdate().pushAll(java.util.Arrays.asList(two, three))));
+        client.mutations.updateBookings(only, BookingPatch.builder().staysUpdate(GlStayInputListUpdate.builder().push(one).build()).build());
+        client.mutations.updateBookings(only, BookingPatch.builder().staysUpdate(GlStayInputListUpdate.builder().pushAll(java.util.Arrays.asList(two, three)).build()).build());
         assertEquals(java.util.Arrays.asList("1", "2", "3"), rooms(id));
 
-        client.mutations.updateBookings(only, new BookingPatch().staysUpdate(new GlStayInputListUpdate().pop(GlPopFrom.FIRST)));
+        client.mutations.updateBookings(only, BookingPatch.builder().staysUpdate(GlStayInputListUpdate.builder().pop(GlPopFrom.FIRST).build()).build());
         assertEquals(java.util.Arrays.asList("2", "3"), rooms(id));
 
-        client.mutations.updateBookings(only, new BookingPatch().staysUpdate(new GlStayInputListUpdate().pull(new StayFilter().nights(1))));
+        client.mutations.updateBookings(only, BookingPatch.builder().staysUpdate(GlStayInputListUpdate.builder().pull(StayFilter.builder().nights(1).build()).build()).build());
         assertEquals(java.util.Arrays.asList("2"), rooms(id));
 
-        client.mutations.updateBookings(only, new BookingPatch().staysUpdate(new GlStayInputListUpdate().pullAll(java.util.Arrays.asList(two))));
+        client.mutations.updateBookings(only, BookingPatch.builder().staysUpdate(GlStayInputListUpdate.builder().pullAll(java.util.Arrays.asList(two)).build()).build());
         assertEquals(0, rooms(id).size());
     }
 
     private List<String> rooms(String id) {
-        return client.queries.findBookings(new BookingFilter().id(id)).get(0).getStays().stream()
+        return client.queries.findBookings(BookingFilter.builder().id(id).build()).get(0).getStays().stream()
                 .map(dev.graphlink.data.complex.types.Stay::getRoom).collect(Collectors.toList());
     }
 

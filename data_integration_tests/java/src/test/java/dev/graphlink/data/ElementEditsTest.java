@@ -58,11 +58,15 @@ class ElementEditsTest {
     }
 
     private OrderFilter theOrder() {
-        return new OrderFilter().id(orderId);
+        return OrderFilter.builder().id(orderId).build();
+    }
+
+    private static OrderPatch.Builder editing(LineFilter filter, LinePatch patch) {
+        return OrderPatch.builder().linesUpdate(GlLineInputListRequiredUpdate.builder().update(new GlLineEdit(filter, patch)).build());
     }
 
     private static OrderPatch edit(LineFilter filter, LinePatch patch) {
-        return new OrderPatch().linesUpdate(new GlLineInputListRequiredUpdate().update(new GlLineEdit(filter, patch)));
+        return editing(filter, patch).build();
     }
 
     private GlUpdateResult update(OrderPatch patch) {
@@ -80,20 +84,20 @@ class ElementEditsTest {
 
     @Test
     void changesOneMatchingElement() {
-        GlUpdateResult result = update(edit(new LineFilter().sku("B2"), new LinePatch().qty(9)));
+        GlUpdateResult result = update(edit(LineFilter.builder().sku("B2").build(), LinePatch.builder().qty(9).build()));
         assertEquals(1, result.getModified());
         assertEquals(Arrays.<Object>asList(1, 9, 3), field("qty"));
     }
 
     @Test
     void changesEveryMatchingElement() {
-        update(edit(new LineFilter().sku("A1"), new LinePatch().qty(9)));
+        update(edit(LineFilter.builder().sku("A1").build(), LinePatch.builder().qty(9).build()));
         assertEquals(Arrays.<Object>asList(9, 5, 9), field("qty"));
     }
 
     @Test
     void changesNothingWhenNoElementMatches() {
-        GlUpdateResult result = update(edit(new LineFilter().sku("ZZ"), new LinePatch().qty(9)));
+        GlUpdateResult result = update(edit(LineFilter.builder().sku("ZZ").build(), LinePatch.builder().qty(9).build()));
         assertEquals(1, result.getMatched());
         assertEquals(0, result.getModified());
         assertEquals(Arrays.<Object>asList(1, 5, 3), field("qty"));
@@ -101,36 +105,36 @@ class ElementEditsTest {
 
     @Test
     void changesEveryElement() {
-        update(new OrderPatch().linesUpdate(new GlLineInputListRequiredUpdate().updateAll(new LinePatch().qty(7))));
+        update(OrderPatch.builder().linesUpdate(GlLineInputListRequiredUpdate.builder().updateAll(LinePatch.builder().qty(7).build()).build()).build());
         assertEquals(Arrays.<Object>asList(7, 7, 7), field("qty"));
     }
 
     @Test
     void changesTheParentAndItsElementsInOneWrite() {
-        update(edit(new LineFilter().sku("B2"), new LinePatch().qty(2)).state(OrderState.PAID));
+        update(editing(LineFilter.builder().sku("B2").build(), LinePatch.builder().qty(2).build()).state(OrderState.PAID).build());
         assertEquals(Arrays.<Object>asList(1, 2, 3), field("qty"));
         assertEquals("PAID", database.getCollection("orders").find().first().getString("state"));
     }
 
     @Test
     void incrementsAnElement() {
-        update(edit(new LineFilter().sku("B2"),
-                new LinePatch().priceUpdate(new GlBigDecimalRequiredUpdate().inc("1.50"))));
+        update(edit(LineFilter.builder().sku("B2").build(),
+                LinePatch.builder().priceUpdate(GlBigDecimalRequiredUpdate.builder().inc("1.50").build()).build()));
         assertEquals(Arrays.asList("10.00", "21.50", "30.00"),
                 field("price").stream().map(Object::toString).collect(Collectors.toList()));
     }
 
     @Test
     void theElementFilterTakesOperatorsAndLogic() {
-        update(edit(new LineFilter().qtyFilter(new GlIntFilter().gt(2)), new LinePatch().qty(0)));
+        update(edit(LineFilter.builder().qtyFilter(GlIntFilter.builder().gt(2).build()).build(), LinePatch.builder().qty(0).build()));
         assertEquals(Arrays.<Object>asList(1, 0, 0), field("qty"));
-        update(edit(new LineFilter().or(new LineFilter().sku("B2"), new LineFilter().qty(1)), new LinePatch().qty(8)));
+        update(edit(LineFilter.builder().or(Arrays.asList(LineFilter.builder().sku("B2").build(), LineFilter.builder().qty(1).build())).build(), LinePatch.builder().qty(8).build()));
         assertEquals(Arrays.<Object>asList(8, 8, 0), field("qty"));
     }
 
     @Test
     void findAndModifyTakesAnElementEdit() {
-        Order order = client.mutations.updateOrder(theOrder(), edit(new LineFilter().sku("B2"), new LinePatch().qty(6)));
+        Order order = client.mutations.updateOrder(theOrder(), edit(LineFilter.builder().sku("B2").build(), LinePatch.builder().qty(6).build()));
         assertEquals(6, order.getLines().get(1).getQty());
     }
 
@@ -138,14 +142,12 @@ class ElementEditsTest {
     void editsNestAndUseStoredNames() {
         String id = client.mutations.createBooking(BookingInput.builder().label("a")
                 .ward(WardInput.builder().code("W1").build()).build());
-        client.mutations.updateBookings(new BookingFilter().id(id), new BookingPatch().stays(
-                StayInput.builder().room("r1").guests(Arrays.asList(guest("ann", 30), guest("bob", 40))).build(),
-                StayInput.builder().room("r2").guests(Arrays.asList(guest("ann", 50))).build()));
+        client.mutations.updateBookings(BookingFilter.builder().id(id).build(), BookingPatch.builder().stays(Arrays.asList(StayInput.builder().room("r1").guests(Arrays.asList(guest("ann", 30), guest("bob", 40))).build(), StayInput.builder().room("r2").guests(Arrays.asList(guest("ann", 50))).build())).build());
 
-        client.mutations.updateBookings(new BookingFilter().id(id), new BookingPatch().staysUpdate(
-                new GlStayInputListUpdate().update(new GlStayEdit(new StayFilter().room("r1"),
-                        new StayPatch().guestsUpdate(new GlGuestInputListUpdate().update(
-                                new GlGuestEdit(new GuestFilter().name("ann"), new GuestPatch().name("amy").age(31))))))));
+        client.mutations.updateBookings(BookingFilter.builder().id(id).build(), BookingPatch.builder().staysUpdate(
+                GlStayInputListUpdate.builder().update(new GlStayEdit(StayFilter.builder().room("r1").build(),
+                        StayPatch.builder().guestsUpdate(GlGuestInputListUpdate.builder().update(
+                                new GlGuestEdit(GuestFilter.builder().name("ann").build(), GuestPatch.builder().name("amy").age(31).build())).build()).build())).build()).build());
 
         List<Document> stays = database.getCollection("bookings").find().first().getList("stays", Document.class);
         assertEquals(new Document("n", "amy").append("age", 31), stays.get(0).getList("guests", Document.class).get(0));
@@ -165,28 +167,28 @@ class ElementEditsTest {
 
     @Test
     void anEmptyElementFilterIsRefused() {
-        refused("element filter of 'lines' is empty", edit(new LineFilter(), new LinePatch().qty(9)));
+        refused("element filter of 'lines' is empty", edit(LineFilter.builder().build(), LinePatch.builder().qty(9).build()));
     }
 
     @Test
     void anEmptyElementPatchIsRefused() {
-        refused("element patch of 'lines' changes nothing", edit(new LineFilter().sku("A1"), new LinePatch()));
+        refused("element patch of 'lines' changes nothing", edit(LineFilter.builder().sku("A1").build(), LinePatch.builder().build()));
     }
 
     @Test
     void oneOperatorPerList() {
-        GlLineEdit changed = new GlLineEdit(new LineFilter().sku("A1"), new LinePatch().qty(9));
-        refused("changes 'lines' twice", new OrderPatch()
-                .linesUpdate(new GlLineInputListRequiredUpdate().push(line("C3", 1, "1.00")).update(changed)));
+        GlLineEdit changed = new GlLineEdit(LineFilter.builder().sku("A1").build(), LinePatch.builder().qty(9).build());
+        refused("changes 'lines' twice", OrderPatch.builder()
+                .linesUpdate(GlLineInputListRequiredUpdate.builder().push(line("C3", 1, "1.00")).update(changed).build()).build());
         refused("changes 'lines' twice",
-                new OrderPatch().linesUpdate(new GlLineInputListRequiredUpdate().update(changed))
-                        .lines(line("C3", 1, "1.00")));
+                OrderPatch.builder().linesUpdate(GlLineInputListRequiredUpdate.builder().update(changed).build())
+                        .lines(Arrays.asList(line("C3", 1, "1.00"))).build());
     }
 
     @Test
     void setOnInsertCannotChangeAnElement() {
-        refused("setOnInsert cannot change an element", edit(new LineFilter().sku("A1"),
-                new LinePatch().qtyUpdate(new GlIntRequiredUpdate().setOnInsert(1))));
+        refused("setOnInsert cannot change an element", edit(LineFilter.builder().sku("A1").build(),
+                LinePatch.builder().qtyUpdate(GlIntRequiredUpdate.builder().setOnInsert(1).build()).build()));
     }
 
     @Test
@@ -200,15 +202,15 @@ class ElementEditsTest {
                 new Document("_id", 4).append("owner", "o").append("status", "NEW")
                         .append("lines", Arrays.asList(stored("A1", 3)))));
 
-        GlUpdateResult all = client.mutations.updateBaskets(new BasketFilter().owner("o"), new BasketPatch().status("DONE")
-                .linesUpdate(new GlLineInputListUpdate().updateAll(new LinePatch().qty(7))));
+        GlUpdateResult all = client.mutations.updateBaskets(BasketFilter.builder().owner("o").build(), BasketPatch.builder().status("DONE")
+                .linesUpdate(GlLineInputListUpdate.builder().updateAll(LinePatch.builder().qty(7).build()).build()).build());
         assertEquals(2, all.getMatched());
         assertEquals(2, all.getModified());
         assertEquals(Arrays.asList(Arrays.asList(7, 7), null, null, Arrays.asList(7)), basketQuantities(baskets));
         assertEquals(Arrays.asList("DONE", "NEW", "NEW", "DONE"), baskets.find().map(b -> b.getString("status")).into(new java.util.ArrayList<>()));
 
-        GlUpdateResult some = client.mutations.updateBaskets(new BasketFilter().owner("o"), new BasketPatch()
-                .linesUpdate(new GlLineInputListUpdate().update(new GlLineEdit(new LineFilter().sku("A1"), new LinePatch().qty(1)))));
+        GlUpdateResult some = client.mutations.updateBaskets(BasketFilter.builder().owner("o").build(), BasketPatch.builder()
+                .linesUpdate(GlLineInputListUpdate.builder().update(new GlLineEdit(LineFilter.builder().sku("A1").build(), LinePatch.builder().qty(1).build())).build()).build());
         assertEquals(2, some.getMatched());
         assertEquals(2, some.getModified());
         assertEquals(Arrays.asList(Arrays.asList(1, 7), null, null, Arrays.asList(1)), basketQuantities(baskets));
@@ -217,7 +219,7 @@ class ElementEditsTest {
     @Test
     void anUpsertRefusesAnElementEdit() {
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () -> client.mutations.saveBaskets(
-                new BasketFilter().owner("o"), new BasketPatch().linesUpdate(new GlLineInputListUpdate().updateAll(new LinePatch().qty(7)))));
+                BasketFilter.builder().owner("o").build(), BasketPatch.builder().linesUpdate(GlLineInputListUpdate.builder().updateAll(LinePatch.builder().qty(7).build()).build()).build()));
         assertTrue(error.getMessage().contains("saveBaskets: an element edit cannot be inserted; use an update for 'lines'"), error.getMessage());
         assertEquals(0, database.getCollection("baskets").countDocuments());
     }

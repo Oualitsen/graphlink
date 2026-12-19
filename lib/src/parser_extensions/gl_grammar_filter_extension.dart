@@ -109,6 +109,18 @@ extension GLGrammarFilterExtension on GLParser {
 
   GLGeoFilterOperator? geoFilterOperatorOf(GLField field) => geoFilterOperators[field];
 
+  /// A comparison type whose members are geospatial operators (`GLPointFilter`).
+  bool isGeoComparisonType(GLInputDefinition input) =>
+      input.fields.isNotEmpty && input.fields.every((f) => geoFilterOperators.containsKey(f));
+
+  /// The geospatial operator a generated companion input holds operands for, if it is one.
+  GLGeoFilterOperator? geoCompanionOperatorOf(GLInputDefinition input) => geoCompanionOperators[input];
+
+  /// Whether [input] is a geo comparison or companion generated for a GeoJSON (type-level) geometry.
+  bool isGeoJsonComparison(GLInputDefinition input) => geoComparisonIsGeoJson[input] ?? false;
+
+  bool isGeoJsonCompanion(GLInputDefinition input) => geoCompanionIsGeoJson[input] ?? false;
+
   /// The member of the same comparison type that [member] only means something with, if any.
   GLField? requiredMemberOf(GLInputDefinition input, GLField member) {
     if (filterOperators[member] != GLFilterOperator.regexOptions) return null;
@@ -150,10 +162,13 @@ extension GLGrammarFilterExtension on GLParser {
 
     final entityField = target.getFieldByName(field.name.token) ?? fail('no such field on ${target.token}');
     if (isResolved(entityField)) fail('a resolved field cannot be filtered');
-    if (isGeoField(entityField)) {
-      if (field.type is! GLListType ||
-          listDepthOf(field.type) != listDepthOf(entityField.type) ||
-          field.type.firstType.token != entityField.type.firstType.token) {
+    if (isGeoValueField(entityField)) {
+      final matches = isGeoField(entityField)
+          ? field.type is GLListType &&
+              listDepthOf(field.type) == listDepthOf(entityField.type) &&
+              field.type.firstType.token == entityField.type.firstType.token
+          : field.type.token == entityField.type.token;
+      if (!matches) {
         fail('declare the whole geometry value of ${target.token}.${entityField.name.token}');
       }
       return entityField;
@@ -210,7 +225,7 @@ extension GLGrammarFilterExtension on GLParser {
     for (final entry in fields.entries) {
       final field = entry.key;
       final entityField = entry.value;
-      if (isGeoField(entityField)) {
+      if (isGeoValueField(entityField)) {
         _expandGeoField(field, entityField, add);
         continue;
       }
@@ -244,8 +259,8 @@ extension GLGrammarFilterExtension on GLParser {
   void _expandGeoField(GLField field, GLField entityField, GLField Function(GLField, GLFilterMember) add) {
     final storedName = storedNameOf(entityField);
     add(field, GLFilterMember(GLFilterMemberKind.equality, entityField: entityField, storedName: storedName));
-    if (!_hasOperatorMember(field, entityField)) return;
-    final kind = geoKindOfField(entityField);
+    if (!field.type.nullable) return;
+    final kind = geoKindOfValueField(entityField);
     if (kind != GLGeometryKind.point) {
       throw ParseException('${field.name.token}: geo filtering of ${kind?.name ?? 'this shape'} is not supported yet',
           info: field.name);
@@ -261,21 +276,37 @@ extension GLGrammarFilterExtension on GLParser {
   }
 
   GLInputDefinition _geoComparisonType(GLField entityField, GLField usedBy) {
-    final name = _geoFilterTypeName(geoKindOfField(entityField)!);
+    final geoJson = isGeoFieldType(entityField);
+    final kind = geoKindOfValueField(entityField)!;
+    final name = _geoFilterTypeName(kind);
     final existing = inputs[name];
-    if (existing != null && generatedComparisonTypes.contains(existing)) return existing;
+    if (existing != null && generatedComparisonTypes.contains(existing)) {
+      if (geoComparisonIsGeoJson[existing] != geoJson) {
+        throw ParseException("'$name' is generated for both legacy and GeoJSON ${kind.name} — filter the same "
+            'geometry kind in one form only', info: usedBy.name);
+      }
+      return existing;
+    }
     if (getTokenByKey(name) != null) {
       throw ParseException("'$name' is the name of a generated type", info: getTokenByKey(name)!.tokenInfo);
     }
-    const operators = [
-      GLGeoFilterOperator.near,
-      GLGeoFilterOperator.withinBox,
-      GLGeoFilterOperator.withinPolygon,
-      GLGeoFilterOperator.withinCircle,
-    ];
+    final operators = geoJson
+        ? const [
+            GLGeoFilterOperator.near,
+            GLGeoFilterOperator.nearSphere,
+            GLGeoFilterOperator.within,
+            GLGeoFilterOperator.intersects,
+          ]
+        : const [
+            GLGeoFilterOperator.near,
+            GLGeoFilterOperator.withinBox,
+            GLGeoFilterOperator.withinPolygon,
+            GLGeoFilterOperator.withinCircle,
+          ];
     final fields = [
       for (final operator in operators)
-        _member(TokenInfo.ofString(operator.memberName), _named(_geoCompanion(operator, entityField.type, usedBy).token)),
+        _member(TokenInfo.ofString(operator.memberName),
+            _named(_geoCompanion(operator, entityField.type, usedBy, geoJson).token)),
     ];
     for (var i = 0; i < fields.length; i++) {
       geoFilterOperators[fields[i]] = operators[i];
@@ -283,13 +314,19 @@ extension GLGrammarFilterExtension on GLParser {
     final input = GLInputDefinition(
         directives: [], name: usedBy.name.ofNewName(name), declaredName: name, fields: fields, extension: false);
     generatedComparisonTypes.add(input);
+    geoComparisonIsGeoJson[input] = geoJson;
     return inputs[name] = input;
   }
 
-  GLInputDefinition _geoCompanion(GLGeoFilterOperator operator, GLType geometry, GLField usedBy) {
+  GLInputDefinition _geoCompanion(GLGeoFilterOperator operator, GLType geometry, GLField usedBy, bool geoJson) {
     final name = 'GL${operator.memberName[0].toUpperCase()}${operator.memberName.substring(1)}';
     final existing = inputs[name];
-    if (existing != null && generatedComparisonTypes.contains(existing)) return existing;
+    if (existing != null && generatedComparisonTypes.contains(existing)) {
+      if (geoCompanionIsGeoJson[existing] != geoJson) {
+        throw ParseException("'$name' is generated for both legacy and GeoJSON geometry", info: usedBy.name);
+      }
+      return existing;
+    }
     if (getTokenByKey(name) != null) {
       throw ParseException("'$name' is the name of a generated type", info: getTokenByKey(name)!.tokenInfo);
     }
@@ -298,6 +335,8 @@ extension GLGrammarFilterExtension on GLParser {
     final input = GLInputDefinition(
         directives: [], name: usedBy.name.ofNewName(name), declaredName: name, fields: fields, extension: false);
     generatedComparisonTypes.add(input);
+    geoCompanionOperators[input] = operator;
+    geoCompanionIsGeoJson[input] = geoJson;
     return inputs[name] = input;
   }
 
@@ -324,7 +363,16 @@ extension GLGrammarFilterExtension on GLParser {
         _member(TokenInfo.ofString('radius'), _named('Float', nullable: false)),
       ];
     }
-    throw ParseException('${operator.name} is a GeoJSON operator, not generated for legacy pairs');
+    if (operator == GLGeoFilterOperator.nearSphere) {
+      return [
+        _member(TokenInfo.ofString('center'), point),
+        _member(TokenInfo.ofString('maxDistance'), _named('Float')),
+      ];
+    }
+    if (operator == GLGeoFilterOperator.within || operator == GLGeoFilterOperator.intersects) {
+      return [_member(TokenInfo.ofString('geometry'), point)];
+    }
+    throw ParseException('${operator.name} is not a generated geo operator');
   }
 
   bool _mergesValue(String valueType) =>

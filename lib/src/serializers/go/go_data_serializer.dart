@@ -13,6 +13,7 @@ import 'package:graphlink/src/model/reserved_words.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_data_projection_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_geo_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_native_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_patch_extension.dart';
@@ -51,9 +52,6 @@ class GoDataSerializer {
   String fileName(String name) => '${serializer.fileStem(name)}.go';
 
   String _file(List<String> blocks) => serializer.assembleFile(blocks.join('\n\n'));
-
-  String _struct(GLInputDefinition input) =>
-      _utils.structDecl(input.codeName, [for (final f in input.fields) '${f.codeName} ${serializer.serializeType(f.type)}']);
 
   String _method(String receiver, String name, List<String> arguments, String returnType, List<String> statements) =>
       _utils.createMethod(receiver: receiver, methodName: name, arguments: arguments, returnType: returnType, statements: statements);
@@ -104,34 +102,67 @@ class GoDataSerializer {
 
   // ── Filters ─────────────────────────────────────────────────────────────────
 
-  String serializeFilter(GLInputDefinition input) {
+  /// The methods the plain input path adds to [input]: what a filter, a patch or a document stores.
+  List<String> inputMethods(GLInputDefinition input) {
+    final kind = grammar.dataInputKindOf(input);
+    if (kind == null) return documentMethods(input);
     final name = input.codeName;
-    if (grammar.generatedComparisonTypes.contains(input)) {
-      return _file([
-        _struct(input),
-        _method('v *$name', 'ToStore', ['tag $_tagFunction'], '($_doc, error)', [
-          _utils.ifStatement(condition: 'v == nil', ifBlockStatements: ['return nil, nil']),
-          _utils.constDecl('operators', '$_doc{}'),
-          for (final f in input.fields) ..._requirement(input, f),
-          for (final f in input.fields) _operator(f),
-          _utils.ifStatement(condition: 'len(operators) == 0', ifBlockStatements: ['return nil, nil']),
-          'return operators, nil',
-        ]),
-      ]);
+    switch (kind) {
+      case GLDataInputKind.geoCompanion:
+        return [_geoCompanionToStore(input)];
+      case GLDataInputKind.geoComparison:
+        return [
+          _method('v *$name', 'ToStore', [], '($_doc, error)', [
+            _utils.ifStatement(condition: 'v == nil', ifBlockStatements: ['return nil, nil']),
+            _utils.constDecl('operators', '$_doc{}'),
+            for (final f in input.fields) _geoOperatorMerge(f),
+            _utils.ifStatement(condition: 'len(operators) == 0', ifBlockStatements: ['return nil, nil']),
+            'return operators, nil',
+          ]),
+        ];
+      case GLDataInputKind.comparison:
+        return [
+          _method('v *$name', 'ToStore', ['tag $_tagFunction'], '($_doc, error)', [
+            _utils.ifStatement(condition: 'v == nil', ifBlockStatements: ['return nil, nil']),
+            _utils.constDecl('operators', '$_doc{}'),
+            for (final f in input.fields) ..._requirement(input, f),
+            for (final f in input.fields) _operator(f),
+            _utils.ifStatement(condition: 'len(operators) == 0', ifBlockStatements: ['return nil, nil']),
+            'return operators, nil',
+          ]),
+        ];
+      case GLDataInputKind.filter:
+        return [
+          _method('v $name', 'ToStore', [], '($_doc, error)', ['return v.ToStoreAt("")']),
+          _method('v $name', 'ToStoreAt', ['prefix string'], '($_doc, error)', [
+            _utils.constDecl('query', 'NewGLQuery()'),
+            'v.WriteTo(query, prefix)',
+            'return query.ToMap()',
+          ]),
+          _method('v $name', 'WriteTo', ['query *GLQuery', 'prefix string'], '', [
+            for (final f in input.fields)
+              if (grammar.filterMemberOf(f)!.kind != GLFilterMemberKind.operators) _write(input, f),
+          ]),
+        ];
+      case GLDataInputKind.edit:
+        return [_writeEdit(input)];
+      case GLDataInputKind.update:
+        return [
+          _method('v *$name', 'WriteTo', ['update *GLUpdate', 'key string', 'tag $_tagFunction'], '', [
+            _utils.ifStatement(condition: 'v == nil', ifBlockStatements: ['return']),
+            for (final f in input.fields) _updateOperator(input, f),
+          ]),
+        ];
+      case GLDataInputKind.patch:
+        return [
+          _method('v $name', 'ToStore', [], '($_doc, error)', [
+            _utils.constDecl('update', 'NewGLUpdate()'),
+            'v.WriteTo(update, "")',
+            'return update.ToMap()',
+          ]),
+          _method('v $name', 'WriteTo', ['update *GLUpdate', 'prefix string'], '', [for (final f in input.fields) _patchMember(f)]),
+        ];
     }
-    return _file([
-      _struct(input),
-      _method('v $name', 'ToStore', [], '($_doc, error)', ['return v.ToStoreAt("")']),
-      _method('v $name', 'ToStoreAt', ['prefix string'], '($_doc, error)', [
-        _utils.constDecl('query', 'NewGLQuery()'),
-        'v.WriteTo(query, prefix)',
-        'return query.ToMap()',
-      ]),
-      _method('v $name', 'WriteTo', ['query *GLQuery', 'prefix string'], '', [
-        for (final f in input.fields)
-          if (grammar.filterMemberOf(f)!.kind != GLFilterMemberKind.operators) _write(input, f),
-      ]),
-    ]);
   }
 
   List<String> _requirement(GLInputDefinition input, GLField field) {
@@ -154,6 +185,14 @@ class GoDataSerializer {
             grammar.filterMemberOf(f)!.kind == GLFilterMemberKind.operators &&
             grammar.filterMemberOf(f)!.entityField == member.entityField);
         final value = 'query.Value(${_encoder(field.type, field: member.entityField)}($name))';
+        if (grammar.isGeoValueField(member.entityField!)) {
+          if (operators.isEmpty) return 'query.Field($key, $value, nil)';
+          final other = _member(operators.single);
+          return _utils.ifStatement(
+              condition: '$other != nil',
+              ifBlockStatements: ['query.Field($key, nil, query.Doc($other.ToStore()))'],
+              elseBlockStatements: ['query.Field($key, $value, nil)']);
+        }
         final ops = operators.isEmpty ? 'nil' : 'query.Doc(${_member(operators.single)}.ToStore(${_tagger(member.entityField!)}))';
         return 'query.Field($key, $value, $ops)';
       case GLFilterMemberKind.nested:
@@ -214,6 +253,64 @@ class GoDataSerializer {
     return _ifPresent(type, name, [statement]);
   }
 
+  String _geoCompanionToStore(GLInputDefinition input) => _method('v *${input.codeName}', 'ToStore',
+      [], '($_doc, error)', _geoFragment(input, grammar.geoCompanionOperatorOf(input)!));
+
+  String _geoOperatorMerge(GLField field) {
+    final name = _member(field);
+    return _utils.ifStatement(condition: '$name != nil', ifBlockStatements: [
+      'fragment, err := $name.ToStore()',
+      _utils.ifStatement(condition: 'err != nil', ifBlockStatements: ['return nil, err']),
+      _utils.forEachLoop(variable: 'k, v', iterable: 'fragment', statements: ['operators[k] = v']),
+    ]);
+  }
+
+  String _geoEncode(GLField field) => '${_encoder(field.type, field: field)}(${_member(field)})';
+
+  String _geoEncoded(String encoded, String success) => _utils.ifStatement(
+      condition: 'value, err := $encoded; err != nil',
+      ifBlockStatements: ['return nil, err'],
+      elseBlockStatements: [success]);
+
+  List<String> _geoFragment(GLInputDefinition input, GLGeoFilterOperator operator) {
+    final dialect = grammar.store.dialect;
+    final key = _literal(dialect.geoOperatorKey(operator));
+    final shape = dialect.geoWithinShape(operator);
+    final fields = input.fields.toList();
+    if (shape == null && grammar.isGeoJsonCompanion(input)) {
+      return [
+        _utils.constDecl('geometry', '$_doc{}'),
+        _geoEncoded(_geoEncode(fields.first), 'geometry[${_literal(r'$geometry')}] = value'),
+        for (final f in fields.skip(1))
+          _ifPresent(f.type, _member(f),
+              [_geoEncoded(_geoEncode(f), 'geometry[${_literal('\$${f.name.token}')}] = value')]),
+        'return $_doc{$key: geometry}, nil',
+      ];
+    }
+    if (shape == null) {
+      return [
+        _utils.constDecl('operators', '$_doc{}'),
+        _geoEncoded(_geoEncode(fields.first), 'operators[$key] = value'),
+        for (final f in fields.skip(1))
+          _ifPresent(f.type, _member(f),
+              [_geoEncoded(_geoEncode(f), 'operators[${_literal('\$${f.name.token}')}] = value')]),
+        'return operators, nil',
+      ];
+    }
+    if (fields.length == 1) {
+      return [
+        _utils.constDecl('operators', '$_doc{}'),
+        _geoEncoded(_geoEncode(fields.single), 'operators[$key] = $_doc{${_literal(shape)}: value}'),
+        'return operators, nil',
+      ];
+    }
+    return [
+      _utils.constDecl('operand', '[]any{}'),
+      for (final f in fields) _geoEncoded(_geoEncode(f), 'operand = append(operand, value)'),
+      'return $_doc{$key: $_doc{${_literal(shape)}: operand}}, nil',
+    ];
+  }
+
   // ── Documents ───────────────────────────────────────────────────────────────
 
   /// `ToStore` of an input an insert takes; empty for the other inputs. A nil member is left out of the document.
@@ -240,29 +337,6 @@ class GoDataSerializer {
   }
 
   // ── Patches ─────────────────────────────────────────────────────────────────
-
-  String serializePatch(GLInputDefinition input) {
-    final name = input.codeName;
-    if (grammar.generatedEditTypes.contains(input)) return _file([_struct(input), _writeEdit(input)]);
-    if (grammar.generatedUpdateTypes.containsKey(input)) {
-      return _file([
-        _struct(input),
-        _method('v *$name', 'WriteTo', ['update *GLUpdate', 'key string', 'tag $_tagFunction'], '', [
-          _utils.ifStatement(condition: 'v == nil', ifBlockStatements: ['return']),
-          for (final f in input.fields) _updateOperator(input, f),
-        ]),
-      ]);
-    }
-    return _file([
-      _struct(input),
-      _method('v $name', 'ToStore', [], '($_doc, error)', [
-        _utils.constDecl('update', 'NewGLUpdate()'),
-        'v.WriteTo(update, "")',
-        'return update.ToMap()',
-      ]),
-      _method('v $name', 'WriteTo', ['update *GLUpdate', 'prefix string'], '', [for (final f in input.fields) _patchMember(f)]),
-    ]);
-  }
 
   String _writeEdit(GLInputDefinition input) {
     final filter = _member(input.getFieldByName('filter')!);

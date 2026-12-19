@@ -1,5 +1,6 @@
 import 'package:graphlink/src/serializers/kotlin/kotlin_data_serializer.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_geo_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/serializers/gl_mapping_serializer.dart';
 import 'package:graphlink/src/serializers/code_generation_mode.dart';
@@ -243,7 +244,7 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
     if (emitsToJson(def)) instanceMethods.add(_generateToJson(fields, def));
     if (emitsFromJson(def)) companionMethods.add(_generateFromJson(fields, def.codeName, def));
 
-    instanceMethods.addAll(KotlinDataSerializer(this).documentMethods(def));
+    instanceMethods.addAll(KotlinDataSerializer(this).inputMethods(def));
     instanceMethods.addAll(generateMappingMethods(def));
 
     if (!inputsAsDataClass) {
@@ -376,12 +377,22 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
       instanceMethods.add('${toJsonPrefix}${_generateToJson(fields, def)}');
     }
     if (emitsFromJson(def)) companionMethods.add(_generateFromJson(fields, def.codeName, def));
-    if (grammar.isStoreType(def)) {
+    if (!grammar.isGeoType(def) && grammar.isStoreType(def)) {
       def.addImport('$importPrefix.client.GLStore');
       def.addImport('$importPrefix.client.GLDbException');
       inStoreForm(() {
         instanceMethods.add(_generateToJson(fields.where((f) => !grammar.isResolved(f)).toList(), def));
         companionMethods.add(_generateFromJson(fields, def.codeName, def));
+      });
+    }
+    if (grammar.isGeoType(def)) {
+      def.addImport('$importPrefix.client.GLStore');
+      def.addImport('$importPrefix.client.GLDbException');
+      inStoreForm(() {
+        final coordinates = def.fields.single;
+        final typeName = grammar.geoJsonTypeName(grammar.geoKindOfType(def)!);
+        instanceMethods.add(_geoJsonToStore(coordinates, typeName));
+        companionMethods.add(_generateFromJson([coordinates], def.codeName, def));
       });
     }
 
@@ -562,6 +573,14 @@ class KotlinSerializer extends GLSerializer with JsonExpressions {
   }
 
   // ── toJson ──────────────────────────────────────────────────────────────────
+
+  String _geoJsonToStore(GLField coordinates, String typeName) {
+    final entries = [
+      '"type" to "$typeName"',
+      forField(coordinates, () => '"${wireKeyOf(coordinates)}" to ${toJsonExpr(coordinates.type, coordinates.codeName)}'),
+    ];
+    return 'fun toStore(): $_mapType = ${codeGenUtils.constructorCall('mapOf', entries)}';
+  }
 
   String _generateToJson(List<GLField> fields, GLToken context) {
     final typeName = !storing && context is GLTypeDefinition ? context.jsonTypeName : null;

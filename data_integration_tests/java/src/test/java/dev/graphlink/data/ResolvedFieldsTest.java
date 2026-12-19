@@ -94,7 +94,7 @@ class ResolvedFieldsTest {
         @Override
         public Map<String, List<OrderRow>> orders(GLDbContext context, List<String> keys) {
             calls.add("orders " + keys.size() + " " + context.selection.storePaths());
-            return context.rows.findOrders(new OrderFilter().userIdFilter(new GlidFilter().in(keys))).stream()
+            return context.rows.findOrders(OrderFilter.builder().userIdFilter(GlidFilter.builder().in(keys).build()).build()).stream()
                     .collect(Collectors.groupingBy(OrderRow::getUserId));
         }
 
@@ -134,7 +134,7 @@ class ResolvedFieldsTest {
         @Override
         public Map<String, UserRow> user(GLDbContext context, List<String> keys) {
             calls.add("user " + keys.size());
-            return context.rows.findUsers(new UserFilter().idFilter(new GlidFilter().in(keys))).stream()
+            return context.rows.findUsers(UserFilter.builder().idFilter(GlidFilter.builder().in(keys).build()).build()).stream()
                     .collect(Collectors.toMap(UserRow::getId, u -> u));
         }
     }
@@ -181,24 +181,24 @@ class ResolvedFieldsTest {
 
     @Test
     void doesNotAskForNoDocuments() {
-        assertTrue(client.queries.userOrders(new UserFilter().name("nobody")).isEmpty());
-        assertNull(client.queries.findUser(new UserFilter().name("nobody")));
+        assertTrue(client.queries.userOrders(UserFilter.builder().name("nobody").build()).isEmpty());
+        assertNull(client.queries.findUser(UserFilter.builder().name("nobody").build()));
         assertTrue(calls.isEmpty());
     }
 
     @Test
     void resolvesAWholeEntityAndTheDocumentOfAWrite() {
-        User user = client.queries.findUser(new UserFilter().name("ann"));
+        User user = client.queries.findUser(UserFilter.builder().name("ann").build());
         assertEquals("secret", user.getPassword());
         assertEquals(2, user.getOrders().size());
         calls.clear();
-        assertEquals("anna", client.mutations.renameUser(new UserFilter().id(ann), new UserPatch().name("anna")).getName());
+        assertEquals("anna", client.mutations.renameUser(UserFilter.builder().id(ann).build(), UserPatch.builder().name("anna").build()).getName());
         assertFalse(calls.isEmpty());
     }
 
     @Test
     void neverStoresAResolvedField() {
-        User user = client.queries.findUser(new UserFilter().id(ann));
+        User user = client.queries.findUser(UserFilter.builder().id(ann).build());
         assertFalse(user.toStore().containsKey("password"));
         assertFalse(user.toStore().containsKey("orders"));
         assertEquals("ann", database.getCollection("users").find(new Document("_id", new ObjectId(ann))).first()

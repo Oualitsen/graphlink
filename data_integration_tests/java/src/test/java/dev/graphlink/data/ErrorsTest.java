@@ -1,5 +1,6 @@
 package dev.graphlink.data;
 
+import java.util.Arrays;
 import com.mongodb.MongoException;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoClients;
@@ -74,7 +75,7 @@ class ErrorsTest {
     @Test
     void aRefusedArgumentIsInvalidArgument() {
         GLDbException emptied = assertThrows(GLDbException.class,
-                () -> users.mutations.banUsers(new UserFilter(), new UserPatch().name("x")));
+                () -> users.mutations.banUsers(UserFilter.builder().build(), UserPatch.builder().name("x").build()));
         assertEquals(GLDbErrorKind.INVALID_ARGUMENT, emptied.getKind());
         GLDbException bad = assertThrows(GLDbException.class, () -> GLStore.oid("not an id"));
         assertEquals(GLDbErrorKind.INVALID_ARGUMENT, bad.getKind());
@@ -110,15 +111,15 @@ class ErrorsTest {
         String id = complex.mutations.createOrder(OrderInput.builder().customerId("65f100000000000000000001")
                 .createdAt("2026-01-01T10:00:00Z").state(OrderState.DRAFT)
                 .lines(Collections.singletonList(LineInput.builder().sku("A1").qty(1).price("10.00").build())).build());
-        OrderPatch emptyElementPatch = new OrderPatch().linesUpdate(
-                new GlLineInputListRequiredUpdate().update(new GlLineEdit(new LineFilter().sku("A1"), new LinePatch())));
+        OrderPatch emptyElementPatch = OrderPatch.builder().linesUpdate(
+                GlLineInputListRequiredUpdate.builder().update(new GlLineEdit(LineFilter.builder().sku("A1").build(), LinePatch.builder().build())).build()).build();
         dev.graphlink.data.complex.client.GLDbException emptyPatch = assertThrows(
                 dev.graphlink.data.complex.client.GLDbException.class,
-                () -> complex.mutations.updateOrders(new OrderFilter().id(id), emptyElementPatch));
+                () -> complex.mutations.updateOrders(OrderFilter.builder().id(id).build(), emptyElementPatch));
         assertEquals(dev.graphlink.data.complex.client.GLDbErrorKind.INVALID_ARGUMENT, emptyPatch.getKind());
 
         database.getCollection("users").insertMany(java.util.Arrays.asList(new Document(), new Document()));
-        GLDbException twoResults = assertThrows(GLDbException.class, () -> users.queries.findUser(new UserFilter()));
+        GLDbException twoResults = assertThrows(GLDbException.class, () -> users.queries.findUser(UserFilter.builder().build()));
         assertEquals(GLDbErrorKind.DECODE, twoResults.getKind());
     }
 
@@ -180,7 +181,7 @@ class ErrorsTest {
     void aDuplicateKeyOnAnUpdateIsDuplicateKey() {
         seedTaken();
         GLDbException error = assertThrows(GLDbException.class,
-                () -> users.mutations.banUsers(new UserFilter().name("ann"), new UserPatch().name("bob")));
+                () -> users.mutations.banUsers(UserFilter.builder().name("ann").build(), UserPatch.builder().name("bob").build()));
         assertEquals(GLDbErrorKind.DUPLICATE_KEY, error.getKind());
     }
 
@@ -188,22 +189,22 @@ class ErrorsTest {
     void aDuplicateKeyOnFindOneAndUpdateIsDuplicateKey() {
         seedTaken();
         GLDbException error = assertThrows(GLDbException.class,
-                () -> users.mutations.renameUser(new UserFilter().name("ann"), new UserPatch().name("bob")));
+                () -> users.mutations.renameUser(UserFilter.builder().name("ann").build(), UserPatch.builder().name("bob").build()));
         assertEquals(GLDbErrorKind.DUPLICATE_KEY, error.getKind());
     }
 
     @Test
     void aRefusedFindOneAndUpdateThrows() {
         seedTaken();
-        GLDbException error = assertThrows(GLDbException.class, () -> users.mutations.renameUser(new UserFilter().name("bob"),
-                new UserPatch().ageUpdate(new dev.graphlink.data.users.inputs.GlFloatUpdate().inc(1.0))));
+        GLDbException error = assertThrows(GLDbException.class, () -> users.mutations.renameUser(UserFilter.builder().name("bob").build(),
+                UserPatch.builder().ageUpdate(dev.graphlink.data.users.inputs.GlFloatUpdate.builder().inc(1.0).build()).build()));
         assertEquals(GLDbErrorKind.DATABASE, error.getKind());
     }
 
     @Test
     void aRefusedCountIsDatabase() {
         GLDbException error = assertThrows(GLDbException.class, () -> users.queries.countUsers(
-                new UserFilter().nameFilter(new dev.graphlink.data.users.inputs.GlStringFilter().regex("("))));
+                UserFilter.builder().nameFilter(dev.graphlink.data.users.inputs.GlStringFilter.builder().regex("(").build()).build()));
         assertEquals(GLDbErrorKind.DATABASE, error.getKind());
     }
 
@@ -219,7 +220,7 @@ class ErrorsTest {
     @Test
     void aRefusedFindIsDatabase() {
         GLDbException error = assertThrows(GLDbException.class, () -> users.queries.findUsers(
-                new UserFilter().nameFilter(new dev.graphlink.data.users.inputs.GlStringFilter().regex("(")), null));
+                UserFilter.builder().nameFilter(dev.graphlink.data.users.inputs.GlStringFilter.builder().regex("(").build()).build(), null));
         assertEquals(GLDbErrorKind.DATABASE, error.getKind());
     }
 }

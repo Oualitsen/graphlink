@@ -114,7 +114,7 @@ class HardeningTest {
     @Test
     void sortsBySeveralFieldsInCallOrder() {
         users.insertOne(raw("bob").append("age", 99.0));
-        List<User> found = client.queries.findUsers(new UserFilter().name("bob"), new GLFindUsersOptions()
+        List<User> found = client.queries.findUsers(UserFilter.builder().name("bob").build(), new GLFindUsersOptions()
                 .sort(GlUserSortField.NAME, GlSortDirection.ASC).sort(GlUserSortField.AGE, GlSortDirection.DESC));
         assertEquals(Arrays.asList(99.0, 25.0), found.stream().map(User::getAge).collect(Collectors.toList()));
     }
@@ -123,24 +123,24 @@ class HardeningTest {
 
     @Test
     void anEmptyEmbeddedFilterIsNoCondition() {
-        assertEquals(Arrays.asList("ann", "bob", "joe"), names(new UserFilter().address(new AddressFilter())));
-        assertEquals(Arrays.asList("ann", "bob", "joe"), names(new UserFilter().address(new AddressFilter().city(null))));
+        assertEquals(Arrays.asList("ann", "bob", "joe"), names(UserFilter.builder().address(AddressFilter.builder().build()).build()));
+        assertEquals(Arrays.asList("ann", "bob", "joe"), names(UserFilter.builder().address(AddressFilter.builder().city(null).build()).build()));
         assertThrows(IllegalArgumentException.class,
-                () -> client.mutations.deleteUsers(new UserFilter().address(new AddressFilter())));
+                () -> client.mutations.deleteUsers(UserFilter.builder().address(AddressFilter.builder().build()).build()));
     }
 
     @Test
     void anEmptyOperatorFilterIsNoCondition() {
-        assertEquals(Arrays.asList("ann", "bob", "joe"), names(new UserFilter().nameFilter(new GlStringFilter())));
+        assertEquals(Arrays.asList("ann", "bob", "joe"), names(UserFilter.builder().nameFilter(GlStringFilter.builder().build()).build()));
         assertThrows(IllegalArgumentException.class,
-                () -> client.mutations.deleteUsers(new UserFilter().nameFilter(new GlStringFilter())));
+                () -> client.mutations.deleteUsers(UserFilter.builder().nameFilter(GlStringFilter.builder().build()).build()));
     }
 
     @Test
     void anEmptyStringIsAValueNotAMissingCondition() {
         users.insertOne(raw(""));
-        assertEquals(Collections.singletonList(""), names(new UserFilter().name("")));
-        assertEquals(1L, client.mutations.deleteUsers(new UserFilter().name("")).getDeleted());
+        assertEquals(Collections.singletonList(""), names(UserFilter.builder().name("").build()));
+        assertEquals(1L, client.mutations.deleteUsers(UserFilter.builder().name("").build()).getDeleted());
         assertEquals(3L, client.queries.countUsers(null));
     }
 
@@ -148,16 +148,16 @@ class HardeningTest {
     void valuesThatLookLikeOperatorsAreCompared() {
         users.insertOne(raw("$gt"));
         users.insertOne(raw("a.b"));
-        assertEquals(Collections.singletonList("$gt"), names(new UserFilter().name("$gt")));
-        assertEquals(Collections.singletonList("a.b"), names(new UserFilter().nameFilter(new GlStringFilter().in("a.b"))));
-        client.mutations.banUsers(new UserFilter().name("$gt"), new UserPatch().name("$set"));
-        assertEquals(Collections.singletonList("$set"), names(new UserFilter().name("$set")));
+        assertEquals(Collections.singletonList("$gt"), names(UserFilter.builder().name("$gt").build()));
+        assertEquals(Collections.singletonList("a.b"), names(UserFilter.builder().nameFilter(GlStringFilter.builder().in(Arrays.asList("a.b")).build()).build()));
+        client.mutations.banUsers(UserFilter.builder().name("$gt").build(), UserPatch.builder().name("$set").build());
+        assertEquals(Collections.singletonList("$set"), names(UserFilter.builder().name("$set").build()));
     }
 
     @Test
     void regexOptionsWithoutARegexAreRefusedBeforeTheDatabase() {
         assertThrows(IllegalArgumentException.class,
-                () -> names(new UserFilter().nameFilter(new GlStringFilter().regexOptions("i"))));
+                () -> names(UserFilter.builder().nameFilter(GlStringFilter.builder().regexOptions("i").build()).build()));
     }
 
     // Documents written by other programs
@@ -165,7 +165,7 @@ class HardeningTest {
     @Test
     void readsAnExplicitNullLikeAMissingField() {
         users.insertOne(raw("nil").append("age", null).append("address", null));
-        User nil = client.queries.findUser(new UserFilter().name("nil"));
+        User nil = client.queries.findUser(UserFilter.builder().name("nil").build());
         assertNull(nil.getAge());
         assertNull(nil.getAddress());
     }
@@ -173,29 +173,29 @@ class HardeningTest {
     @Test
     void isNullAlsoFindsAnExplicitNull() {
         users.insertOne(raw("nil").append("age", null));
-        assertTrue(names(new UserFilter().ageFilter(new dev.graphlink.data.users.inputs.GlFloatFilter().isNull(true)))
+        assertTrue(names(UserFilter.builder().ageFilter(dev.graphlink.data.users.inputs.GlFloatFilter.builder().isNull(true).build()).build())
                 .contains("nil"));
     }
 
     @Test
     void ignoresFieldsTheSchemaDoesNotDeclare() {
         users.insertOne(raw("old").append("legacy", new Document("x", 1)).append("address", new Document("city", "Nice").append("street", "x")));
-        assertEquals("Nice", client.queries.findUser(new UserFilter().name("old")).getAddress().getCity());
+        assertEquals("Nice", client.queries.findUser(UserFilter.builder().name("old").build()).getAddress().getCity());
     }
 
     @Test
     void readsAFloatStoredAsAnInteger() {
         users.insertOne(raw("int").append("age", 30));
         users.insertOne(raw("long").append("age", 31L));
-        assertEquals(30.0, client.queries.findUser(new UserFilter().name("int")).getAge());
-        assertEquals(31.0, client.queries.findUser(new UserFilter().name("long")).getAge());
+        assertEquals(30.0, client.queries.findUser(UserFilter.builder().name("int").build()).getAge());
+        assertEquals(31.0, client.queries.findUser(UserFilter.builder().name("long").build()).getAge());
     }
 
     @Test
     void aValueOfTheWrongTypeNamesTheField() {
         users.insertOne(raw("typed").append("user_name", 42).append("status", "ACTIVE"));
         RuntimeException error = assertThrows(RuntimeException.class,
-                () -> client.queries.findUsers(new UserFilter().statusFilter(null)));
+                () -> client.queries.findUsers(UserFilter.builder().statusFilter(null).build()));
         assertTrue(String.valueOf(error.getMessage()).contains("name"), String.valueOf(error));
     }
 
@@ -203,7 +203,7 @@ class HardeningTest {
     void aMissingRequiredFieldNamesTheField() {
         users.insertOne(new Document("user_name", "broken").append("tags", Collections.emptyList()).append("createdAt", new Date(0)));
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
-                () -> client.queries.findUser(new UserFilter().name("broken")));
+                () -> client.queries.findUser(UserFilter.builder().name("broken").build()));
         assertTrue(error.getMessage().contains("status"), error.getMessage());
     }
 
@@ -211,7 +211,7 @@ class HardeningTest {
     void anUnknownEnumValueNamesTheValue() {
         users.insertOne(raw("enum").append("status", "DELETED"));
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
-                () -> client.queries.findUser(new UserFilter().name("enum")));
+                () -> client.queries.findUser(UserFilter.builder().name("enum").build()));
         assertTrue(error.getMessage().contains("DELETED"), error.getMessage());
     }
 
@@ -221,14 +221,14 @@ class HardeningTest {
     void writesADateWithAnOffsetAsTheSameInstant() {
         String id = client.mutations.createUser(UserInput.builder().name("zed").status(UserStatus.TRIAL)
                 .tags(Collections.<String>emptyList()).createdAt("2026-04-01T12:00:00+02:00").build());
-        assertEquals("2026-04-01T10:00:00Z", client.queries.findUser(new UserFilter().id(id)).getCreatedAt());
+        assertEquals("2026-04-01T10:00:00Z", client.queries.findUser(UserFilter.builder().id(id).build()).getCreatedAt());
     }
 
     @Test
     void keepsTheMillisecondsOfADate() {
         String id = client.mutations.createUser(UserInput.builder().name("zed").status(UserStatus.TRIAL)
                 .tags(Collections.<String>emptyList()).createdAt("2026-04-01T10:00:00.123Z").build());
-        assertEquals("2026-04-01T10:00:00.123Z", client.queries.findUser(new UserFilter().id(id)).getCreatedAt());
+        assertEquals("2026-04-01T10:00:00.123Z", client.queries.findUser(UserFilter.builder().id(id).build()).getCreatedAt());
     }
 
     @Test
@@ -254,30 +254,30 @@ class HardeningTest {
     @Test
     void readsADateBefore1970() {
         users.insertOne(raw("old").append("createdAt", Date.from(java.time.Instant.parse("1969-07-20T20:17:00Z"))));
-        assertEquals("1969-07-20T20:17:00Z", client.queries.findUser(new UserFilter().name("old")).getCreatedAt());
+        assertEquals("1969-07-20T20:17:00Z", client.queries.findUser(UserFilter.builder().name("old").build()).getCreatedAt());
     }
 
     // Ids
 
     @Test
     void aMalformedIdIsRefused() {
-        assertThrows(IllegalArgumentException.class, () -> client.queries.findUser(new UserFilter().id("not-an-id")));
+        assertThrows(IllegalArgumentException.class, () -> client.queries.findUser(UserFilter.builder().id("not-an-id").build()));
     }
 
     @Test
     void upsertsWithTheIdOfTheFilter() {
         String id = new ObjectId().toHexString();
-        GlUpsertResult result = client.mutations.saveUser(new UserFilter().id(id), new UserPatch().name("zed")
-                .status(UserStatus.TRIAL).createdAtUpdate(new GlDateTimeRequiredUpdate().setOnInsert("2026-04-01T10:00:00Z"))
-                .tagsUpdate(new GlStringListRequiredUpdate().setOnInsert("new")));
+        GlUpsertResult result = client.mutations.saveUser(UserFilter.builder().id(id).build(), UserPatch.builder().name("zed")
+                .status(UserStatus.TRIAL).createdAtUpdate(GlDateTimeRequiredUpdate.builder().setOnInsert("2026-04-01T10:00:00Z").build())
+                .tagsUpdate(GlStringListRequiredUpdate.builder().setOnInsert(Arrays.asList("new")).build()).build());
         assertEquals(id, result.getUpsertedId());
-        assertEquals("zed", client.queries.findUser(new UserFilter().id(id)).getName());
+        assertEquals("zed", client.queries.findUser(UserFilter.builder().id(id).build()).getName());
     }
 
     @Test
     void anUpsertThatInsertsADocumentItCannotReadBackIsRefused() {
         assertThrows(IllegalArgumentException.class,
-                () -> client.mutations.saveUser(new UserFilter().name("zed"), new UserPatch().name("zed")));
+                () -> client.mutations.saveUser(UserFilter.builder().name("zed").build(), UserPatch.builder().name("zed").build()));
         assertEquals(3L, client.queries.countUsers(null));
     }
 
@@ -300,13 +300,13 @@ class HardeningTest {
 
     @Test
     void popReturnsNullWhenNothingMatches() {
-        assertNull(client.mutations.popUser(new UserFilter().name("nobody")));
+        assertNull(client.mutations.popUser(UserFilter.builder().name("nobody").build()));
         assertEquals(3L, client.queries.countUsers(null));
     }
 
     @Test
     void renamingToTheSameValueStillReturnsTheDocument() {
-        User bob = client.mutations.renameUser(new UserFilter().id(BOB), new UserPatch().name("bob"));
+        User bob = client.mutations.renameUser(UserFilter.builder().id(BOB).build(), UserPatch.builder().name("bob").build());
         assertNotNull(bob);
         assertEquals("bob", bob.getName());
     }
@@ -320,20 +320,20 @@ class HardeningTest {
     @Test
     void isNullCombinesWithNe() {
         seedNames();
-        assertEquals(Collections.singletonList("ann"), names(new UserFilter().nameFilter(new GlStringFilter().ne("bob").isNull(false))));
+        assertEquals(Collections.singletonList("ann"), names(UserFilter.builder().nameFilter(GlStringFilter.builder().ne("bob").isNull(false).build()).build()));
     }
 
     @Test
     void isNullCombinesWithEq() {
         seedNames();
-        assertEquals(Collections.emptyList(), names(new UserFilter().nameFilter(new GlStringFilter().eq("bob").isNull(true))));
+        assertEquals(Collections.emptyList(), names(UserFilter.builder().nameFilter(GlStringFilter.builder().eq("bob").isNull(true).build()).build()));
     }
 
     @Test
     void anUpdateWithIsNullAndNeLeavesTheExcludedDocument() {
         seedNames();
-        client.mutations.banUsers(new UserFilter().nameFilter(new GlStringFilter().ne("bob").isNull(false)),
-                new UserPatch().status(UserStatus.BANNED));
-        assertEquals(Collections.singletonList("ann"), names(new UserFilter().status(UserStatus.BANNED)));
+        client.mutations.banUsers(UserFilter.builder().nameFilter(GlStringFilter.builder().ne("bob").isNull(false).build()).build(),
+                UserPatch.builder().status(UserStatus.BANNED).build());
+        assertEquals(Collections.singletonList("ann"), names(UserFilter.builder().status(UserStatus.BANNED).build()));
     }
 }

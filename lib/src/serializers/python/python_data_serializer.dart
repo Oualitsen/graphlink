@@ -13,6 +13,7 @@ import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_data_projection_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_geo_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_native_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_patch_extension.dart';
@@ -111,16 +112,6 @@ class PythonDataSerializer {
     ].join('\n');
   }
 
-  String _model(GLInputDefinition input, List<String> methods) => _module(
-      _utils.createClass(className: input.codeName, baseClassNames: ['GraphLinkModel'], statements: [
-        // pydantic ignores unknown arguments, which would silently drop a condition or a change.
-        'model_config = ConfigDict(extra="forbid")',
-        '',
-        ...input.fields.map(serializer.fieldDeclaration),
-        for (final method in methods) ...['', method],
-      ]),
-      own: input.codeName);
-
   String _method(String name, List<String> arguments, String returnType, List<String> statements) =>
       _utils.createMethod(methodName: name, arguments: ['self', ...arguments], returnType: returnType, statements: statements);
 
@@ -129,28 +120,59 @@ class PythonDataSerializer {
   String _ifPresent(String name, List<String> statements) =>
       _utils.ifStatement(condition: '$name is not None', ifBlockStatements: statements);
 
-  String serializeFilter(GLInputDefinition input) {
-    if (grammar.generatedComparisonTypes.contains(input)) {
-      return _model(input, [
-        _method('to_store', ['tag: $_tagFunction'], 'Optional[$_doc]', [
-          'operators: $_doc = {}',
-          for (final f in input.fields) ..._requirement(input, f),
-          for (final f in input.fields) _operator(input, f),
-          'return ${_either('operators', 'operators', 'None')}',
-        ]),
-      ]);
+  /// The methods the plain input path adds to [input]: what a filter, a patch or a document stores.
+  List<String> inputMethods(GLInputDefinition input) {
+    final kind = grammar.dataInputKindOf(input);
+    if (kind == null) return documentMethods(input);
+    switch (kind) {
+      case GLDataInputKind.geoCompanion:
+        return [_method('to_store', [], _doc, _geoFragment(input, grammar.geoCompanionOperatorOf(input)!))];
+      case GLDataInputKind.geoComparison:
+        return [
+          _method('to_store', [], 'Optional[$_doc]', [
+            'operators: $_doc = {}',
+            for (final f in input.fields) _geoOperatorMerge(input, f),
+            'return ${_either('operators', 'operators', 'None')}',
+          ]),
+        ];
+      case GLDataInputKind.comparison:
+        return [
+          _method('to_store', ['tag: $_tagFunction'], 'Optional[$_doc]', [
+            'operators: $_doc = {}',
+            for (final f in input.fields) ..._requirement(input, f),
+            for (final f in input.fields) _operator(input, f),
+            'return ${_either('operators', 'operators', 'None')}',
+          ]),
+        ];
+      case GLDataInputKind.filter:
+        return [
+          _method('to_store', ['prefix: str = ""'], _doc, [
+            'query = GLQuery()',
+            'self.write_to(query, prefix)',
+            'return query.to_map()',
+          ]),
+          _method('write_to', ['query: GLQuery', 'prefix: str'], 'None', [
+            for (final f in input.fields)
+              if (grammar.filterMemberOf(f)!.kind != GLFilterMemberKind.operators) _write(input, f),
+          ]),
+        ];
+      case GLDataInputKind.edit:
+        return [_writeEdit(input)];
+      case GLDataInputKind.update:
+        return [
+          _method('write_to', ['update: GLUpdate', 'key: str', 'tag: $_tagFunction'], 'None',
+              [for (final f in input.fields) _updateOperator(input, f)]),
+        ];
+      case GLDataInputKind.patch:
+        return [
+          _method('to_store', [], _doc, [
+            'update = GLUpdate()',
+            'self.write_to(update, "")',
+            'return update.to_map()',
+          ]),
+          _method('write_to', ['update: GLUpdate', 'prefix: str'], 'None', [for (final f in input.fields) _patchMember(input, f)]),
+        ];
     }
-    return _model(input, [
-      _method('to_store', ['prefix: str = ""'], _doc, [
-        'query = GLQuery()',
-        'self.write_to(query, prefix)',
-        'return query.to_map()',
-      ]),
-      _method('write_to', ['query: GLQuery', 'prefix: str'], 'None', [
-        for (final f in input.fields)
-          if (grammar.filterMemberOf(f)!.kind != GLFilterMemberKind.operators) _write(input, f),
-      ]),
-    ]);
   }
 
   List<String> _requirement(GLInputDefinition input, GLField field) {
@@ -182,6 +204,10 @@ class PythonDataSerializer {
         }
         if (operators.isEmpty) return 'query.field($key, $value, None)';
         final other = _member(operators.single);
+        if (grammar.isGeoValueField(member.entityField!)) {
+          final encoded = '$other.to_store()';
+          return 'query.field($key, ${_either('$other is not None', 'None', value)}, ${_utils.nullSafe(other, encoded, true)})';
+        }
         final encoded = '$other.to_store(${_tagger(member.entityField!)})';
         return 'query.field($key, $value, ${_utils.nullSafe(other, encoded, true)})';
       case GLFilterMemberKind.nested:
@@ -234,6 +260,42 @@ class PythonDataSerializer {
     return _ifPresent(name, ['operators[$key] = $value']);
   }
 
+  /// A member of a geo comparison type: merge the companion's fragment into the operators document.
+  String _geoOperatorMerge(GLInputDefinition input, GLField field) {
+    final name = _member(field);
+    return _ifPresent(name, ['operators.update($name.to_store())']);
+  }
+
+  String _geoOperand(GLInputDefinition input, GLField field) => _stored(input, field, field.type, _member(field));
+
+  /// The fragment a geo companion produces: the operator key and its operand.
+  List<String> _geoFragment(GLInputDefinition input, GLGeoFilterOperator operator) {
+    final dialect = grammar.store.dialect;
+    final key = _literal(dialect.geoOperatorKey(operator));
+    final shape = dialect.geoWithinShape(operator);
+    final fields = input.fields.toList();
+    if (shape == null && grammar.isGeoJsonCompanion(input)) {
+      return [
+        'geometry: $_doc = {${_literal(r'$geometry')}: ${_geoOperand(input, fields.first)}}',
+        for (final f in fields.skip(1))
+          _ifPresent(_member(f), ['geometry[${_literal('\$${f.name.token}')}] = ${_geoOperand(input, f)}']),
+        'return {$key: geometry}',
+      ];
+    }
+    if (shape == null) {
+      return [
+        'operators: $_doc = {$key: ${_geoOperand(input, fields.first)}}',
+        for (final f in fields.skip(1))
+          _ifPresent(_member(f), ['operators[${_literal('\$${f.name.token}')}] = ${_geoOperand(input, f)}']),
+        'return operators',
+      ];
+    }
+    final value = fields.length == 1
+        ? _geoOperand(input, fields.single)
+        : '[${fields.map((f) => _geoOperand(input, f)).join(', ')}]';
+    return ['return {$key: {${_literal(shape)}: $value}}'];
+  }
+
   /// `to_store` of an input an insert takes; empty for the other inputs. A null member is left out of the document.
   List<String> documentMethods(GLInputDefinition input) {
     final shape = grammar.documentShapes[input];
@@ -261,24 +323,6 @@ class PythonDataSerializer {
   String _tagger(GLField entityField) {
     final tag = grammar.storeTagOf(entityField);
     return tag == null ? 'lambda value: value' : 'GLStore.${tag.write}';
-  }
-
-  String serializePatch(GLInputDefinition input) {
-    if (grammar.generatedEditTypes.contains(input)) return _model(input, [_writeEdit(input)]);
-    if (grammar.generatedUpdateTypes.containsKey(input)) {
-      return _model(input, [
-        _method('write_to', ['update: GLUpdate', 'key: str', 'tag: $_tagFunction'], 'None',
-            [for (final f in input.fields) _updateOperator(input, f)]),
-      ]);
-    }
-    return _model(input, [
-      _method('to_store', [], _doc, [
-        'update = GLUpdate()',
-        'self.write_to(update, "")',
-        'return update.to_map()',
-      ]),
-      _method('write_to', ['update: GLUpdate', 'prefix: str'], 'None', [for (final f in input.fields) _patchMember(input, f)]),
-    ]);
   }
 
   String _writeEdit(GLInputDefinition input) {

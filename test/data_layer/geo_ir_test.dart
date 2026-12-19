@@ -32,6 +32,17 @@ type Query { version: String }
 type Mutation { noop: Boolean }
 ''';
 
+const geoJsonFilterModel = '''
+type Point @glGeo(type: POINT) { coordinates: [Float!]! }
+type Car @glEntity(name: "cars") {
+  id: ID! @glId
+  spot: Point
+}
+input CarFilter @glFilter(entity: "Car") { spot: Point }
+type Query { version: String }
+type Mutation { noop: Boolean }
+''';
+
 GLParser parse(String source) {
   final config = GeneratorConfig.fromJson({
     'mongodbConfig': {'java': {'packageName': 'com.example.db'}},
@@ -175,6 +186,53 @@ void main() {
               'input CarFilter @glFilter(entity: "Car") { location: Float }\n'
               'type Query { version: String }'),
           rejects('declare the whole geometry value'));
+    });
+  });
+
+  group('geo filters (GeoJSON)', () {
+    late GLParser filtered;
+    setUpAll(() => filtered = parse(geoJsonFilterModel));
+
+    test('a GeoJSON POINT field gets GLPointFilter with the GeoJSON operators', () {
+      final filter = filtered.inputs['GLPointFilter']!;
+      expect(filter.fields.map((f) => f.name.token), ['near', 'nearSphere', 'within', 'intersects']);
+      expect(filtered.isGeoJsonComparison(filter), isTrue);
+    });
+
+    test('the GeoJSON companions take the geometry type as their operand', () {
+      final near = filtered.inputs['GLNear']!;
+      expect(near.fields.map((f) => f.name.token), ['center', 'maxDistance', 'minDistance']);
+      expect(near.fields.first.type.token, 'Point');
+      expect(filtered.isGeoJsonCompanion(near), isTrue);
+
+      expect(filtered.inputs['GLNearSphere']!.fields.map((f) => f.name.token), ['center', 'maxDistance']);
+      expect(filtered.inputs['GLWithin']!.fields.map((f) => f.name.token), ['geometry']);
+      expect(filtered.inputs['GLIntersects']!.fields.map((f) => f.name.token), ['geometry']);
+    });
+
+    test('each GeoJSON member is marked with its operator', () {
+      final filter = filtered.inputs['GLPointFilter']!;
+      final operators = {for (final f in filter.fields) f.name.token: filtered.geoFilterOperatorOf(f)?.name};
+      expect(operators['near'], 'near');
+      expect(operators['nearSphere'], 'nearSphere');
+      expect(operators['within'], 'within');
+      expect(operators['intersects'], 'intersects');
+    });
+
+    test('the equality member is the whole geometry value', () {
+      final input = filtered.inputs['CarFilter']!;
+      final spot = input.fields.firstWhere((f) => f.name.token == 'spot');
+      expect(filtered.filterMemberOf(spot)!.kind, GLFilterMemberKind.equality);
+      expect(filtered.filterMemberOf(spot)!.entityField!.type.token, 'Point');
+    });
+
+    test('filtering the same kind in both forms is refused', () {
+      expect(
+          () => parse('type Point @glGeo(type: POINT) { coordinates: [Float!]! }\n'
+              'type Car @glEntity(name: "cars") { id: ID! @glId location: [Float!]! @glGeo spot: Point }\n'
+              'input CarFilter @glFilter(entity: "Car") { location: [Float!], spot: Point }\n'
+              'type Query { version: String }'),
+          rejects('both legacy and GeoJSON point'));
     });
   });
 }

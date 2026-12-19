@@ -228,6 +228,40 @@ class GLMongoDialect extends GLStoreDialect {
   }
 
   @override
+  String geoOperatorKey(GLGeoFilterOperator operator) {
+    switch (operator) {
+      case GLGeoFilterOperator.near:
+        return r'$near';
+      case GLGeoFilterOperator.nearSphere:
+        return r'$nearSphere';
+      case GLGeoFilterOperator.within:
+      case GLGeoFilterOperator.withinBox:
+      case GLGeoFilterOperator.withinPolygon:
+      case GLGeoFilterOperator.withinCircle:
+        return r'$geoWithin';
+      case GLGeoFilterOperator.intersects:
+        return r'$geoIntersects';
+    }
+  }
+
+  @override
+  String? geoWithinShape(GLGeoFilterOperator operator) {
+    switch (operator) {
+      case GLGeoFilterOperator.withinBox:
+        return r'$box';
+      case GLGeoFilterOperator.withinPolygon:
+        return r'$polygon';
+      case GLGeoFilterOperator.withinCircle:
+        return r'$center';
+      case GLGeoFilterOperator.within:
+      case GLGeoFilterOperator.intersects:
+        return r'$geometry';
+      default:
+        return null;
+    }
+  }
+
+  @override
   String get isNullKey => r'$not';
 
   @override

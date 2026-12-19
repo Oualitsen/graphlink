@@ -78,37 +78,37 @@ class GeneratedClientTest {
 
     @Test
     void filtersByEqualityAndId() {
-        assertEquals(Collections.singletonList("ann"), names(new UserFilter().name("ann")));
-        assertEquals(Collections.singletonList("bob"), names(new UserFilter().id(BOB)));
-        assertEquals(Arrays.asList("ann", "joe"), names(new UserFilter().idFilter(new GlidFilter().ne(BOB))));
+        assertEquals(Collections.singletonList("ann"), names(UserFilter.builder().name("ann").build()));
+        assertEquals(Collections.singletonList("bob"), names(UserFilter.builder().id(BOB).build()));
+        assertEquals(Arrays.asList("ann", "joe"), names(UserFilter.builder().idFilter(GlidFilter.builder().ne(BOB).build()).build()));
     }
 
     @Test
     void filtersWithOperators() {
-        assertEquals(Collections.singletonList("bob"), names(new UserFilter()
-                .statusFilter(new GlUserStatusFilter().in(UserStatus.ACTIVE, UserStatus.TRIAL))
-                .ageFilter(new GlFloatFilter().gte(18.0).lt(30.0))));
+        assertEquals(Collections.singletonList("bob"), names(UserFilter.builder()
+                .statusFilter(GlUserStatusFilter.builder().in(Arrays.asList(UserStatus.ACTIVE, UserStatus.TRIAL)).build())
+                .ageFilter(GlFloatFilter.builder().gte(18.0).lt(30.0).build()).build()));
         assertEquals(Collections.singletonList("bob"),
-                names(new UserFilter().age(25.0).ageFilter(new GlFloatFilter().gt(10.0))));
-        assertEquals(Collections.singletonList("ann"), names(new UserFilter().nameFilter(new GlStringFilter().regex("^an"))));
-        assertEquals(Collections.emptyList(), names(new UserFilter().statusFilter(new GlUserStatusFilter().in())));
+                names(UserFilter.builder().age(25.0).ageFilter(GlFloatFilter.builder().gt(10.0).build()).build()));
+        assertEquals(Collections.singletonList("ann"), names(UserFilter.builder().nameFilter(GlStringFilter.builder().regex("^an").build()).build()));
+        assertEquals(Collections.emptyList(), names(UserFilter.builder().statusFilter(GlUserStatusFilter.builder().in(java.util.Collections.emptyList()).build()).build()));
     }
 
     @Test
     void filtersListsAndEmbeddedDocuments() {
-        assertEquals(Collections.singletonList("bob"), names(new UserFilter().tags("vip")));
-        assertEquals(Collections.singletonList("ann"), names(new UserFilter().tagsFilter(new GlStringListFilter().size(0))));
-        assertEquals(Collections.singletonList("ann"), names(new UserFilter().address(new AddressFilter().city("Lyon"))));
+        assertEquals(Collections.singletonList("bob"), names(UserFilter.builder().tags("vip").build()));
+        assertEquals(Collections.singletonList("ann"), names(UserFilter.builder().tagsFilter(GlStringListFilter.builder().size(0).build()).build()));
+        assertEquals(Collections.singletonList("ann"), names(UserFilter.builder().address(AddressFilter.builder().city("Lyon").build()).build()));
     }
 
     @Test
     void combinesFilters() {
-        UserFilter vip = new UserFilter().tags("vip");
-        UserFilter inLyon = new UserFilter().address(new AddressFilter().city("Lyon"));
-        assertEquals(Arrays.asList("ann", "bob"), names(new UserFilter().or(vip, inLyon)));
-        assertEquals(Collections.singletonList("joe"), names(new UserFilter().not(new UserFilter().or(vip, inLyon))));
-        assertEquals(Collections.emptyList(), names(new UserFilter().and(vip, inLyon)));
-        assertEquals(Collections.emptyList(), names(new UserFilter().or()));
+        UserFilter vip = UserFilter.builder().tags("vip").build();
+        UserFilter inLyon = UserFilter.builder().address(AddressFilter.builder().city("Lyon").build()).build();
+        assertEquals(Arrays.asList("ann", "bob"), names(UserFilter.builder().or(Arrays.asList(vip, inLyon)).build()));
+        assertEquals(Collections.singletonList("joe"), names(UserFilter.builder().not(UserFilter.builder().or(Arrays.asList(vip, inLyon)).build()).build()));
+        assertEquals(Collections.emptyList(), names(UserFilter.builder().and(Arrays.asList(vip, inLyon)).build()));
+        assertEquals(Collections.emptyList(), names(UserFilter.builder().or(java.util.Collections.emptyList()).build()));
     }
 
     @Test
@@ -121,22 +121,22 @@ class GeneratedClientTest {
 
     @Test
     void findsOne() {
-        assertEquals("bob", client.queries.findUser(new UserFilter().name("bob")).getName());
-        assertNull(client.queries.findUser(new UserFilter().name("nobody")));
-        assertThrows(dev.graphlink.data.users.client.GLDbException.class, () -> client.queries.findUser(new UserFilter()));
-        assertEquals("joe", client.queries.findUser(new UserFilter(),
+        assertEquals("bob", client.queries.findUser(UserFilter.builder().name("bob").build()).getName());
+        assertNull(client.queries.findUser(UserFilter.builder().name("nobody").build()));
+        assertThrows(dev.graphlink.data.users.client.GLDbException.class, () -> client.queries.findUser(UserFilter.builder().build()));
+        assertEquals("joe", client.queries.findUser(UserFilter.builder().build(),
                 new GLFindUserOptions().sort(GlUserSortField.AGE, GlSortDirection.ASC)).getName());
     }
 
     @Test
     void countsAndChecks() {
         assertEquals(3L, client.queries.countUsers(null));
-        assertEquals(1L, client.queries.countUsers(new UserFilter().status(UserStatus.BANNED)));
-        assertTrue(client.queries.hasUser(new UserFilter().name("bob")));
+        assertEquals(1L, client.queries.countUsers(UserFilter.builder().status(UserStatus.BANNED).build()));
+        assertTrue(client.queries.hasUser(UserFilter.builder().name("bob").build()));
     }
 
     @Test
     void fetchesOnlyTheSelection() {
-        assertEquals("bob", client.queries.userNames(new UserFilter().id(BOB)).get(0).getName());
+        assertEquals("bob", client.queries.userNames(UserFilter.builder().id(BOB).build()).get(0).getName());
     }
 }

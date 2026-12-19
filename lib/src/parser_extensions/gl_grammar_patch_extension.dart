@@ -10,6 +10,7 @@ import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/model/token_info.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
 
@@ -76,7 +77,21 @@ const _listUpdateOperators = [
   GLPatchOperator.pop,
 ];
 
+enum GLDataInputKind { filter, comparison, geoComparison, geoCompanion, patch, update, edit }
+
 extension GLGrammarPatchExtension on GLParser {
+  GLDataInputKind? dataInputKindOf(GLInputDefinition input) {
+    if (geoCompanionOperatorOf(input) != null) return GLDataInputKind.geoCompanion;
+    if (generatedComparisonTypes.contains(input)) {
+      return isGeoComparisonType(input) ? GLDataInputKind.geoComparison : GLDataInputKind.comparison;
+    }
+    if (input.hasDirective(glFilter)) return GLDataInputKind.filter;
+    if (generatedEditTypes.contains(input)) return GLDataInputKind.edit;
+    if (generatedUpdateTypes.containsKey(input)) return GLDataInputKind.update;
+    if (input.hasDirective(glPatch)) return GLDataInputKind.patch;
+    return null;
+  }
+
   Iterable<GLInputDefinition> get patchInputs => inputs.values.where((i) => i.hasDirective(glPatch));
 
   GLPatchMember? patchMemberOf(GLField field) => patchMembers[field];

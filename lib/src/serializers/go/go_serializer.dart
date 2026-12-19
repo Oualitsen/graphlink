@@ -1,6 +1,7 @@
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/serializers/go/go_data_serializer.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_geo_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/serializers/gl_mapping_serializer.dart';
 import 'package:graphlink/src/model/scalar_codec.dart';
@@ -292,7 +293,7 @@ class GoSerializer extends GLSerializer {
       codeGenUtils.structDecl(def.codeName, [_fieldLines(fields)]),
       if (withDefaults.isNotEmpty) _constructorWithDefaults(def.codeName, withDefaults),
       ..._jsonBlocks(def, def.codeName, fields, omitUnset: def.isOneOf),
-      ...GoDataSerializer(this).documentMethods(def),
+      ...GoDataSerializer(this).inputMethods(def),
       ...generateMappingMethods(def),
     ].join('\n\n');
   }
@@ -348,7 +349,10 @@ class GoSerializer extends GLSerializer {
       }
     }
     blocks.addAll(_jsonBlocks(def, name, fields, typename: def.jsonTypeName));
-    if (grammar.isStoreType(def)) blocks.addAll(_storeBlocks(def.token, name, fields.where((f) => !grammar.isResolved(f)).toList(), fields));
+    if (grammar.isGeoType(def)) blocks.addAll(_geoJsonStoreBlocks(def, name));
+    if (!grammar.isGeoType(def) && grammar.isStoreType(def)) {
+      blocks.addAll(_storeBlocks(def.token, name, fields.where((f) => !grammar.isResolved(f)).toList(), fields));
+    }
     final identity = def.getIdentityFields(grammar);
     if (identity.isNotEmpty) blocks.add(_equals(name, fields, identity));
     blocks.addAll(generateMappingMethods(def));
@@ -462,6 +466,47 @@ class GoSerializer extends GLSerializer {
     } finally {
       _storing = false;
     }
+  }
+
+  List<String> _geoJsonStoreBlocks(GLTypeDefinition def, String name) {
+    final owner = def.token;
+    final coordinates = def.fields.single;
+    final typeName = grammar.geoJsonTypeName(grammar.geoKindOfType(def)!);
+    _storing = true;
+    try {
+      return [_geoJsonToStore(owner, name, coordinates, typeName), _fromJsonFunction(owner, name, [coordinates])];
+    } finally {
+      _storing = false;
+    }
+  }
+
+  String _geoJsonToStore(String owner, String name, GLField coordinates, String typeName) {
+    final key = stringLiteral(_wireKeyOf(coordinates));
+    final access = 'v.${coordinates.codeName}';
+    final encoder = _forField(coordinates, () => _encoder(coordinates.type));
+    final statements = <String>[
+      'm.Set("type", ${stringLiteral(typeName)})',
+      if (encoder == null)
+        'm.Set($key, $access)'
+      else ...[
+        codeGenUtils.ifStatement(
+          condition: 'value, err = $encoder($access); err != nil',
+          ifBlockStatements: ['return JsonObject{}, glFieldError(${stringLiteral(owner)}, $key, err)'],
+        ),
+        'm.Set($key, value)',
+      ],
+    ];
+    return codeGenUtils.createMethod(
+      receiver: 'v $name',
+      methodName: 'ToStore',
+      returnType: '(JsonObject, error)',
+      statements: [
+        codeGenUtils.constDecl('m', 'NewJsonObject()'),
+        if (encoder != null) ...['var value any', 'var err error'],
+        ...statements,
+        'return m, nil',
+      ],
+    );
   }
 
   T _forField<T>(GLField field, T Function() build, {GLStoreTag? tag}) {

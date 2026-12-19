@@ -29,9 +29,11 @@ extension GLValidationExtension on GLParser {
   void _validateInputRef(GLInputDefinition def) {
     for (var field in def.fields) {
       var typeToken = field.type.token;
+      final geoGeometry = def.hasDirective(glFilter) && (types[typeToken]?.hasDirective(glGeo) ?? false);
       if (!scalars.containsKey(typeToken) &&
           !inputs.containsKey(typeToken) &&
-          !enums.containsKey(typeToken)) {
+          !enums.containsKey(typeToken) &&
+          !geoGeometry) {
         throw ParseException("$typeToken is not a scalar, input or enum",
             info: field.name);
       }

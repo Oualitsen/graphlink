@@ -1,6 +1,8 @@
+import 'package:graphlink/src/parser_extensions/gl_grammar_patch_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/serializers/python/python_data_serializer.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_geo_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/serializers/gl_mapping_serializer.dart';
 import 'package:graphlink/src/serializers/code_generation_mode.dart';
@@ -213,9 +215,11 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
     return '${f.codeName}: $type = Field(${params.join(', ')})';
   }
 
-  String _modelConfig() => immutableTypeFields
-      ? 'model_config = ConfigDict(frozen=True)'
-      : 'model_config = ConfigDict()';
+  // pydantic ignores unknown arguments, which would silently drop a condition or a change of the data layer.
+  String _modelConfig({bool forbidExtra = false}) {
+    if (forbidExtra) return 'model_config = ConfigDict(extra="forbid")';
+    return immutableTypeFields ? 'model_config = ConfigDict(frozen=True)' : 'model_config = ConfigDict()';
+  }
 
   // ── Inputs ─────────────────────────────────────────────────────────────────
 
@@ -226,11 +230,11 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
       className: def.codeName,
       baseClassNames: [pythonModelBaseName],
       statements: [
-        _modelConfig(),
+        _modelConfig(forbidExtra: grammar.dataInputKindOf(def) != null),
         '',
         if (fields.isEmpty) 'pass' else ...fields.map(fieldDeclaration),
         ..._jsonMethods(def, fields, omitNulls: def.isOneOf),
-        ...PythonDataSerializer(this).documentMethods(def).expand((m) => ['', m]),
+        ...PythonDataSerializer(this).inputMethods(def).expand((m) => ['', m]),
         ...generateMappingMethods(def).expand((m) => ['', m]),
       ],
     );
@@ -252,7 +256,8 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
         '',
         if (fields.isEmpty) 'pass' else ...fields.map(fieldDeclaration),
         ..._jsonMethods(def, fields, typename: def.jsonTypeName),
-        if (grammar.isStoreType(def)) ..._storeMethods(def, fields),
+        if (grammar.isGeoType(def)) ..._geoJsonStoreMethods(def),
+        if (!grammar.isGeoType(def) && grammar.isStoreType(def)) ..._storeMethods(def, fields),
         if (identity.isNotEmpty) ..._equalsAndHash(def, identity),
         ...generateMappingMethods(def).expand((m) => ['', m]),
       ],
@@ -270,6 +275,31 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
         '',
         _fromJsonMethod(def, fields),
       ]);
+
+  List<String> _geoJsonStoreMethods(GLTypeDefinition def) {
+    final coordinates = def.fields.single;
+    final typeName = grammar.geoJsonTypeName(grammar.geoKindOfType(def)!);
+    return inStoreForm(() => [
+          '',
+          _geoJsonToStore(coordinates, typeName),
+          '',
+          _fromJsonMethod(def, [coordinates]),
+        ]);
+  }
+
+  String _geoJsonToStore(GLField coordinates, String typeName) {
+    final entries = [
+      '"type": ${pythonStringLiteral(typeName)}',
+      forField(coordinates,
+          () => '${pythonStringLiteral(wireKeyOf(coordinates))}: ${toJsonExpr(coordinates.type, 'self.${coordinates.codeName}')}'),
+    ];
+    return codeGenUtils.createMethod(
+      methodName: 'to_store',
+      arguments: ['self'],
+      returnType: 'Dict[str, Any]',
+      statements: ['return {\n${entries.join(',\n').identPy()}\n}'],
+    );
+  }
 
   String serializeErrorDefinition(GLErrorDefinition def) {
     final type = def.type;
@@ -716,12 +746,13 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
     final baseNames = <String>{
       if (token is GLTypeDefinition) ...token.interfaceNames.map((e) => e.token),
     };
+    final dataInput = token is GLInputDefinition && grammar.dataInputKindOf(token) != null;
     final runtime = <String>[];
     final typeChecking = <String>[];
     for (final dep in deps) {
       final line = serializeImportToken(dep);
       final isBase = baseNames.contains(dep.token);
-      if (dep is GLEnumDefinition || isBase) {
+      if (dep is GLEnumDefinition || isBase || dataInput) {
         runtime.add(line);
       } else {
         typeChecking.add(line);
@@ -743,11 +774,14 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
     bool usesModelBase = true,
   }) {
     final typing = <String>[
+      if (body.contains('Annotated[')) 'Annotated',
       if (body.contains('Any')) 'Any',
+      if (body.contains('Callable[')) 'Callable',
       if (body.contains('ClassVar')) 'ClassVar',
       if (body.contains('Dict[')) 'Dict',
       if (body.contains('List[')) 'List',
       if (body.contains('Optional[')) 'Optional',
+      if (body.contains('Union[')) 'Union',
       if (typeCheckingImports.isNotEmpty) 'TYPE_CHECKING',
     ]..sort();
     final pydantic = <String>[
@@ -765,6 +799,11 @@ class PythonSerializer extends GLSerializer with JsonExpressions {
       if (usesModelBase && body.contains(pythonModelBaseName))
         'from ..$runtimeDir.graph_link_model import $pythonModelBaseName',
       ...{...runtimeImports},
+      if (RegExp(r'\bGL(Query|Update)\b').hasMatch(body))
+        'from ..$runtimeDir.graph_link_data import ${[
+          if (RegExp(r'\bGLQuery\b').hasMatch(body)) 'GLQuery',
+          if (RegExp(r'\bGLUpdate\b').hasMatch(body)) 'GLUpdate',
+        ].join(', ')}',
       if (body.contains('graph_link_json.')) 'from ..$runtimeDir import graph_link_json',
       if (body.contains('GLStore.') || body.contains('GLDbException'))
         'from ..$runtimeDir.graph_link_store import ${[

@@ -55,6 +55,13 @@ abstract class GLStoreDialect {
 
   String filterOperator(GLFilterOperator operator);
 
+  /// The top-level key a geospatial operator writes under (`$near`, `$geoWithin`, …).
+  String geoOperatorKey(GLGeoFilterOperator operator);
+
+  /// The shape a nested geo operator wraps its operand in (`$box`, `$polygon`, `$center`, `$geometry`); null when
+  /// the operator is flat (`$near`).
+  String? geoWithinShape(GLGeoFilterOperator operator);
+
   /// `isNull` gets a key of its own so it never replaces `eq` or `ne` on the same field.
   String get isNullKey;
 
