@@ -184,7 +184,7 @@ void _case4Tests() {
         expect(out, contains('.email(getEmail())'));
         expect(out, contains('.displayName(getDisplayName())'));
         // builder must not forward password to the target type
-        expect(out, isNot(contains('.password(')));
+        expect(out, isNot(contains('.password(getPassword())')));
       });
       test('fromAccount takes input-only fields as params', () {
         expect(out, contains('String password, String confirmPassword'));

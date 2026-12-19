@@ -1,5 +1,10 @@
 import 'package:graphlink/src/serializers/java/java_imports.dart';
+import 'package:graphlink/src/extensions.dart';
+import 'package:graphlink/src/utils.dart';
 import 'package:graphlink/src/model/gl_field.dart';
+import 'package:graphlink/src/model/gl_input_definition.dart';
+import 'package:graphlink/src/model/gl_type.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_builder_extension.dart';
 import 'package:graphlink/src/model/gl_token.dart';
 import 'package:graphlink/src/model/gl_token_with_fields.dart';
 import 'package:graphlink/src/model/gl_type_definition.dart';
@@ -48,20 +53,33 @@ class JavaAccessorSerializer {
     return checks;
   }
 
-  String generateBuilder(String name, List<GLField> fields, bool forInput) {
+  String generateBuilder(GLTokenWithFields owner, String name, List<GLField> fields, bool forInput) {
     if (fields.isEmpty) {
       return "";
     }
 
+    final utils = _owner.codeGenUtils;
+    final names = _owner.grammar.builderNamesOf(owner);
+    final varargs = owner is GLInputDefinition ? _owner.grammar.builderVarargFieldsOf(owner).where(fields.contains).toList() : <GLField>[];
+    if (varargs.isNotEmpty) owner.addImport(JavaImports.arrays);
+
+    final copyChain = fields.map((e) => '.${e.codeName}(${e.codeName})').join('\n').ident();
     var buffer = StringBuffer();
-    buffer.writeln(_owner.codeGenUtils.createMethod(
-      returnType: "public static Builder",
-      methodName: "builder",
-      statements: ['return new Builder();'],
+    buffer.writeln(utils.createMethod(
+      returnType: "public static ${names.className}",
+      methodName: names.factory,
+      statements: ['return new ${names.className}();'],
     ));
 
     buffer.writeln();
-    buffer.writeln(_owner.codeGenUtils.createClass(staticClass: true, className: 'Builder', statements: [
+    buffer.writeln(utils.createMethod(
+      returnType: "public ${names.className}",
+      methodName: names.toBuilder,
+      statements: ['return ${utils.callExpression(names.factory, [])}\n$copyChain;'],
+    ));
+
+    buffer.writeln();
+    buffer.writeln(utils.createClass(staticClass: true, className: names.className, statements: [
       ...fields.map((field) {
         final annotation = _owner.isPrimitiveType(field.type) ? null : _owner.getJSpecifyAnnoation(field);
         final copy = GLField(name: field.name, type: field.type, arguments: field.arguments, directives: [])..codeName = field.codeName;
@@ -71,14 +89,20 @@ class JavaAccessorSerializer {
       "",
       ...fields.map((e) {
         final annotation = _owner.isPrimitiveType(e.type) ? null : _owner.getJSpecifyAnnoation(e);
-        return _owner.codeGenUtils.createMethod(
-            returnType: 'public Builder',
+        return utils.createMethod(
+            returnType: 'public ${names.className}',
             methodName: e.codeName,
             arguments: ['${annotation != null ? "$annotation " : ""}${_owner.serializeArgumentField(e)}'],
             statements: ['this.${e.codeName} = ${e.codeName};', 'return this;']);
       }),
+      for (final e in varargs)
+        utils.createMethod(
+            returnType: 'public ${names.className}',
+            methodName: e.codeName,
+            arguments: ['${_owner.serializeType((e.type as GLListType).type).toBoxedType}... values'],
+            statements: ['this.${e.codeName} = Arrays.asList(values);', 'return this;']),
       "",
-      _owner.codeGenUtils.createMethod(
+      utils.createMethod(
           returnType: 'public $name', methodName: 'build', statements: ['return new $name(${fields.map((e) => e.codeName).join(", ")});']),
     ]));
 
