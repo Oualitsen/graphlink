@@ -121,7 +121,7 @@ class JavaSpringRestControllerSerializer extends JvmSpringRestControllerSerializ
     } else if (token == 'Boolean') {
       parsed = '$restSupportClassName.bool($text)';
     } else if (grammar.isEnum(token)) {
-      return serializer.fromJsonExpr(type, text, context: context);
+      return serializer.codec.fromExpr(type, text, context: context);
     } else {
       return text;
     }
@@ -242,7 +242,7 @@ class JavaSpringRestControllerSerializer extends JvmSpringRestControllerSerializ
       return RestHandlerResult(returnType: 'Object', statements: [
         ...validate,
         codeGenUtils.constDecl(resultVar, serviceCall, type: serializer.serializeType(field.type)),
-        'return ${wrapCall(op, serializer.toJsonExpr(field.type, resultVar, context: context))};',
+        'return ${wrapCall(op, serializer.codec.toExpr(field.type, resultVar, context: context))};',
       ]);
     }
     final jsonString = returnsJsonString(op);
@@ -251,7 +251,7 @@ class JavaSpringRestControllerSerializer extends JvmSpringRestControllerSerializ
       return RestHandlerResult(returnType: returnType, statements: [...validate, 'return $serviceCall;']);
     }
     final resultVar = codeGenUtils.safeLocalVar('result');
-    final json = serializer.toJsonExpr(field.type, resultVar, context: context);
+    final json = serializer.codec.toExpr(field.type, resultVar, context: context);
     return RestHandlerResult(returnType: returnType, statements: [
       ...validate,
       codeGenUtils.constDecl(resultVar, serviceCall, type: serializer.serializeType(field.type)),
@@ -279,12 +279,12 @@ class JavaSpringRestControllerSerializer extends JvmSpringRestControllerSerializ
     final resultVar = codeGenUtils.safeLocalVar('result');
     final String body;
     if (field.type.isList) {
-      final element = serializer.toJsonExpr(field.type.inlineType, resultVar, context: context);
+      final element = serializer.codec.toExpr(field.type.inlineType, resultVar, context: context);
       body = element == resultVar ? '$serviceCall.collectList()' : '$serviceCall.map($resultVar -> $element).collectList()';
     } else if (jsonString) {
-      body = '$serviceCall.map($resultVar -> $restSupportClassName.json(${serializer.toJsonExpr(field.type, resultVar, context: context)}))';
+      body = '$serviceCall.map($resultVar -> $restSupportClassName.json(${serializer.codec.toExpr(field.type, resultVar, context: context)}))';
     } else if (returnsConvertedValue(field)) {
-      body = '$serviceCall.map($resultVar -> ${serializer.toJsonExpr(field.type, resultVar, context: context)})';
+      body = '$serviceCall.map($resultVar -> ${serializer.codec.toExpr(field.type, resultVar, context: context)})';
     } else {
       body = serviceCall;
     }
@@ -296,10 +296,10 @@ class JavaSpringRestControllerSerializer extends JvmSpringRestControllerSerializ
     final resultVar = codeGenUtils.safeLocalVar('result');
     final String values;
     if (field.type.isList) {
-      final element = serializer.toJsonExpr(field.type.inlineType, resultVar, context: context);
+      final element = serializer.codec.toExpr(field.type.inlineType, resultVar, context: context);
       values = element == resultVar ? '$serviceCall.collectList()' : '$serviceCall.map($resultVar -> $element).collectList()';
     } else {
-      values = '$serviceCall.map($resultVar -> ${serializer.toJsonExpr(field.type, resultVar, context: context)})';
+      values = '$serviceCall.map($resultVar -> ${serializer.codec.toExpr(field.type, resultVar, context: context)})';
     }
     final wrapped = '$values.map($resultVar -> ${wrapCall(op, resultVar)}).defaultIfEmpty(${wrapCall(op, 'null')})';
     return RestHandlerResult(returnType: 'Mono<Object>', statements: ['return ${chain(wrapped)};']);

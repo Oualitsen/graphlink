@@ -81,7 +81,7 @@ void main() {
     var userInput = g.inputs["UserInput"]!;
     var serializer = DartSerializer(g, importPrefix: "");
     var toJsonSerial =
-        serializer.generateToJson(userInput.getSerializableFields(g.mode));
+        serializer.codec.toMethod(userInput.getSerializableFields(g.mode));
     expect(
       toJsonSerial.split("\n").map((e) => e.trim()),
       containsAllInOrder([
@@ -119,7 +119,7 @@ void main() {
     var userInput = g.inputs["UserInput"]!;
     var serializer = DartSerializer(g, importPrefix: "");
     var toJsonSerial =
-        serializer.generateToJson(userInput.getSerializableFields(g.mode));
+        serializer.codec.toMethod(userInput.getSerializableFields(g.mode));
 
     expect(
         toJsonSerial.split("\n").map((e) => e.trim()),
@@ -158,7 +158,7 @@ void main() {
     var useer = g.types["User"]!;
     var serializer = DartSerializer(g, importPrefix: "");
     var toJsonSerial =
-        serializer.generateToJson(useer.getSerializableFields(g.mode));
+        serializer.codec.toMethod(useer.getSerializableFields(g.mode));
     expect(
       toJsonSerial.split("\n").map((e) => e.trim()),
       containsAllInOrder([
@@ -208,7 +208,7 @@ void main() {
 
     var userInput = g.inputs["UserInput"]!;
     var serializer = DartSerializer(g, importPrefix: "");
-    var inputSerial = serializer.generateFromJson(
+    var inputSerial = serializer.codec.fromMethod(
         userInput.getSerializableFields(g.mode), userInput.token);
     expect(
       inputSerial.split("\n").map((e) => e.trim()),
@@ -262,7 +262,7 @@ void main() {
 
     var user = g.types["User"]!;
     var serializer = DartSerializer(g, importPrefix: "");
-    var userSerial = serializer.generateFromJson(
+    var userSerial = serializer.codec.fromMethod(
         user.getSerializableFields(g.mode), user.token);
     expect(
       userSerial.split("\n").map((e) => e.trim()),

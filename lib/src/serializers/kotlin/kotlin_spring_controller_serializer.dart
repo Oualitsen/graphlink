@@ -1,4 +1,5 @@
 import 'package:graphlink/src/extensions.dart';
+import 'package:graphlink/src/serializers/json_codec.dart';
 import 'package:graphlink/src/kotlin_code_gen_utils.dart';
 import 'package:graphlink/src/model/gl_argument.dart';
 import 'package:graphlink/src/model/gl_controller.dart';
@@ -348,7 +349,7 @@ class KotlinSpringControllerSerializer extends JvmSpringControllerSerializerBase
       final origArg = arg.originalArg;
       if (origArg == null) continue;
       final declaredType = serializer.serializeType(origArg.type);
-      final fromJsonCall = serializer.carryingSource(() => serializer.fromJsonExpr(origArg.type, arg.codeName, context: context));
+      final fromJsonCall = serializer.codec.fromExpr(origArg.type, arg.codeName, context: context, scope: const GLCodecScope().carrying());
       final importSource =
           grammar.inputs[origArg.type.firstType.token] ?? grammar.types[origArg.type.firstType.token];
       if (importSource != null) {
@@ -368,7 +369,7 @@ class KotlinSpringControllerSerializer extends JvmSpringControllerSerializerBase
   String _serviceResultToJson(GLField field, String expr) {
     final originalType = field.originalType;
     if (originalType == null) return expr;
-    return serializer.carryingSource(() => serializer.toJsonExpr(originalType, expr));
+    return serializer.codec.toExpr(originalType, expr, scope: const GLCodecScope().carrying());
   }
 
   /// Wraps a `Flow`-returning [flowExpr] with `.map { … }` to apply the

@@ -44,10 +44,10 @@ class KotlinRestOperationSerializer {
 
   bool _nullable(GLRestArgument a) => a.argument.type.nullable;
 
-  String _value(GLRestArgument a) => _serializer.toJsonExpr(a.argument.type, _name(a));
+  String _value(GLRestArgument a) => _serializer.codec.toExpr(a.argument.type, _name(a));
 
   String _presentValue(GLRestArgument a) =>
-      _serializer.toJsonExpr(_nonNull(a.argument.type), _name(a));
+      _serializer.codec.toExpr(_nonNull(a.argument.type), _name(a));
 
   String operationToMethod(GLRestOperation op, GLImportContainer container) {
     return _cg.suspendFun(
@@ -300,7 +300,7 @@ class KotlinRestOperationSerializer {
           'return $_result',
         ];
       case RestResponseKind.json:
-        final decode = _serializer.fromJsonExpr(op.field.type, _json, context: container);
+        final decode = _serializer.codec.fromExpr(op.field.type, _json, context: container);
         if (op.cacheTtl > 0) {
           return [_cachedReturn(op, path, decode)];
         }

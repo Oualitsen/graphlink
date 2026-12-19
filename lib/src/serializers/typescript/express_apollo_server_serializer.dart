@@ -1,4 +1,5 @@
 import 'package:graphlink/src/generators/openapi_generator.dart';
+import 'package:graphlink/src/serializers/json_codec.dart';
 import 'package:graphlink/src/extensions.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_source_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_intercept_extension.dart';
@@ -222,7 +223,7 @@ class ExpressApolloServerSerializer extends TypeScriptApolloServerSerializerBase
 
       final callArgs = [...resolvedArgNames, if (e.contextInjected) 'context', if (e.needsInfo) 'info'].join(', ');
       final serviceCall = '$sVar.${e.fieldName}($callArgs)';
-      final toJsonExpr = tsSerializer.carryingSource(() => tsSerializer.toJsonExpr(e.returnType, '_r'));
+      final toJsonExpr = tsSerializer.codec.toExpr(e.returnType, '_r', scope: const GLCodecScope().carrying());
       final needsWrap = e.returnType is GLListType ||
           grammar.isEnum(e.returnType.firstType.token) ||
           grammar.isProjectableType(e.returnType.firstType.token);
@@ -277,7 +278,7 @@ class ExpressApolloServerSerializer extends TypeScriptApolloServerSerializerBase
           argsDestructurePattern(e.argNames, e.argCodeNames, '__');
       final callArgs = [...e.argCodeNames, if (e.contextInjected) 'context'].join(', ');
       final subscribeSignature = _resolverSignature('_', argsDestructure, e.contextInjected, false);
-      final toJsonExpr = tsSerializer.carryingSource(() => tsSerializer.toJsonExpr(e.returnType, 'payload'));
+      final toJsonExpr = tsSerializer.codec.toExpr(e.returnType, 'payload', scope: const GLCodecScope().carrying());
       final runBefore = _runBeforeStatement(e);
       final subscribeBody = runBefore == null
           ? '$sVar.${e.fieldName}($callArgs)'
@@ -351,7 +352,7 @@ class ExpressApolloServerSerializer extends TypeScriptApolloServerSerializerBase
       final loaderAccess = realArgs.isEmpty
           ? 'context.loaders.${m.key}'
           : 'context.loaders.${m.key}(${argCodeNames.join(', ')})';
-      final toJsonExpr = tsSerializer.carryingSource(() => tsSerializer.toJsonExpr(m.field.type, '_r'));
+      final toJsonExpr = tsSerializer.codec.toExpr(m.field.type, '_r', scope: const GLCodecScope().carrying());
       const contextType = 'GraphLinkContext & { loaders: GraphLinkLoaders }';
       if (runBefore == null) {
         return '(parent, $argsDestructure, context: $contextType) => $loaderAccess.load(parent).then((_r) => $toJsonExpr)';
@@ -380,7 +381,7 @@ class ExpressApolloServerSerializer extends TypeScriptApolloServerSerializerBase
       if (needsInfo) 'info',
     ].join(', ');
     final mappingResolverArgs = _resolverSignature('parent', argsDestructure, ctx, needsInfo);
-    final toJsonExpr = tsSerializer.carryingSource(() => tsSerializer.toJsonExpr(m.field.type, '_r'));
+    final toJsonExpr = tsSerializer.codec.toExpr(m.field.type, '_r', scope: const GLCodecScope().carrying());
     final serviceCall = '$sVar.${m.key}($mappingCallArgs)';
     if (runBefore == null) {
       return '$mappingResolverArgs => $serviceCall.then((_r) => $toJsonExpr)';

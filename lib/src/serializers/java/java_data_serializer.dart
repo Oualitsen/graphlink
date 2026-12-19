@@ -21,6 +21,7 @@ import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dar
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/serializers/java/java_imports.dart';
 import 'package:graphlink/src/serializers/java/java_serializer.dart';
+import 'package:graphlink/src/serializers/json_codec.dart';
 
 const _map = 'Map<String, Object>';
 
@@ -59,7 +60,7 @@ class JavaDataSerializer {
         _patchImports(input);
         return _patchStatements(input);
       case null:
-        return documentMethods(input);
+        return const [];
     }
   }
 
@@ -264,7 +265,7 @@ class JavaDataSerializer {
         break;
       default:
         String tagged(GLType of, String source) =>
-            'tag.apply(${serializer.inStoreForm(() => serializer.toJsonExpr(of, source, context: input))})';
+            'tag.apply(${serializer.codec.toExpr(of, source, scope: const GLCodecScope.store(), context: input)})';
         value = type is GLListType ? 'GLQuery.list($name, element -> ${tagged(type.type, 'element')})' : tagged(type, name);
     }
     return serializer.codeGenUtils.ifStatement(
@@ -272,39 +273,10 @@ class JavaDataSerializer {
         ifBlockStatements: ['operators.put($key, $value);']);
   }
 
-  /// `toStore` of an input an insert takes; empty for the other inputs. A null member is left out of the document.
-  List<String> documentMethods(GLInputDefinition input) {
-    final shape = grammar.documentShapes[input];
-    if (shape == null) return const [];
-    final utils = serializer.codeGenUtils;
-    input
-      ..addImport('java.util.Map')
-      ..addImport('java.util.LinkedHashMap')
-      ..addImport('java.util.Objects');
-    if (shape.hasColumns || shape.members.any((m) => grammar.storeTagOf(m.target) != null)) {
-      input.addImport('$_package.client.GLStore');
-    }
-    return [
-      utils.createMethod(returnType: 'public $_map', methodName: 'toStore', statements: [
-        '$_map document = new LinkedHashMap<>();',
-        for (final member in shape.members) _documentMember(input, member),
-        'return ${shape.hasColumns ? 'GLStore.flat(document)' : 'document'};',
-      ]),
-    ];
-  }
-
-  String _documentMember(GLInputDefinition input, GLDocumentMember member) {
-    final name = _memberRef(member.field);
-    final put = 'document.put("${member.storedName}", ${_stored(input, member.target, member.field.type, name)});';
-    if (!member.field.type.nullable) return put;
-    return serializer.codeGenUtils.ifStatement(condition: '$name != null', ifBlockStatements: [put]);
-  }
-
   /// [value], of type [type], as [entityField] stores it.
   String _stored(GLInputDefinition context, GLField entityField, GLType type, String value) {
     if (grammar.storeTagOf(entityField) != null) context.addImport('$_package.client.GLStore');
-    return serializer.inStoreForm(
-        () => serializer.forField(entityField, () => serializer.toJsonExpr(type, value, context: context)));
+    return serializer.codec.toExpr(type, value, scope: serializer.codec.storeScopeOf(entityField), context: context);
   }
 
   String _tagger(GLInputDefinition input, GLField entityField) {
@@ -420,7 +392,7 @@ class JavaDataSerializer {
     final name = field.codeName;
     final type = field.type;
     String tagged(GLType of, String source) =>
-        'tag.apply(${serializer.inStoreForm(() => serializer.toJsonExpr(of, source, context: input))})';
+        'tag.apply(${serializer.codec.toExpr(of, source, scope: const GLCodecScope.store(), context: input)})';
     var condition = '$name != null';
     final String value;
     switch (operator) {
@@ -738,9 +710,8 @@ class JavaDataSerializer {
     final field = argument.type.firstType.token == 'ID'
         ? entityId
         : GLField(name: argument.tokenInfo, type: argument.type, arguments: [], directives: []);
-    return serializer.inStoreForm(
-        () => serializer.forField(field, () => serializer.toJsonExpr(argument.type, name, context: null),
-            tag: projection.operation.native?.tagOf(argument)));
+    return serializer.codec.toExpr(argument.type, name,
+        scope: serializer.codec.storeScopeOf(field, tag: projection.operation.native?.tagOf(argument)));
   }
 
   List<String> _bindNative(GLDataProjection projection) => [
@@ -776,7 +747,7 @@ class JavaDataSerializer {
       final entityId = grammar.idFieldOf(projection.operation.entity);
       final context = field.type.token == 'ID' ? entityId : GLField(name: field.name, type: field.type, arguments: [], directives: []);
       const values = 'glResult__.get("values")';
-      final read = serializer.inStoreForm(() => serializer.forField(context, () => serializer.fromJsonExpr(field.type, values)));
+      final read = serializer.codec.fromExpr(field.type, values, scope: serializer.codec.storeScopeOf(context));
       return ['return GLStore.field("${projection.operation.valuesPath}", $values, () -> $read);'];
     }
     final type = projection.resultType!.codeName;
@@ -858,7 +829,7 @@ class JavaDataSerializer {
   /// A stored id as the `@glId` field of [projection]'s entity reads it.
   String _readId(GLDataProjection projection, String stored) {
     final id = grammar.idFieldOf(projection.operation.entity);
-    return serializer.inStoreForm(() => serializer.forField(id, () => serializer.fromJsonExpr(id.type, stored)));
+    return serializer.codec.fromExpr(id.type, stored, scope: serializer.codec.storeScopeOf(id));
   }
 
   List<String> _decode(GLDataProjection projection, String returnType) {
@@ -932,7 +903,7 @@ class JavaDataSerializer {
       case GLOperationKind.upsert:
         final tag = grammar.storeTagOf(grammar.idFieldOf(projection.operation.entity));
         const upsertedId = 'glResult__.get("upsertedId")';
-        final read = tag == null ? upsertedId : serializer.readTagged(tag, upsertedId);
+        final read = tag == null ? upsertedId : serializer.codec.readTagged(tag, upsertedId);
         return [
           '$_map glDecoded__ = new LinkedHashMap<>(glResult__);',
           'glDecoded__.put("upsertedId", Objects.toString($read, null));',

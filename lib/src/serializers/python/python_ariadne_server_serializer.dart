@@ -1,4 +1,5 @@
 import 'package:graphlink/src/config.dart';
+import 'package:graphlink/src/serializers/json_codec.dart';
 import 'package:graphlink/src/generators/openapi_generator.dart';
 import 'package:graphlink/src/extensions.dart';
 import 'package:graphlink/src/model/built_in_dirctive_definitions.dart';
@@ -479,7 +480,7 @@ abstract class PythonAriadneServerSerializer extends ServerSerializer with Serve
 
   String _decodeArg(GLArgumentDefinition arg) {
     final access = _argAccess(arg.token);
-    if (!isUploadScalar(arg.type)) return py.fromJsonExpr(arg.type, access);
+    if (!isUploadScalar(arg.type)) return py.codec.fromExpr(arg.type, access);
     if (arg.type is! GLListType) return 'to_file_upload($access)';
     final list = cg.listComprehension(expression: 'to_file_upload(e0)', variable: 'e0', iterable: access);
     return arg.type.nullable ? cg.nullSafe(access, list, true) : list;
@@ -509,7 +510,7 @@ abstract class PythonAriadneServerSerializer extends ServerSerializer with Serve
     final guardCall = fieldHasValidation(field)
         ? 'await ${guardVar(service)}.${methodName(GLService.getValidationMethodName(field.name.token))}($guardArgs)'
         : null;
-    final resultExpr = py.carryingSource(() => py.toJsonExpr(field.type, 'result'));
+    final resultExpr = py.codec.toExpr(field.type, 'result', scope: const GLCodecScope().carrying());
     final name = '${binding}_$method';
     return cg.createMethod(
       decorators: [_fieldDecorator(binding, grammar.rootResolverBinding(type, field.name.token)), ..._userDecorators(field)],
@@ -554,7 +555,7 @@ abstract class PythonAriadneServerSerializer extends ServerSerializer with Serve
             ),
           ],
         ));
-        final payloadJson = py.carryingSource(() => py.toJsonExpr(field.type, 'payload'));
+        final payloadJson = py.codec.toExpr(field.type, 'payload', scope: const GLCodecScope().carrying());
         result.add(cg.createMethod(
           decorators: [_subscriptionDecorator('field', grammar.rootResolverBinding(GLQueryType.subscription, field.name.token))],
           methodName: 'subscription_$method',
@@ -647,7 +648,7 @@ abstract class PythonAriadneServerSerializer extends ServerSerializer with Serve
     }
 
     final ctx = injectsContext(m.field) || intercepted;
-    final resultJson = py.carryingSource(() => py.toJsonExpr(m.field.type, 'result'));
+    final resultJson = py.codec.toExpr(m.field.type, 'result', scope: const GLCodecScope().carrying());
     if (m.isBatch) {
       final loader = realArgs.isEmpty
           ? 'context.loaders.${methodName(m.key)}'

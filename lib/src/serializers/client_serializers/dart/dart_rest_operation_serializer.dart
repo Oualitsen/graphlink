@@ -100,9 +100,9 @@ class DartRestOperationSerializer {
     return args;
   }
 
-  String _value(GLRestArgument a) => _serializer.toJsonExpr(a.argument.type, a.argument.codeName);
+  String _value(GLRestArgument a) => _serializer.codec.toExpr(a.argument.type, a.argument.codeName);
 
-  String _presentValue(GLRestArgument a) => _serializer.toJsonExpr(_nonNull(a.argument.type), a.argument.codeName);
+  String _presentValue(GLRestArgument a) => _serializer.codec.toExpr(_nonNull(a.argument.type), a.argument.codeName);
 
   GLType _nonNull(GLType type) => type is GLListType ? GLListType(type.type, false) : GLType(type.tokenInfo, false);
 
@@ -284,7 +284,7 @@ class DartRestOperationSerializer {
           ],
         ];
       case RestResponseKind.json:
-        final decode = _serializer.fromJsonExpr(op.field.type, _json);
+        final decode = _serializer.codec.fromExpr(op.field.type, _json);
         if (op.cacheTtl > 0) {
           return [_cachedReturn(op, path, decode)];
         }

@@ -47,9 +47,9 @@ class PythonRestOperationSerializer {
 
   bool _nullable(GLRestArgument a) => a.argument.type.nullable;
 
-  String _value(GLRestArgument a) => _serializer.toJsonExpr(a.argument.type, _name(a));
+  String _value(GLRestArgument a) => _serializer.codec.toExpr(a.argument.type, _name(a));
 
-  String _presentValue(GLRestArgument a) => _serializer.toJsonExpr(_nonNull(a.argument.type), _name(a));
+  String _presentValue(GLRestArgument a) => _serializer.codec.toExpr(_nonNull(a.argument.type), _name(a));
 
   String operationToMethod(GLRestOperation op) {
     return _cg.createMethod(
@@ -320,7 +320,7 @@ class PythonRestOperationSerializer {
           'return $_result',
         ];
       case RestResponseKind.json:
-        final decode = _serializer.checkedFromJsonExpr(op.field.type, _json, op.name);
+        final decode = _serializer.codec.checkedFromExpr(op.field.type, _json, op.name);
         if (op.cacheTtl > 0) return [_cachedReturn(op, path, decode)];
         return [
           _cg.constDecl(_json, 'await self.rest_json__($_request, $path, ${_bool(op.allowsEmptyBody)})'),

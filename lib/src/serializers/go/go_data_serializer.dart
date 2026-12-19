@@ -72,13 +72,13 @@ class GoDataSerializer {
     if (type is GLListType) {
       final inner = (type).type;
       if (_isDocument(inner)) return 'glEncList(${_encoder(inner, field: field)})';
-      return serializer.storeEncoder(type, field: field, tag: tag) ?? 'glEncSelf[${serializer.serializeType(type)}]';
+      return serializer.codec.storeEncoder(type, field: field, tag: tag) ?? 'glEncSelf[${serializer.serializeType(type)}]';
     }
     if (_isDocument(type)) {
       final base = _documentEncoder(type);
       return serializer.usesPointer(type) ? 'glEncPtr($base)' : base;
     }
-    return serializer.storeEncoder(type, field: field, tag: tag) ??
+    return serializer.codec.storeEncoder(type, field: field, tag: tag) ??
         (serializer.usesPointer(type)
             ? 'glEncPtr(glEncSelf[${serializer.nonPointerType(type)}])'
             : 'glEncSelf[${serializer.serializeType(type)}]');
@@ -95,7 +95,7 @@ class GoDataSerializer {
   String _baseEncoder(GLType type) {
     final required = _required(type);
     if (_isDocument(required)) return _documentEncoder(required);
-    return serializer.storeEncoder(required) ?? 'glEncSelf[${serializer.nonPointerType(required)}]';
+    return serializer.codec.storeEncoder(required) ?? 'glEncSelf[${serializer.nonPointerType(required)}]';
   }
 
   String _tagged(GLType type) => 'glStoreWrite(tag, ${_baseEncoder(type)})';
@@ -820,7 +820,7 @@ class GoDataSerializer {
 
   String _idDecoder(GLDataProjection projection) {
     final id = grammar.idFieldOf(projection.operation.entity);
-    return serializer.storeDecoder(_required(id.type), field: id);
+    return serializer.codec.storeDecoder(_required(id.type), field: id);
   }
 
   List<String> _decode(String className, GLDataProjection projection, String zero) {
@@ -890,7 +890,7 @@ class GoDataSerializer {
         final context = field.type.token == 'ID'
             ? grammar.idFieldOf(operation.entity)
             : GLField(name: field.name, type: element, arguments: [], directives: []);
-        return ['return GLDbValues(${_literal(projection.operation.valuesPath!)}, glList(${serializer.storeDecoder(element, field: context)}))(glResult__["values"])'];
+        return ['return GLDbValues(${_literal(projection.operation.valuesPath!)}, glList(${serializer.codec.storeDecoder(element, field: context)}))(glResult__["values"])'];
     }
   }
 
@@ -925,13 +925,13 @@ class GoDataSerializer {
 
   String _keyPart(GLResolver resolver, GLField field) =>
       'GLDbKeyPart(glDocument__, ${_literal(resolver.entity.token)}, ${_literal(grammar.storedNameOf(field))}, '
-      '${serializer.storeDecoder(_required(field.type), field: field)})';
+      '${serializer.codec.storeDecoder(_required(field.type), field: field)})';
 
   String _key(GLResolver resolver) {
     if (resolver.keyClassName == null) {
       final field = resolver.keyFields.single;
       return 'GLDbKey(${_literal(resolver.entity.token)}, ${_literal(grammar.storedNameOf(field))}, '
-          '${serializer.storeDecoder(_required(field.type), field: field)})';
+          '${serializer.codec.storeDecoder(_required(field.type), field: field)})';
     }
     final name = resolver.keyClassName!;
     final fields = resolver.keyFields;
@@ -983,7 +983,7 @@ class GoDataSerializer {
     final matched = relation.matchedField;
     final key = _keyType(resolver);
     final decode = 'GLDbKey(${_literal(relation.target.token)}, ${_literal(grammar.storedNameOf(matched))}, '
-        '${serializer.storeDecoder(_required(matched.type), field: matched)})';
+        '${serializer.codec.storeDecoder(_required(matched.type), field: matched)})';
     final group = relation.many
         ? 'GLResolveGroupMany(rows, $decode)'
         : 'GLResolveGroupOne(rows, ${_literal('${resolver.entity.token}.${resolver.field.name.token}')}, $decode)';

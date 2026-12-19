@@ -215,7 +215,7 @@ void main() {
           query q($id: ID!) { node(id: $id) { id } }
         ''');
       final synthetic = g.projectedInterfaces.values.firstWhere((i) => i.syntheticImplementation != null);
-      final out = PythonSerializer(g).serializeSyntheticInterfaceFromJson(synthetic);
+      final out = PythonSerializer(g).codec.syntheticInterfaceFromJson(synthetic);
       expect(lines(out), containsAllInOrder([
         '@classmethod',
         'if cls is ${synthetic.codeName}:',

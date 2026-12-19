@@ -37,7 +37,7 @@ void main() {
     expect(out, isNot(contains('java.util.Objects.requireNonNull')));
     final g = GLParser(mode: CodeGenerationMode.client)..parse(_schema);
     final type = g.types['Item']!;
-    JavaSerializer(g, importPrefix: 'com.ex').generateFromJson(type.getSerializableFields(g.mode), 'Item', type);
+    JavaSerializer(g, importPrefix: 'com.ex').codec.fromMethod(type.getSerializableFields(g.mode), 'Item', type);
     expect(type.staticImports, contains('java.util.Objects'));
   });
 

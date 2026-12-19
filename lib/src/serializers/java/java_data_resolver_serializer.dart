@@ -107,7 +107,7 @@ class JavaDataResolverSerializer {
     return serializer.codeGenUtils.ternaryOp(
         condition: '$value == null',
         positiveStatement: 'null',
-        negativeStatement: 'GLStore.field("$path", $value, () -> ${serializer.inStoreForm(() => serializer.forField(field, () => serializer.fromJsonExpr(field.type, value)))})');
+        negativeStatement: 'GLStore.field("$path", $value, () -> ${serializer.codec.fromExpr(field.type, value, scope: serializer.codec.storeScopeOf(field))})');
   }
 
   /// The key of one stored document, null when a part of it is.
@@ -163,8 +163,7 @@ class JavaDataResolverSerializer {
     final resolver = call.resolver;
     final relation = resolver.relation!;
     final matched = relation.matchedField;
-    final encoded = serializer.inStoreForm(() => serializer.forField(
-        matched, () => serializer.toJsonExpr(GLType.makeNonNull(matched.type), 'key', context: null)));
+    final encoded = serializer.codec.toExpr(GLType.makeNonNull(matched.type), 'key', scope: serializer.codec.storeScopeOf(matched));
     final group = relation.many
         ? 'GLResolving.groupMany(rows, row -> ${_read(matched, 'row', relation.matchedPath)})'
         : 'GLResolving.groupOne(rows, row -> ${_read(matched, 'row', relation.matchedPath)}, "${resolver.entity.token}.${resolver.field.name.token}")';
@@ -212,8 +211,7 @@ class JavaDataResolverSerializer {
     final found =
         resolver.batch ? '$target($context, keys)' : 'GLResolving.each(keys, key -> $target($context, key))';
     final type = GLType.makeNonNull(serializer.grammar.resolverReturnType(resolver));
-    final stored = serializer.inStoreForm(
-        () => serializer.forField(resolver.field, () => serializer.toJsonExpr(type, 'value', context: null)));
+    final stored = serializer.codec.toExpr(type, 'value', scope: serializer.codec.storeScopeOf(resolver.field));
     return 'GLResolving.stored($found, value -> $stored)';
   }
 }

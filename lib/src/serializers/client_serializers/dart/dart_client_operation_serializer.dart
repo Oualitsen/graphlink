@@ -351,6 +351,6 @@ class DartClientOperationSerializer {
         return 'null';
       }
     }
-    return _serializer.toJsonExpr(arg.type, arg.codeName);
+    return _serializer.codec.toExpr(arg.type, arg.codeName);
   }
 }

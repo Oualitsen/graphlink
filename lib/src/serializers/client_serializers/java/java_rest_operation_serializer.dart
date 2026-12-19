@@ -58,9 +58,9 @@ class JavaRestOperationSerializer {
 
   bool _nullable(GLRestArgument a) => a.argument.type.nullable;
 
-  String _value(GLRestArgument a) => _serializer.toJsonExpr(a.argument.type, _name(a), context: _sink);
+  String _value(GLRestArgument a) => _serializer.codec.toExpr(a.argument.type, _name(a), context: _sink);
 
-  String _presentValue(GLRestArgument a) => _serializer.toJsonExpr(_nonNull(a.argument.type), _name(a), context: _sink);
+  String _presentValue(GLRestArgument a) => _serializer.codec.toExpr(_nonNull(a.argument.type), _name(a), context: _sink);
 
   String _argType(GLRestArgument a) {
     final type = a.argument.type;
@@ -379,7 +379,7 @@ class JavaRestOperationSerializer {
 
   String _decode(GLRestOperation op) {
     if (op.responseKind == RestResponseKind.text) return _json;
-    return _serializer.checkedFromJsonExpr(op.field.type, _json, op.name, context: _sink);
+    return _serializer.codec.checkedFromExpr(op.field.type, _json, op.name, context: _sink);
   }
 
   String _listOf(List<String> items) {

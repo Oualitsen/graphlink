@@ -334,7 +334,7 @@ class KotlinClientOperationSerializer {
           ? 'MutableList(${arg.codeName}.size) { null }'
           : 'null';
     }
-    return _ctx.serializer.toJsonExpr(arg.type, arg.codeName);
+    return _ctx.serializer.codec.toExpr(arg.type, arg.codeName);
   }
 
   String _serializePartialQueryKotlin(DividedQuery e) {

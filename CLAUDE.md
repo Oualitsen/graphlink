@@ -166,7 +166,7 @@ serializers/
   gl_import_rendering.dart         # extends GLTypeNaming: import lines
   gl_serializer.dart               # extends GLImportRendering: abstract base for types/inputs/enums
   gl_mapping_serializer.dart       # @glMapsTo contract (toMethod); <lang>/<lang>_mapping_serializer.dart implement it
-  json_expressions.dart            # shared toJsonExpr/fromJsonExpr logic
+  json_codec.dart                  # GLJsonCodec: shared toExpr/fromExpr walk; <lang>/<lang>_json_codec.dart build toJson/fromJson/toStore/fromStore
   openapi_serializer.dart          # GLOpenApiDocument → OpenAPI 3.1 JSON (openapi_constants.dart: Swagger UI page)
   spring_openapi_controller_serializer.dart  # Spring GraphLinkOpenApiController (Java/Kotlin)
   gl_client_serializer.dart        # Shared client serializer base

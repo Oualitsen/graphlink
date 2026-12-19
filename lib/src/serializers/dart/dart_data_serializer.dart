@@ -1,4 +1,5 @@
 import 'package:graphlink/src/code_gen_utils.dart' show Interpolation;
+import 'package:graphlink/src/serializers/json_codec.dart';
 import 'package:graphlink/src/dart_code_gen_utils.dart';
 import 'package:graphlink/src/extensions.dart';
 import 'package:graphlink/src/model/gl_argument.dart';
@@ -139,7 +140,7 @@ class DartDataSerializer {
   /// The methods the plain input path adds to [input]: what a filter, a patch or a document stores.
   List<String> inputMethods(GLInputDefinition input) {
     final kind = grammar.dataInputKindOf(input);
-    if (kind == null) return documentMethods(input);
+    if (kind == null) return const [];
     final methods = _dataMethods(input, kind);
     final text = methods.join('\n');
     for (final entry in _runtime.entries) {
@@ -249,7 +250,7 @@ class DartDataSerializer {
   }
 
   String _tagged(GLInputDefinition input, GLType of, String source) =>
-      'tag(${serializer.inStoreForm(() => serializer.toJsonExpr(_nonNull(of), source, context: input))})';
+      'tag(${serializer.codec.toExpr(_nonNull(of), source, context: input, scope: const GLCodecScope.store())})';
 
   String _encodedList(GLListType type, String name, String Function(GLType of, String source) encode) =>
       'GLQuery.list($name, (element) => ${encode(type.type, 'element')})';
@@ -324,32 +325,8 @@ class DartDataSerializer {
     return ['return {$key: {${_literal(shape)}: $value}};'];
   }
 
-  /// `toStore` of an input an insert takes; empty for the other inputs. A null member is left out of the document.
-  List<String> documentMethods(GLInputDefinition input) {
-    final shape = grammar.documentShapes[input];
-    if (shape == null) return const [];
-    if (shape.hasColumns || shape.members.any((m) => grammar.storeTagOf(m.target) != null)) {
-      input.addImport('${serializer.importPrefix}/client/graph_link_store.dart');
-    }
-    return [
-      _method(_doc, 'toStore', [], _within({'document'}, () => [
-        _utils.constDecl('document', '<String, dynamic>{}'),
-        for (final member in shape.members) _documentMember(input, member),
-        'return ${shape.hasColumns ? 'GLStore.flat(document)' : 'document'};',
-      ])),
-    ];
-  }
-
-  String _documentMember(GLInputDefinition input, GLDocumentMember member) {
-    final name = _member(member.field);
-    final put = 'document[${_literal(member.storedName)}] = ${_stored(input, member.target, member.field.type, name)};';
-    if (!member.field.type.nullable) return put;
-    return _utils.ifStatement(condition: '$name != null', ifBlockStatements: [put]);
-  }
-
   /// [value], of type [type], as [entityField] stores it.
-  String _stored(GLInputDefinition? context, GLField entityField, GLType type, String value) => serializer.inStoreForm(
-      () => serializer.forField(entityField, () => serializer.toJsonExpr(type, value, context: context)));
+  String _stored(GLInputDefinition? context, GLField entityField, GLType type, String value) => serializer.codec.toExpr(type, value, context: context, scope: serializer.codec.storeScopeOf(entityField));
 
   String _tagger(GLField entityField) {
     final tag = grammar.storeTagOf(entityField);
@@ -716,8 +693,7 @@ class DartDataSerializer {
     final field = argument.type.firstType.token == 'ID'
         ? grammar.idFieldOf(projection.operation.entity)
         : GLField(name: argument.tokenInfo, type: argument.type, arguments: [], directives: []);
-    return serializer.inStoreForm(() => serializer.forField(field, () => serializer.toJsonExpr(argument.type, name, context: null),
-            tag: projection.operation.native?.tagOf(argument)));
+    return serializer.codec.toExpr(argument.type, name, scope: serializer.codec.storeScopeOf(field, tag: projection.operation.native?.tagOf(argument)));
   }
 
   List<String> _bindNative(GLDataProjection projection) => [
@@ -775,7 +751,7 @@ class DartDataSerializer {
 
   String _readId(GLDataProjection projection, String stored) {
     final id = grammar.idFieldOf(projection.operation.entity);
-    return serializer.inStoreForm(() => serializer.forField(id, () => serializer.fromJsonExpr(id.type, stored)));
+    return serializer.codec.fromExpr(id.type, stored, scope: serializer.codec.storeScopeOf(id));
   }
 
   String _decodeAll(String type, String documents) => 'return [for (final glDocument__ in $documents) $type.fromStore(glDocument__)];';
@@ -818,7 +794,7 @@ class DartDataSerializer {
       case GLOperationKind.upsert:
         final tag = grammar.storeTagOf(grammar.idFieldOf(operation.entity));
         const upsertedId = "glResult__['upsertedId']";
-        final read = tag == null ? upsertedId : serializer.readTagged(tag, upsertedId);
+        final read = tag == null ? upsertedId : serializer.codec.readTagged(tag, upsertedId);
         return [
           _utils.constDecl('glUpsertedId__', '$read'),
           "return ${_returnType(projection)}.fromJson({...glResult__, 'upsertedId': glUpsertedId__?.toString()});",
@@ -840,7 +816,7 @@ class DartDataSerializer {
             ? grammar.idFieldOf(operation.entity)
             : GLField(name: field.name, type: field.type, arguments: [], directives: []);
         const values = "glResult__['values']";
-        final read = serializer.inStoreForm(() => serializer.forField(context, () => serializer.fromJsonExpr(field.type, values)));
+        final read = serializer.codec.fromExpr(field.type, values, scope: serializer.codec.storeScopeOf(context));
         return ["return GLStore.field('${operation.valuesPath}', $values, () => $read);"];
     }
   }
@@ -911,7 +887,7 @@ class DartDataSerializer {
         condition: '$value == null',
         positiveStatement: 'null',
         negativeStatement:
-            "GLStore.field('$path', $value, () => ${serializer.inStoreForm(() => serializer.forField(field, () => serializer.fromJsonExpr(_nonNull(field.type), value)))})");
+            "GLStore.field('$path', $value, () => ${serializer.codec.fromExpr(_nonNull(field.type), value, scope: serializer.codec.storeScopeOf(field))})");
   }
 
   String _key(GLResolver resolver) {
@@ -964,8 +940,7 @@ class DartDataSerializer {
     final relation = resolver.relation!;
     final matched = relation.matchedField;
     final key = _keyType(resolver);
-    final encoded = serializer.inStoreForm(() =>
-        serializer.forField(matched, () => serializer.toJsonExpr(_nonNull(matched.type), 'key', context: null)));
+    final encoded = serializer.codec.toExpr(_nonNull(matched.type), 'key', scope: serializer.codec.storeScopeOf(matched));
     final read = '(row) => ${_read(matched, 'row', relation.matchedPath)}';
     final group = relation.many
         ? 'GLResolving.groupMany<$key?>(rows, $read)'
@@ -1019,8 +994,7 @@ class DartDataSerializer {
     final found =
         resolver.batch ? '$target($context, keys)' : 'GLResolving.each(keys, (key) => $target($context, key))';
     final type = _nonNull(grammar.resolverReturnType(resolver));
-    final stored = serializer.inStoreForm(
-        () => serializer.forField(resolver.field, () => serializer.toJsonExpr(type, 'value', context: null)));
+    final stored = serializer.codec.toExpr(type, 'value', scope: serializer.codec.storeScopeOf(resolver.field));
     return 'GLResolving.stored<${_keyType(resolver)}, ${serializer.serializeType(type)}>(await $found, (value) => $stored)';
   }
 }

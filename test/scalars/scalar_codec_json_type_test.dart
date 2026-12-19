@@ -38,7 +38,7 @@ String _expr(Map<String, GLScalarCodec> codecs, String field) {
   final g = GLParser(scalarCodecs: codecs)..parse(_schema);
   final s = SwiftSerializer(g, importPrefix: '', typeMapOverrides: {for (final e in codecs.entries) e.key: e.value.type});
   final type = g.types['Bag']!.fields.firstWhere((f) => f.name.token == field).type;
-  return s.checkedFromJsonExpr(type, 'j', 'Bag.$field');
+  return s.codec.checkedFromExpr(type, 'j', 'Bag.$field');
 }
 
 void main() {
@@ -109,7 +109,7 @@ void main() {
       final g = GLParser(scalarCodecs: codecs)..parse(_schema);
       final s = GoSerializer(g, importPrefix: '', typeMapOverrides: {for (final e in codecs.entries) e.key: e.value.type});
       final type = g.types['Bag']!.fields.firstWhere((f) => f.name.token == field).type;
-      return s.fromJsonExpr(type, 'j');
+      return s.codec.fromExpr(type, 'j');
     }
 
     final typed = {'Opaque': _codec('string', 'String', '"opaque:" + {}'), 'Count': _codec('int', 'Int', '{}')};
@@ -150,7 +150,7 @@ void main() {
       final g = GLParser(scalarCodecs: codecs)..parse(_schema);
       final s = TypeScriptSerializer(g, importPrefix: '', typeMapOverrides: {for (final e in codecs.entries) e.key: e.value.type});
       final type = g.types['Bag']!.fields.firstWhere((f) => f.name.token == field).type;
-      return s.checkedFromJsonExpr(type, 'j', 'Bag.$field');
+      return s.codec.checkedFromExpr(type, 'j', 'Bag.$field');
     }
 
     final typed = {'Opaque': _codec('string', 'String', '"opaque:" + {}'), 'Count': _codec('number', 'Int', '{}')};
@@ -188,7 +188,7 @@ void main() {
       final g = GLParser(scalarCodecs: codecs)..parse(_schema);
       final s = PythonSerializer(g, importPrefix: '', typeMapOverrides: {for (final e in codecs.entries) e.key: e.value.type});
       final type = g.types['Bag']!.fields.firstWhere((f) => f.name.token == field).type;
-      return s.checkedFromJsonExpr(type, 'j', 'Bag.$field');
+      return s.codec.checkedFromExpr(type, 'j', 'Bag.$field');
     }
 
     final typed = {'Opaque': _codec('str', 'String', '"opaque:" + {}'), 'Count': _codec('int', 'Int', '{}')};
@@ -221,7 +221,7 @@ void main() {
       final g = GLParser(scalarCodecs: codecs)..parse(_schema);
       final s = make(g, {for (final e in codecs.entries) e.key: e.value.type});
       final type = g.types['Bag']!.fields.firstWhere((f) => f.name.token == field).type;
-      return s.fromJsonExpr(type, 'j');
+      return s.codec.fromExpr(type, 'j');
     }
 
     String dart(Map<String, GLScalarCodec> c, String f) =>
