@@ -313,7 +313,7 @@ class PythonJsonCodec extends GLJsonCodec {
         if (unknown != null)
           _utils.ifStatement(
             condition: 'self is ${def.codeName}.${unknown.codeName}',
-            ifBlockStatements: ['raise GLDbException("${def.codeName}.${unknown.codeName} cannot be serialized")'],
+            ifBlockStatements: ['raise ValueError("${def.codeName}.${unknown.codeName} cannot be serialized")'],
           ),
         'return self.value',
       ],
@@ -348,7 +348,14 @@ class PythonJsonCodec extends GLJsonCodec {
     final unknown = def.unknownValue;
     return [
       '',
-      _utils.createMethod(methodName: 'to_store', arguments: ['self'], returnType: 'str', statements: ['return self.to_json()']),
+      _utils.createMethod(methodName: 'to_store', arguments: ['self'], returnType: 'str', statements: [
+        if (unknown != null)
+          _utils.ifStatement(
+            condition: 'self is ${def.codeName}.${unknown.codeName}',
+            ifBlockStatements: ['raise GLDbException("${def.codeName}.${unknown.codeName} cannot be serialized")'],
+          ),
+        'return self.to_json()',
+      ]),
       '',
       _utils.createMethod(
         decorators: ['@classmethod'],

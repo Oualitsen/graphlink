@@ -319,7 +319,14 @@ class TypeScriptJsonCodec extends GLJsonCodec {
       methodName: 'toStore',
       arguments: ['value: ${def.codeName}'],
       returnType: 'string',
-      statements: ['return toJson(value);'],
+      statements: [
+        if (unknown != null)
+          _utils.ifStatement(
+            condition: 'value === ${def.codeName}.${unknown.codeName}',
+            ifBlockStatements: ['throw new GLDbException(`${def.codeName}.${unknown.codeName} cannot be serialized`);'],
+          ),
+        'return toJson(value);',
+      ],
     );
     final fromStore = _utils.createMethod(
       methodName: 'fromStore',
@@ -348,7 +355,7 @@ class TypeScriptJsonCodec extends GLJsonCodec {
         if (unknown != null)
           _utils.ifStatement(
             condition: 'value === ${def.codeName}.${unknown.codeName}',
-            ifBlockStatements: ['throw new GLDbException(`${def.codeName}.${unknown.codeName} cannot be serialized`);'],
+            ifBlockStatements: ['throw new Error(`${def.codeName}.${unknown.codeName} cannot be serialized`);'],
           ),
         'return value;',
       ],

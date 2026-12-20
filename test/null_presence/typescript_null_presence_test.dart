@@ -215,6 +215,7 @@ void main() {
   group('generated behaviour of client classes', () {
     late Directory directory;
     late Map<String, dynamic> out;
+    late String color;
 
     setUpAll(() async {
       directory = await generate({
@@ -224,17 +225,22 @@ void main() {
           'typescript': {
             'httpAdapter': 'fetch',
             'immutableTypeFields': true,
-            'strictEnums': true,
             'optionalNullableInputFields': true,
             'generateAllFieldsFragments': true,
             'autoGenerateQueries': true
           }
         },
       }, schema);
+      color = File('${directory.path}/generated/enums/color.ts').readAsStringSync();
       out = await typecheckAndRun(directory, clientScript);
     });
 
     tearDownAll(() => directory.deleteSync(recursive: true));
+
+    test('the unknown value of an enum fails with a plain error and needs no store runtime', () {
+      expect(color, contains('throw new Error(`Color.unknownValue__ cannot be serialized`);'));
+      expect(color, isNot(contains('GLDbException')));
+    });
 
     test('toJson leaves out an omitted field and writes an explicit null', () {
       expect(out['omitted'], {'id': '1'});

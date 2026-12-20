@@ -1,6 +1,6 @@
 # Enum `unknownValue__` references `GLDbException` in TypeScript and Python clients
 
-Found while adding the null-presence tests for TypeScript and Python. Not fixed.
+Found while adding the null-presence tests for TypeScript and Python. Fixed with option 1 below: the enum's `toJson` / `to_json` throws a plain `Error` / `ValueError`, and `toStore` / `to_store` throws `GLDbException` (as Dart and Kotlin do). The null-presence tests and integration configs no longer set `strictEnums`.
 
 ## Symptom
 

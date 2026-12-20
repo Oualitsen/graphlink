@@ -16,7 +16,6 @@
       "autoGenerateQueries":         true,
       "httpAdapter":                 "fetch",
       "immutableTypeFields":         true,
-      "strictEnums":                 true,
       "optionalNullableInputFields": true
     }
   }
