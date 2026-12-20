@@ -41,7 +41,13 @@ void main() {
       });
 
       test('constructor falls back to a valid Double literal, not a bare Int', () {
-        expect(lines(out), contains('this.min = min != null ? min : 0.0;'));
+        expect(lines(out), containsAllInOrder([
+          'if (min == null && !glNullSet_.contains("min")) {',
+          'this.min = 0.0;',
+          '} else {',
+          'this.min = min;',
+          '}',
+        ]));
       });
     });
 
