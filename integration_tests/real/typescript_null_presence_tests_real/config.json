@@ -1,0 +1,23 @@
+{
+  "schemaPaths": ["../schema_null_presence/null_presence.graphql"],
+  "mode": "client",
+  "typeMappings": {
+    "ID":      "string",
+    "String":  "string",
+    "Float":   "number",
+    "Int":     "number",
+    "Boolean": "boolean",
+    "Null":    "null"
+  },
+  "outputDir": "lib/generated",
+  "clientConfig": {
+    "typescript": {
+      "generateAllFieldsFragments":  true,
+      "autoGenerateQueries":         true,
+      "httpAdapter":                 "fetch",
+      "immutableTypeFields":         true,
+      "strictEnums":                 true,
+      "optionalNullableInputFields": true
+    }
+  }
+}

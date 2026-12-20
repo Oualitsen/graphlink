@@ -1,3 +1,4 @@
+import 'package:graphlink/src/parser_extensions/gl_grammar_null_presence_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
 import 'package:graphlink/src/serializers/typescript/typescript_data_serializer.dart';
 import 'package:graphlink/src/serializers/code_generation_mode.dart';
@@ -195,7 +196,7 @@ class TypeScriptSerializer extends GLSerializer {
   ///                        and [optionalNullableInputFields] is true)
   @override
   String doSerializeField(GLField def, bool immutable, bool isTypeField,
-      {bool isOverride = false}) {
+      {bool isOverride = false, bool optional = false}) {
     final type = def.type;
     final name = def.codeName;
     final union = grammar.unionTypeOf(def);
@@ -206,7 +207,12 @@ class TypeScriptSerializer extends GLSerializer {
     }
 
     final prefix = (immutable && immutableTypeFields) ? 'readonly ' : '';
-    return '$prefix$name: $tsType;';
+    return '$prefix$name${optional ? '?' : ''}: $tsType;';
+  }
+
+  String serializePresenceField(GLField def) {
+    if (shouldSkipSerialization(directives: def.getDirectives(), mode: mode)) return '';
+    return '${serializeFieldDeprecation(def)}${doSerializeField(def, true, true, optional: true)}';
   }
 
   // ── Inputs ─────────────────────────────────────────────────────────────────
@@ -339,6 +345,7 @@ class TypeScriptSerializer extends GLSerializer {
   /// GraphQL `type` → `export interface Foo { readonly field: Type; }`
   String _serializeType(GLTypeDefinition def) {
     final fields = def.getSerializableFields(grammar.mode);
+    final tracked = grammar.nullTrackedFields(def).map((f) => f.codeName).toSet();
     final wireTypeName = wireTypeNameOf(def);
     final mappingMethods = generateMappingMethods(def);
     final buf = StringBuffer();
@@ -346,7 +353,7 @@ class TypeScriptSerializer extends GLSerializer {
       interfaceName: def.codeName,
       fields: [
         if (wireTypeName != null) "readonly __typename: '$wireTypeName';",
-        ...fields.map((f) => serializeField(f, true, true)),
+        ...fields.map((f) => tracked.contains(f.codeName) ? serializePresenceField(f) : serializeField(f, true, true)),
       ],
     ));
     buf.writeln();

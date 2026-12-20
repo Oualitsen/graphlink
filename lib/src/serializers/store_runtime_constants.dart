@@ -1004,6 +1004,7 @@ export const GLStore = {
     }
     return out;
   },
+  hasPrefix: (map: Record<string, any>, prefix: string): boolean => Object.keys(map).some((key) => key.startsWith(prefix)),
   columnsOrNull: (map: Record<string, any>, prefix: string): Record<string, any> | null => {
     const found = GLStore.columns(map, prefix);
     return Object.values(found).some((value) => value !== null && value !== undefined) ? found : null;
@@ -1161,6 +1162,10 @@ class GLStore:
     @staticmethod
     def columns(value: Dict[str, Any], prefix: str) -> Dict[str, Any]:
         return {key[len(prefix):]: item for key, item in value.items() if key.startswith(prefix)}
+
+    @staticmethod
+    def has_prefix(value: Dict[str, Any], prefix: str) -> bool:
+        return any(key.startswith(prefix) for key in value)
 
     @staticmethod
     def columns_or_null(value: Dict[str, Any], prefix: str) -> Optional[Dict[str, Any]]:
