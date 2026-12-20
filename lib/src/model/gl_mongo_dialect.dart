@@ -299,6 +299,27 @@ class GLMongoDialect extends GLStoreDialect {
     }
   }
 
+  String get eachOperator => r'$each';
+
+  String get typeOperator => r'$type';
+
+  String get geometryOperator => r'$geometry';
+
+  /// The key of an extra operand of a geo operator (`$maxDistance`).
+  String geoOperandKey(String member) => '\$$member';
+
+  /// A filter no document matches: what an `or` with no alternative stands for.
+  Map<String, Object> get matchNothing => {
+        mongoIdName: {r'$in': <Object>[]}
+      };
+
+  /// What `in` and `all` hold when given no value: the operator then matches nothing, and pruning keeps it.
+  List<Object> get matchNothingOperand => const <Object>[];
+
+  String get objectType => 'object';
+
+  String get arrayType => 'array';
+
   @override
   Object popValue(GLPopPosition position) => position == GLPopPosition.first ? -1 : 1;
 
