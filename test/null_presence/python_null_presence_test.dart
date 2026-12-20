@@ -197,6 +197,7 @@ void main() {
     late Directory directory;
     late Map<String, dynamic> out;
     late Map<String, dynamic> mutable;
+    late String color;
 
     setUpAll(() async {
       directory = await generate({
@@ -206,17 +207,22 @@ void main() {
             'httpAdapter': 'none',
             'wsAdapter': 'none',
             'immutableTypeFields': false,
-            'strictEnums': true,
             'generateAllFieldsFragments': true,
             'autoGenerateQueries': true
           }
         },
       }, schema);
+      color = File('${directory.path}/generated/enums/color.py').readAsStringSync();
       out = run(directory, clientScript);
       mutable = run(directory, mutableScript);
     });
 
     tearDownAll(() => directory.deleteSync(recursive: true));
+
+    test('the unknown value of an enum fails with a plain error and needs no store runtime', () {
+      expect(color, contains('raise ValueError("Color.unknownValue__ cannot be serialized")'));
+      expect(color, isNot(contains('GLDbException')));
+    });
 
     test('to_json leaves out an omitted field and writes an explicit null', () {
       expect(out['omitted'], {'id': '1', 'limit': 10});
