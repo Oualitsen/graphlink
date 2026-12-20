@@ -121,11 +121,13 @@ class _DatabaseOutput {
 }
 
 void _java(GLParser parser, GeneratorConfig config, JavaClientConfig java, _DatabaseOutput output) {
+  final warning = config.mongodbConfig!.javaRecordWarning;
+  if (warning != null) stderr.writeln(warning);
   final serializer = JavaSerializer(parser,
       immutableInputFields: java.immutableInputFields,
       immutableTypeFields: java.immutableTypeFields,
-      inputsAsRecords: java.inputAsRecord,
-      typesAsRecords: java.typeAsRecord,
+      inputsAsRecords: config.mongodbConfig!.javaRecordsEnabled,
+      typesAsRecords: config.mongodbConfig!.javaRecordsEnabled,
       jspecify: java.jspecify,
       typeMapOverrides: config.typeMappings ?? {},
       importPrefix: java.packageName);
