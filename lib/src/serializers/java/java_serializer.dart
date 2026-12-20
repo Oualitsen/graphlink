@@ -304,7 +304,6 @@ class JavaSerializer extends GLSerializer {
       buffer.writeln(serializeRecord(def.codeName, def.fields, {}, def,
           extraStatements: [
             ...codec.methodsOf(def, fields: def.fields),
-            ...JavaDataSerializer(this).inputMethods(def),
             ...generateMappingMethods(def),
             accessors.generateBuilder(def, def.codeName, def.fields, true),
           ]));

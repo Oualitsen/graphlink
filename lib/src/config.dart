@@ -261,6 +261,20 @@ class MongodbConfig {
 
   const MongodbConfig(this.language, {this.generateAdapters = true});
 
+  bool get javaRecordsEnabled => false;
+
+  List<String> get javaRecordOptionsIgnored {
+    final java = language;
+    if (java is! JavaClientConfig) return const [];
+    return [if (java.inputAsRecord) 'inputAsRecord', if (java.typeAsRecord) 'typeAsRecord'];
+  }
+
+  String? get javaRecordWarning {
+    final ignored = javaRecordOptionsIgnored;
+    if (ignored.isEmpty) return null;
+    return '⚠ ${ignored.join(' and ')} ignored for the data layer: database classes are always plain classes, never records';
+  }
+
   factory MongodbConfig.fromJson(Map<String, dynamic> json) {
     final language = {...json}..remove('generateAdapters');
     if (language.length != 1) {
