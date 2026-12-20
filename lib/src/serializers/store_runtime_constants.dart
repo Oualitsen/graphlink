@@ -341,6 +341,15 @@ public final class GLStore {
         return out;
     }
 
+    public static boolean hasPrefix(Map<String, Object> map, String prefix) {
+        for (String key : map.keySet()) {
+            if (key.startsWith(prefix)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static Map<String, Object> columnsOrNull(Map<String, Object> map, String prefix) {
         Map<String, Object> found = columns(map, prefix);
         for (Object value : found.values()) {

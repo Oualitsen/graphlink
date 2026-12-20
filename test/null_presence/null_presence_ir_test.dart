@@ -1,6 +1,7 @@
 import 'package:graphlink/src/model/gl_token_with_fields.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_null_presence_extension.dart';
+import 'package:graphlink/src/serializers/code_generation_mode.dart';
 import 'package:test/test.dart';
 
 const schema = '''
@@ -37,5 +38,11 @@ void main() {
 
   test('an interface tracks nothing', () {
     expect(tracked(g, g.interfaces['Named']!), isEmpty);
+  });
+
+  test('a server tracks nothing', () {
+    final server = GLParser(mode: CodeGenerationMode.server)..parse(schema);
+    expect(tracked(server, server.types['User']!), isEmpty);
+    expect(tracked(server, server.inputs['UserFilter']!), isEmpty);
   });
 }

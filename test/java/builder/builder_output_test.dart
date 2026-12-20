@@ -29,13 +29,13 @@ void main() {
       expect(out, contains('public static Builder builder() {'));
       expect(out, contains('public Builder toBuilder() {'));
       expect(out, contains('.name(name)'));
-      expect(out, contains('return new User(id, name);'));
+      expect(out, contains(records ? 'return new User(id, name);' : 'return new User(id, name, new HashSet<>(glNullSet_));'));
     });
 
     test('a $kind with a field named builder uses builder1() as its factory', () {
       final out = _type(_schema, 'User', records: records);
       expect(out, contains('public static Builder builder1() {'));
-      expect(out, contains('return builder1()'));
+      expect(out, contains(records ? 'return builder1()' : 'Builder glBuilder_ = builder1()'));
       expect(out, isNot(contains('static Builder builder()')));
     });
 
