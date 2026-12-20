@@ -391,6 +391,9 @@ don't confuse them:
   (`SubscriptionsTest`, the mock adapter core and the multipart adapter core) live once in `real/java_reactive_shared/`; each package
   adds only its `Rx` helper and thin `MockAdapter` / `RealMultipartAdapter` wrappers. `SubscriptionReconnectTest` is blocking/Reactor only.
   Edit the blocking test, not the derived copy.
+- **Explicit null vs omitted** (Dart client): `real/dart_null_presence_tests_real` sends omitted and explicit-null fields of an input (scalar, enum, list, nested input) to
+  `real/null_presence_server/server.py` (stdlib, port 9932), which answers with what each field was on the wire (`missing`, `null` or the value). Schema in
+  `real/schema_null_presence/`. Run with `make -C integration_tests dart-null-presence-real`.
 - **REST operations** (`@glRest*`, Kotlin client): `mock/kotlin_rest_tests` and `real/kotlin_rest_client_tests_real` (OkHttp, port 9994,
   Gradle `--offline` works with a warm cache). Run with `make -C integration_tests kotlin-rest kotlin-rest-real`.
 - **REST operations** (`@glRest*`, Java client): one mock and one real package per flavor, all against `real/schema_rest/`.

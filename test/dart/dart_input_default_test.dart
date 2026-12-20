@@ -38,7 +38,7 @@ void main() {
       // does not have the same bug as Kotlin/Java, where boxed Double fields
       // reject a bare Int literal.
       expect(lines(out), contains('final double? min;'));
-      expect(lines(out), contains('this.min = 0'));
+      expect(out, contains('min = identical(min, _absent) ? 0 : min as double?'));
     });
   });
 }

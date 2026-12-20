@@ -154,12 +154,13 @@ class GLQuery {
       ];
 
   /// An equality, operators on the same field, or both, which are AND-ed.
-  void field(String key, Object? equal, Map<String, dynamic>? operators) {
+  void field(String key, Object? equal, Map<String, dynamic>? operators, {bool equalsNull = false}) {
+    final hasEqual = equal != null || equalsNull;
     if (operators == null) {
-      if (equal != null) _put(key, equal);
+      if (hasEqual) _put(key, equal);
       return;
     }
-    if (equal == null) {
+    if (!hasEqual) {
       _put(key, operators);
       return;
     }

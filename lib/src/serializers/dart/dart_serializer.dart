@@ -13,6 +13,7 @@ import 'package:graphlink/src/model/gl_interface_definition.dart';
 import 'package:graphlink/src/model/gl_token.dart';
 import 'package:graphlink/src/model/gl_type.dart';
 import 'package:graphlink/src/model/gl_type_definition.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_null_presence_extension.dart';
 import 'package:graphlink/src/serializers/annotation_serializer.dart';
 import 'package:graphlink/src/serializers/gl_serializer.dart';
 import 'package:graphlink/src/serializers/dart/dart_json_codec.dart';
@@ -141,14 +142,18 @@ class DartSerializer extends GLSerializer {
     }
     final fields = def.getSerializableFields(grammar.mode);
     final mappingMethods = generateMappingMethods(def);
+    final tracked = grammar.nullTrackedFields(def);
     var inputClass =
         codeGenUtils.createClass(className: def.codeName, statements: [
       ...fields.map((e) => serializeField(e, true, false)),
-      codeGenUtils.createMethod(
-          methodName: def.codeName,
-          namedArguments: true,
-          isConst: true,
-          arguments: fields.map((e) => toConstructorDeclaration(e)).toList()),
+      if (tracked.isEmpty)
+        codeGenUtils.createMethod(
+            methodName: def.codeName,
+            namedArguments: true,
+            isConst: true,
+            arguments: fields.map((e) => toConstructorDeclaration(e)).toList())
+      else
+        ...trackedConstructors(def.codeName, fields, tracked),
       ...codec.methodsOf(def, fields: fields),
       ...DartDataSerializer(this).inputMethods(def),
       ...mappingMethods,
@@ -202,6 +207,48 @@ class DartSerializer extends GLSerializer {
     }
   }
 
+  bool _isRequiredArgument(GLField field) =>
+      grammar.nullableFieldsRequired || (!field.type.nullable && field.initialValue == null);
+
+  List<String> trackedConstructors(String className, List<GLField> fields, List<GLField> tracked) {
+    final trackedNames = tracked.map((f) => f.codeName).toSet();
+    const absent = DartJsonCodec.absent;
+    String parameter(GLField f) {
+      if (_isRequiredArgument(f)) {
+        return trackedNames.contains(f.codeName) ? 'required Object? ${f.codeName}' : 'required this.${f.codeName}';
+      }
+      return 'Object? ${f.codeName} = $absent';
+    }
+
+    String? initializer(GLField f) {
+      final name = f.codeName;
+      if (_isRequiredArgument(f) && !trackedNames.contains(name)) return null;
+      final fallback = f.initialValue == null || _isRequiredArgument(f)
+          ? 'null'
+          : serializeDefaultLiteral(f.type, f.initialValue, needsConst: false);
+      return '$name = ${codeGenUtils.ternaryOp(condition: 'identical($name, $absent)', positiveStatement: fallback, negativeStatement: '$name as ${serializeType(f.type)}')}';
+    }
+
+    return [
+      'final Set<String> ${DartJsonCodec.nullSet};',
+      'static const Object $absent = Object();',
+      codeGenUtils.createMethod(
+          returnType: 'factory',
+          methodName: className,
+          namedArguments: true,
+          arguments: [for (final f in fields) '${_isRequiredArgument(f) ? 'required ' : ''}${serializeType(f.type)} ${f.codeName}'],
+          redirectTo: '$className._'),
+      codeGenUtils.createMethod(
+          methodName: '$className._',
+          namedArguments: true,
+          arguments: fields.map(parameter).toList(),
+          initializers: [
+            ...fields.map(initializer).whereType<String>(),
+            '${DartJsonCodec.nullSet} = {${tracked.map((f) => "if (${f.codeName} == null) '${f.codeName}'").join(', ')}}',
+          ]),
+    ];
+  }
+
   @override
   String doSerializeTypeDefinition(GLTypeDefinition def) {
     if (def is GLInterfaceDefinition) {
@@ -225,6 +272,7 @@ class DartSerializer extends GLSerializer {
       buffer.writeln(decorators);
     }
     final fields = def.getSerializableFields(grammar.mode);
+    final tracked = grammar.nullTrackedFields(def);
     var equalsHascodeCode = generateEqualsAndHashCode(def);
     buffer.writeln(codeGenUtils.createClass(
       className: codeName,
@@ -232,11 +280,14 @@ class DartSerializer extends GLSerializer {
       statements: [
         ...fields.map((e) =>
             serializeField(e, true, true, isOverride: def.isOverride(e))),
-        codeGenUtils.createMethod(
-            methodName: codeName,
-            namedArguments: false,
-            isConst: true,
-            arguments: [serializeContructorArgs(fields)]),
+        if (tracked.isEmpty)
+          codeGenUtils.createMethod(
+              methodName: codeName,
+              namedArguments: false,
+              isConst: true,
+              arguments: [serializeContructorArgs(fields)])
+        else
+          ...trackedConstructors(codeName, fields, tracked),
         if (equalsHascodeCode.isNotEmpty) equalsHascodeCode,
         ...codec.methodsOf(def, fields: fields),
         ...generateMappingMethods(def),

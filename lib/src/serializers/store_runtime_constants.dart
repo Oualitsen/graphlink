@@ -44,6 +44,8 @@ class GLStore {
           if (entry.key.startsWith(prefix)) entry.key.substring(prefix.length): entry.value,
       };
 
+  static bool hasPrefix(Map<String, dynamic> map, String prefix) => map.keys.any((key) => key.startsWith(prefix));
+
   static Map<String, dynamic>? columnsOrNull(Map<String, dynamic> map, String prefix) {
     final found = columns(map, prefix);
     return found.values.any((value) => value != null) ? found : null;
