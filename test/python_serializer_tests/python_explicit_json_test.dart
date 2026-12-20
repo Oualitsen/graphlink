@@ -27,8 +27,8 @@ void main() {
       expect(lines(out), containsAllInOrder([
         'def to_json(self) -> Dict[str, Any]:',
         'return {',
-        '"username": self.username,',
-        '"agen": self.agen,',
+        '**({"username": self.username} if self.username is not None or "username" in self.model_fields_set else {}),',
+        '**({"agen": self.agen} if self.agen is not None or "agen" in self.model_fields_set else {}),',
         '"first_name": self.first_name',
         '}',
       ]));
@@ -39,8 +39,8 @@ void main() {
         '@classmethod',
         'def from_json(cls, json: Dict[str, Any]) -> "UserInput":',
         'return cls(',
-        'username=json.get("username"),',
-        'agen=(None if json.get("agen") is None else graph_link_json.expect_int(json.get("agen"), "UserInput.agen")),',
+        '**({"username": json["username"]} if "username" in json else {}),',
+        '**({"agen": (None if json["agen"] is None else graph_link_json.expect_int(json["agen"], "UserInput.agen"))} if "agen" in json else {}),',
         'first_name=json["first_name"]',
         ')',
       ]));
@@ -85,10 +85,10 @@ void main() {
       expect(lines(out), containsAll([
         '"class": self.class_,',
         '"return": self.return_,',
-        '"from": self.from_',
+        '**({"from": self.from_} if self.from_ is not None or "from_" in self.model_fields_set else {})',
         'class_=json["class"],',
         'return_=graph_link_json.expect_int(json["return"], "I.return"),',
-        'from_=json.get("from")',
+        '**({"from_": json["from"]} if "from" in json else {})',
       ]));
     });
   });
@@ -124,8 +124,8 @@ void main() {
     test('enums and nested types are converted by their own methods', () {
       expect(lines(out), containsAll([
         '"role": self.role.to_json(),',
-        '"maybeRole": (None if self.maybe_role is None else self.maybe_role.to_json()),',
-        '"address": (None if self.address is None else self.address.to_json()),',
+        '**({"maybeRole": (None if self.maybe_role is None else self.maybe_role.to_json())} if self.maybe_role is not None or "maybe_role" in self.model_fields_set else {}),',
+        '**({"address": (None if self.address is None else self.address.to_json())} if self.address is not None or "address" in self.model_fields_set else {}),',
         '"addresses": [e0.to_json() for e0 in self.addresses],',
       ]));
     });
@@ -135,17 +135,17 @@ void main() {
     });
 
     test('plain lists are passed through', () {
-      expect(lines(out), contains('"names": self.names'));
+      expect(lines(out), contains('**({"names": self.names} if self.names is not None or "names" in self.model_fields_set else {})'));
     });
 
     test('from_json converts enums, nested types and floats', () {
       expect(lines(out), containsAll([
         'role=Role.from_json(graph_link_json.expect_str(json["role"], "User.role")),',
-        'maybe_role=(None if json.get("maybeRole") is None else Role.from_json(graph_link_json.expect_str(json.get("maybeRole"), "User.maybeRole"))),',
+        '**({"maybe_role": (None if json["maybeRole"] is None else Role.from_json(graph_link_json.expect_str(json["maybeRole"], "User.maybeRole")))} if "maybeRole" in json else {}),',
         'score=graph_link_json.expect_float(json["score"], "User.score"),',
-        'address=(None if json.get("address") is None else Address.from_json(json.get("address"))),',
+        '**({"address": (None if json["address"] is None else Address.from_json(json["address"]))} if "address" in json else {}),',
         'addresses=[Address.from_json(e0) for e0 in json["addresses"]],',
-        'names=json.get("names")',
+        '**({"names": json["names"]} if "names" in json else {})',
       ]));
     });
 
@@ -160,7 +160,7 @@ void main() {
     test('a self reference needs no import', () {
       final tree = _type('type Tree @glJson(toJson: true, fromJson: true) { id: ID! child: Tree } type Query { t: Tree }', 'Tree');
       expect(tree, isNot(contains('import Tree')));
-      expect(lines(tree), contains('child=(None if json.get("child") is None else Tree.from_json(json.get("child")))'));
+      expect(lines(tree), contains('**({"child": (None if json["child"] is None else Tree.from_json(json["child"]))} if "child" in json else {})'));
     });
   });
 

@@ -11,8 +11,10 @@ import 'package:graphlink/src/model/scalar_codec.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_geo_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_validation_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_null_presence_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/python_code_gen_utils.dart';
 import 'package:graphlink/src/serializers/code_generation_mode.dart';
@@ -124,10 +126,26 @@ class PythonJsonCodec extends GLJsonCodec {
   String _entry(GLCodecScope scope, GLField f) =>
       '${_literal(wireKeyOf(scope, f))}: ${toExpr(f.type, 'self.${f.codeName}', scope: forField(scope, f))}';
 
-  String toMethod(List<GLField> fields, {String? typename, bool omitNulls = false, GLCodecScope scope = const GLCodecScope()}) {
+  String _unpackWhen(String condition, String entries) =>
+      '**(${_utils.ternaryOp(condition: condition, positiveStatement: '{$entries}', negativeStatement: '{}')})';
+
+  List<String> _entries(GLCodecScope scope, GLField f, bool tracked) {
+    final entry = _entry(scope, f);
+    if (!tracked) return [entry];
+    final name = 'self.${f.codeName}';
+    final given = '"${f.codeName}" in self.model_fields_set';
+    if (!storesColumns(scope, f)) return [_unpackWhen('$name is not None or $given', entry)];
+    return [
+      _unpackWhen('$name is not None', entry),
+      _unpackWhen('$name is None and $given', grammar.columnKeysOf(f).map((key) => '${_literal(key)}: None').join(', ')),
+    ];
+  }
+
+  String toMethod(List<GLField> fields,
+      {String? typename, bool omitNulls = false, Set<String> tracked = const {}, GLCodecScope scope = const GLCodecScope()}) {
     final entries = [
       if (typename != null) '"__typename": ${_literal(typename)}',
-      for (final f in fields) _entry(scope, f),
+      for (final f in fields) ..._entries(scope, f, tracked.contains(f.codeName)),
     ];
     final body = entries.isEmpty ? '' : '\n${entries.join(',\n').identPy()}\n';
     final dict = omitNulls
@@ -141,12 +159,19 @@ class PythonJsonCodec extends GLJsonCodec {
     );
   }
 
+  String _argument(GLCodecScope scope, GLField f, String owner, bool tracked) {
+    final read = checkedFromExpr(f.type, _jsonAccess(scope, f, tracked), '$owner.${f.name.token}', scope: forField(scope, f));
+    if (!tracked) return '${f.codeName}=$read';
+    final present = storesColumns(scope, f)
+        ? 'GLStore.has_prefix(json, ${_literal(grammar.columnsPrefixOf(f)!)})'
+        : '${_literal(wireKeyOf(scope, f))} in json';
+    return _unpackWhen(present, '${_literal(f.codeName)}: $read');
+  }
+
   String fromMethod(GLTokenWithFields def, List<GLField> fields,
-      {List<String> dispatch = const [], GLCodecScope scope = const GLCodecScope()}) {
+      {List<String> dispatch = const [], Set<String> tracked = const {}, GLCodecScope scope = const GLCodecScope()}) {
     final name = serializer.resolveCodeName(def.token);
-    final args = fields
-        .map((f) => '${f.codeName}=${checkedFromExpr(f.type, _jsonAccess(scope, f), '$name.${f.name.token}', scope: forField(scope, f))}')
-        .toList();
+    final args = fields.map((f) => _argument(scope, f, name, tracked.contains(f.codeName))).toList();
     return _utils.createMethod(
       decorators: ['@classmethod'],
       methodName: scope.storing ? 'from_store' : 'from_json',
@@ -177,9 +202,10 @@ class PythonJsonCodec extends GLJsonCodec {
     ];
   }
 
-  String _jsonAccess(GLCodecScope scope, GLField f) {
+  String _jsonAccess(GLCodecScope scope, GLField f, bool tracked) {
     if (storesColumns(scope, f)) return storedValueOf(scope, f, 'json', (key) => key);
     final key = _literal(wireKeyOf(scope, f));
+    if (tracked) return 'json[$key]';
     if (f.initialValue != null) return 'json.get($key, ${serializer.serializeDefaultLiteral(f.type, f.initialValue)})';
     return f.type.nullable ? 'json.get($key)' : 'json[$key]';
   }
@@ -200,32 +226,35 @@ class PythonJsonCodec extends GLJsonCodec {
   List<String> methodsOf(GLTokenWithFields def, {List<GLField>? fields}) {
     final covered = fields ?? def.getSerializableFields(grammar.mode);
     const store = GLCodecScope.store();
+    final tracked = grammar.nullTrackedFields(def).map((f) => f.codeName).toSet();
     return [
       if (owner.emitsToJson(def))
         ...[
           '',
           toMethod(covered,
-              typename: def is GLTypeDefinition ? def.jsonTypeName : null, omitNulls: def is GLInputDefinition && def.isOneOf)
+              typename: def is GLTypeDefinition ? def.jsonTypeName : null,
+              omitNulls: def is GLInputDefinition && def.isOneOf,
+              tracked: tracked)
         ],
-      if (owner.emitsFromJson(def)) ...['', fromMethod(def, covered)],
-      ..._storeMethodsOf(def, covered, store),
+      if (owner.emitsFromJson(def)) ...['', fromMethod(def, covered, tracked: tracked)],
+      ..._storeMethodsOf(def, covered, store, tracked),
     ];
   }
 
-  List<String> _storeMethodsOf(GLTokenWithFields def, List<GLField> covered, GLCodecScope store) {
+  List<String> _storeMethodsOf(GLTokenWithFields def, List<GLField> covered, GLCodecScope store, Set<String> tracked) {
     switch (storeKindOf(def)) {
       case GLStoreKind.entity:
         return [
           '',
-          toMethod(covered.where((f) => !grammar.isResolved(f)).toList(), scope: store),
+          toMethod(covered.where((f) => !grammar.isResolved(f)).toList(), tracked: tracked, scope: store),
           '',
-          fromMethod(def, covered, scope: store),
+          fromMethod(def, covered, tracked: tracked, scope: store),
         ];
       case GLStoreKind.geo:
         final coordinates = (def as GLTypeDefinition).fields.single;
         return ['', _geoToStore(coordinates, grammar.geoJsonTypeName(grammar.geoKindOfType(def)!)), '', fromMethod(def, [coordinates], scope: store)];
       case GLStoreKind.document:
-        return documentMethods(def as GLInputDefinition);
+        return documentMethods(def as GLInputDefinition, tracked);
       case GLStoreKind.none:
         return const [];
     }
@@ -245,25 +274,32 @@ class PythonJsonCodec extends GLJsonCodec {
   }
 
   /// `to_store` of an input an insert takes; empty for the other inputs. A null member is left out of the document.
-  List<String> documentMethods(GLInputDefinition input) {
+  List<String> documentMethods(GLInputDefinition input, [Set<String> tracked = const {}]) {
     final shape = grammar.documentShapes[input];
     if (shape == null) return const [];
     return [
       '',
       _utils.createMethod(methodName: 'to_store', arguments: ['self'], returnType: _dict, statements: [
         'document: $_dict = {}',
-        for (final member in shape.members) _documentMember(input, member),
+        for (final member in shape.members) ..._documentMember(input, member, tracked),
         'return ${shape.hasColumns ? 'GLStore.flat(document)' : 'document'}',
       ]),
     ];
   }
 
-  String _documentMember(GLInputDefinition input, GLDocumentMember member) {
+  List<String> _documentMember(GLInputDefinition input, GLDocumentMember member, Set<String> tracked) {
     final name = 'self.${member.field.codeName}';
     final stored = toExpr(member.field.type, name, scope: storeScopeOf(member.target), context: input);
     final put = 'document[${_literal(member.storedName)}] = $stored';
-    if (!member.field.type.nullable) return put;
-    return _utils.ifStatement(condition: '$name is not None', ifBlockStatements: [put]);
+    if (!member.field.type.nullable) return [put];
+    return [
+      _utils.ifStatement(condition: '$name is not None', ifBlockStatements: [put]),
+      if (tracked.contains(member.field.codeName))
+        _utils.ifStatement(condition: '$name is None and "${member.field.codeName}" in self.model_fields_set', ifBlockStatements: [
+          for (final key in grammar.isColumns(member.target) ? grammar.columnKeysOf(member.target) : [member.storedName])
+            'document[${_literal(key)}] = None'
+        ]),
+    ];
   }
 
   /// The methods of an enum: its wire form, and its store form when the store holds it.
@@ -451,7 +487,7 @@ class PythonJsonCodec extends GLJsonCodec {
   String errorFromMethod(GLTypeDefinition type, List<GLField> fields) {
     final name = type.codeName;
     final args = [
-      ...fields.map((f) => '${f.codeName}=${checkedFromExpr(f.type, _jsonAccess(const GLCodecScope(), f), '$name.${f.name.token}')}'),
+      ...fields.map((f) => '${f.codeName}=${checkedFromExpr(f.type, _jsonAccess(const GLCodecScope(), f, false), '$name.${f.name.token}')}'),
       'message=message',
     ];
     return _utils.createMethod(

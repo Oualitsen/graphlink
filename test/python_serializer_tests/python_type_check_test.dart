@@ -30,9 +30,9 @@ void main() {
 
     test('numbers and booleans are not coerced by pydantic', () {
       expect(out, contains('graph_link_json.expect_int(json["count"], "Item.count")'));
-      expect(out, contains('graph_link_json.expect_int(json.get("total"), "Item.total")'));
+      expect(out, contains('graph_link_json.expect_int(json["total"], "Item.total")'));
       expect(out, contains('graph_link_json.expect_float(json["ratio"], "Item.ratio")'));
-      expect(out, contains('graph_link_json.expect_bool(json.get("done"), "Item.done")'));
+      expect(out, contains('graph_link_json.expect_bool(json["done"], "Item.done")'));
     });
 
     test('nested list elements are checked', () {
@@ -46,7 +46,7 @@ void main() {
 
     test('a nullable enum is only checked when present', () {
       expect(out,
-          contains('(None if json.get("previous") is None else Status.from_json(graph_link_json.expect_str(json.get("previous"), "Item.previous")))'));
+          contains('(None if json["previous"] is None else Status.from_json(graph_link_json.expect_str(json["previous"], "Item.previous")))'));
     });
   });
 
