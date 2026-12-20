@@ -11,6 +11,8 @@ import 'package:graphlink/src/model/gl_type.dart';
 import 'package:graphlink/src/model/gl_type_definition.dart';
 import 'package:graphlink/src/model/scalar_codec.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_geo_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_null_presence_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
@@ -32,6 +34,9 @@ const _jsonTypeCasts = {
 /// The Dart conversion methods of types, inputs, enums and interfaces, in the wire form (`toJson` / `fromJson`) and in
 /// the store form (`toStore` / `fromStore`).
 class DartJsonCodec extends GLJsonCodec {
+  static const absent = '_absent';
+  static const nullSet = '_glNullSet';
+
   final DartSerializer serializer;
 
   DartJsonCodec(this.serializer) : super(serializer);
@@ -96,14 +101,22 @@ class DartJsonCodec extends GLJsonCodec {
       "'${wireKeyOf(scope, field)}': ${toExpr(field.type, field.codeName, scope: forField(scope, field))}";
 
   /// The `name: value` argument of [field] in the constructor call a conversion method ends with.
-  String fieldFromJson(GLField field, {String? owner, GLCodecScope scope = const GLCodecScope()}) {
+  String fieldFromJson(GLField field, {String? owner, bool tracked = false, GLCodecScope scope = const GLCodecScope()}) {
     final source = storedValueOf(scope, field, 'json', (key) => "json['$key']");
     final read = fromExpr(field.type, source, scope: forField(scope, field));
-    if (!scope.storing || owner == null) return '${field.codeName}: $read';
-    return "${field.codeName}: GLStore.field('$owner.${field.name.token}', $source, () => $read)";
+    final value = !scope.storing || owner == null
+        ? read
+        : "GLStore.field('$owner.${field.name.token}', $source, () => $read)";
+    if (!tracked) return '${field.codeName}: $value';
+    final present = storesColumns(scope, field)
+        ? 'GLStore.hasPrefix(json, "${grammar.columnsPrefixOf(field)}")'
+        : "json.containsKey('${wireKeyOf(scope, field)}')";
+    final presence = _utils.ternaryOp(condition: present, positiveStatement: '($value)', negativeStatement: absent);
+    return '${field.codeName}: $presence';
   }
 
-  String fromMethod(List<GLField> fields, String token, {GLCodecScope scope = const GLCodecScope()}) =>
+  String fromMethod(List<GLField> fields, String token,
+          {Set<String> tracked = const {}, bool trackedClass = false, GLCodecScope scope = const GLCodecScope()}) =>
       '${_utils.createMethod(
         methodName: scope.storing ? 'fromStore' : 'fromJson',
         returnType: 'static $token',
@@ -111,8 +124,8 @@ class DartJsonCodec extends GLJsonCodec {
         arguments: ['$_json json'],
         statements: [
           ..._requiredFieldChecks(scope, fields, token),
-          'return $token(',
-          ...fields.map((e) => fieldFromJson(e, owner: token, scope: scope)).map((e) => '$e,'.ident()),
+          'return $token${trackedClass ? '._' : ''}(',
+          ...fields.map((e) => fieldFromJson(e, owner: token, tracked: tracked.contains(e.codeName), scope: scope)).map((e) => '$e,'.ident()),
           ');'
         ],
       )}\n';
@@ -130,7 +143,10 @@ class DartJsonCodec extends GLJsonCodec {
             ),
       ];
 
-  String toMethod(List<GLField> fields, {String? typeName, bool omitNulls = false, GLCodecScope scope = const GLCodecScope()}) =>
+  String _presenceGuard(GLField field) => '${field.codeName} != null || $nullSet.contains(\'${field.codeName}\')';
+
+  String toMethod(List<GLField> fields,
+          {String? typeName, bool omitNulls = false, Set<String> tracked = const {}, GLCodecScope scope = const GLCodecScope()}) =>
       '${_utils.method(
         returnType: _json,
         methodName: scope.storing ? 'toStore' : 'toJson',
@@ -138,33 +154,56 @@ class DartJsonCodec extends GLJsonCodec {
           'return ${flatStart(scope, fields)}{',
           if (typeName != null) "'__typename': '$typeName',".ident(),
           ...fields
-              .map((field) => (omitNulls ? 'if (${field.codeName} != null) ' : '') + fieldToJson(field, scope: scope))
+              .expand((field) {
+                final entry = fieldToJson(field, scope: scope);
+                if (tracked.contains(field.codeName) && storesColumns(scope, field)) {
+                  return [
+                    _utils.inlineIfStatement(condition: '${field.codeName} != null', statement: entry),
+                    _utils.inlineIfStatement(condition: _nullColumnsGuard(field), statement: _nullColumnsSpread(field)),
+                  ];
+                }
+                return [_toMethodEntry(field, entry, omitNulls, tracked)];
+              })
               .map((e) => '$e,'.ident()),
           '}${flatEnd(scope, fields)};'
         ],
       )}\n';
+
+  String _nullColumnsGuard(GLField field) => "${field.codeName} == null && $nullSet.contains('${field.codeName}')";
+
+  String _nullColumnsSpread(GLField field) =>
+      '...{${grammar.columnKeysOf(field).map((key) => '${serializer.stringLiteral(key)}: null').join(', ')}}';
+
+  String _toMethodEntry(GLField field, String entry, bool omitNulls, Set<String> tracked) {
+    if (omitNulls) return _utils.inlineIfStatement(condition: '${field.codeName} != null', statement: entry);
+    if (!tracked.contains(field.codeName)) return entry;
+    return _utils.inlineIfStatement(condition: _presenceGuard(field), statement: entry);
+  }
 
   /// The conversion methods a type or input carries: its wire methods, then the ones of the store.
   List<String> methodsOf(GLTokenWithFields def, {List<GLField>? fields}) {
     final covered = fields ?? def.getSerializableFields(grammar.mode);
     final name = (def as CodeNameMixin).codeName;
     const store = GLCodecScope.store();
+    final tracked = grammar.nullTrackedFields(def).map((f) => f.codeName).toSet();
     return [
       if (owner.emitsToJson(def))
         toMethod(covered,
-            typeName: def is GLTypeDefinition ? def.jsonTypeName : null, omitNulls: def is GLInputDefinition && def.isOneOf),
-      if (owner.emitsFromJson(def)) fromMethod(covered, name),
-      ..._storeMethodsOf(def, covered, name, store),
+            typeName: def is GLTypeDefinition ? def.jsonTypeName : null,
+            omitNulls: def is GLInputDefinition && def.isOneOf,
+            tracked: tracked),
+      if (owner.emitsFromJson(def)) fromMethod(covered, name, tracked: tracked, trackedClass: tracked.isNotEmpty),
+      ..._storeMethodsOf(def, covered, name, store, tracked),
     ];
   }
 
-  List<String> _storeMethodsOf(GLTokenWithFields def, List<GLField> covered, String name, GLCodecScope store) {
+  List<String> _storeMethodsOf(GLTokenWithFields def, List<GLField> covered, String name, GLCodecScope store, Set<String> tracked) {
     switch (storeKindOf(def)) {
       case GLStoreKind.entity:
         def.addImport(_storeImport);
         return [
-          toMethod(covered.where((f) => !grammar.isResolved(f)).toList(), scope: store),
-          fromMethod(covered, name, scope: store),
+          toMethod(covered.where((f) => !grammar.isResolved(f)).toList(), tracked: tracked, scope: store),
+          fromMethod(covered, name, tracked: tracked, trackedClass: tracked.isNotEmpty, scope: store),
         ];
       case GLStoreKind.geo:
         def.addImport(_storeImport);
@@ -177,17 +216,17 @@ class DartJsonCodec extends GLJsonCodec {
             '${fieldToJson(coordinates, scope: store)},'.ident(),
             '};',
           ]),
-          fromMethod([coordinates], name, scope: store),
+          fromMethod([coordinates], name, tracked: tracked, trackedClass: tracked.isNotEmpty, scope: store),
         ];
       case GLStoreKind.document:
-        return documentMethods(def as GLInputDefinition);
+        return documentMethods(def as GLInputDefinition, tracked);
       case GLStoreKind.none:
         return const [];
     }
   }
 
   /// `toStore` of an input an insert takes; empty for the other inputs. A null member is left out of the document.
-  List<String> documentMethods(GLInputDefinition input) {
+  List<String> documentMethods(GLInputDefinition input, [Set<String> tracked = const {}]) {
     final shape = grammar.documentShapes[input];
     if (shape == null) return const [];
     if (shape.hasColumns || shape.members.any((m) => grammar.storeTagOf(m.target) != null)) {
@@ -196,19 +235,28 @@ class DartJsonCodec extends GLJsonCodec {
     return [
       _utils.createMethod(returnType: _json, methodName: 'toStore', namedArguments: false, arguments: [], statements: [
         _utils.constDecl('document', '<String, dynamic>{}'),
-        for (final member in shape.members) _documentMember(input, member),
+        for (final member in shape.members) ..._documentMember(input, member, tracked),
         'return ${shape.hasColumns ? 'GLStore.flat(document)' : 'document'};',
       ]),
     ];
   }
 
-  String _documentMember(GLInputDefinition input, GLDocumentMember member) {
+  List<String> _documentMember(GLInputDefinition input, GLDocumentMember member, Set<String> tracked) {
     final field = member.field;
     final name = field.codeName == 'document' ? 'this.document' : field.codeName;
     final stored = toExpr(field.type, name, scope: storeScopeOf(member.target), context: input);
     final put = 'document[${serializer.stringLiteral(member.storedName)}] = $stored;';
-    if (!field.type.nullable) return put;
-    return _utils.ifStatement(condition: '$name != null', ifBlockStatements: [put]);
+    if (!field.type.nullable) return [put];
+    return [
+      _utils.ifStatement(condition: '$name != null', ifBlockStatements: [put]),
+      if (tracked.contains(field.codeName))
+        _utils.ifStatement(
+            condition: "$name == null && $nullSet.contains('${field.codeName}')",
+            ifBlockStatements: [
+              for (final key in grammar.isColumns(member.target) ? grammar.columnKeysOf(member.target) : [member.storedName])
+                'document[${serializer.stringLiteral(key)}] = null;'
+            ]),
+    ];
   }
 
   List<String> enumMethods(GLEnumDefinition def) {

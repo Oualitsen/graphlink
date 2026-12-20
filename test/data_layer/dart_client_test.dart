@@ -76,7 +76,7 @@ void main() {
   });
 
   test('filters and patches write stored names and tags', () {
-    expect(files['inputs/user_filter.dart'], contains(r"query.field('${prefix}_id', GLStore.oid(id), idFilter?.toStore(GLStore.oid));"));
+    expect(files['inputs/user_filter.dart'], contains(r"query.field('${prefix}_id', GLStore.oid(id), idFilter?.toStore(GLStore.oid), equalsNull: _glNullSet.contains('id'));"));
     expect(files['inputs/user_patch.dart'], contains(r"update.add('\$set', '${prefix}user_name', name!);"));
     expect(files['inputs/user_input.dart'], contains("document['status'] = status.toStore();"));
   });

@@ -1,0 +1,22 @@
+enum Color { RED GREEN }
+
+input AddressInput {
+  street: String
+  city: String
+}
+
+input ProfileInput {
+  name: String
+  age: Int
+  color: Color
+  tags: [String!]
+  address: AddressInput
+}
+
+type Query {
+  ping: String!
+}
+
+type Mutation {
+  saveProfile(profile: ProfileInput!): String!
+}
