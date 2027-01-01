@@ -10,7 +10,6 @@ import 'package:graphlink/src/model/gl_type.dart';
 import 'package:graphlink/src/model/gl_type_definition.dart';
 import 'package:graphlink/src/model/scalar_codec.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_geo_extension.dart';
-import 'package:graphlink/src/parser_extensions/gl_grammar_null_presence_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
@@ -135,39 +134,17 @@ class TypeScriptJsonCodec extends GLJsonCodec {
       '"${wireKeyOf(scope, field)}": ${toExpr(field.type, 'obj.${field.codeName}', scope: forField(scope, field))}';
 
   /// The `name: value` entry of [field] in the object a conversion function returns.
-  String fieldFromJson(GLField field, String typeName, GLImportSink context,
-      {bool tracked = false, GLCodecScope scope = const GLCodecScope()}) {
+  String fieldFromJson(GLField field, String typeName, GLImportSink context, {GLCodecScope scope = const GLCodecScope()}) {
     final expr = checkedFromExpr(field.type, storedValueOf(scope, field, 'json', (key) => 'json["$key"]'), '$typeName.${field.name.token}',
         scope: forField(scope, field), context: context);
-    final entry = '${field.codeName}: $expr';
-    if (!tracked) return entry;
-    final present = storesColumns(scope, field)
-        ? 'GLStore.hasPrefix(json, "${grammar.columnsPrefixOf(field)}")'
-        : 'json["${wireKeyOf(scope, field)}"] !== undefined';
-    return _spreadWhen(present, '{ $entry }');
+    return '${field.codeName}: $expr';
   }
-
-  String _spreadWhen(String condition, String object) =>
-      '...(${_utils.ternaryOp(condition: condition, positiveStatement: object, negativeStatement: '{}')})';
-
-  List<String> _fieldToEntries(GLField field, GLCodecScope scope, bool tracked) {
-    final entry = fieldToJson(field, scope: scope);
-    if (!tracked) return [entry];
-    final name = 'obj.${field.codeName}';
-    if (!storesColumns(scope, field)) return [_spreadWhen('$name !== undefined', '{ $entry }')];
-    return [
-      _spreadWhen('$name != null', '{ $entry }'),
-      _spreadWhen('$name === null', _nullColumns(field)),
-    ];
-  }
-
-  String _nullColumns(GLField field) => '{ ${grammar.columnKeysOf(field).map((key) => '${serializer.stringLiteral(key)}: null').join(', ')} }';
 
   String toMethod(String typeName, List<GLField> fields,
-      {String? wireTypeName, bool omitNulls = false, Set<String> tracked = const {}, GLCodecScope scope = const GLCodecScope()}) {
+      {String? wireTypeName, bool omitNulls = false, GLCodecScope scope = const GLCodecScope()}) {
     final entries = [
       if (wireTypeName != null) '"__typename": "$wireTypeName"',
-      ...fields.expand((f) => _fieldToEntries(f, scope, tracked.contains(f.codeName))),
+      ...fields.map((f) => fieldToJson(f, scope: scope)),
     ].map((e) => '$e,').toList();
     final func = _utils.createMethod(
       methodName: scope.storing ? 'toStore' : 'toJson',
@@ -199,10 +176,10 @@ class TypeScriptJsonCodec extends GLJsonCodec {
   }
 
   String fromMethod(String typeName, List<GLField> fields, GLImportSink context,
-      {String? wireTypeName, String? requiredChecksFor, Set<String> tracked = const {}, GLCodecScope scope = const GLCodecScope()}) {
+      {String? wireTypeName, String? requiredChecksFor, GLCodecScope scope = const GLCodecScope()}) {
     final entries = [
       if (wireTypeName != null) "__typename: '$wireTypeName'",
-      ...fields.map((f) => fieldFromJson(f, typeName, context, tracked: tracked.contains(f.codeName), scope: scope)),
+      ...fields.map((f) => fieldFromJson(f, typeName, context, scope: scope)),
     ].map((e) => '$e,').toList();
     final func = _utils.createMethod(
       methodName: scope.storing ? 'fromStore' : 'fromJson',
@@ -222,25 +199,22 @@ class TypeScriptJsonCodec extends GLJsonCodec {
     final name = (def as CodeNameMixin).codeName;
     final wireTypeName = def is GLTypeDefinition ? serializer.wireTypeNameOf(def) : null;
     final checksFor = def is GLTypeDefinition ? def.token : null;
-    final tracked = grammar.nullTrackedFields(def).map((f) => f.codeName).toSet();
     return [
-      if (owner.emitsToJson(def))
-        toMethod(name, covered, wireTypeName: wireTypeName, omitNulls: def is GLInputDefinition && def.isOneOf, tracked: tracked),
-      if (owner.emitsFromJson(def)) fromMethod(name, covered, def, wireTypeName: wireTypeName, requiredChecksFor: checksFor, tracked: tracked),
-      ..._storeMethodsOf(def, covered, name, tracked),
+      if (owner.emitsToJson(def)) toMethod(name, covered, wireTypeName: wireTypeName, omitNulls: def is GLInputDefinition && def.isOneOf),
+      if (owner.emitsFromJson(def)) fromMethod(name, covered, def, wireTypeName: wireTypeName, requiredChecksFor: checksFor),
+      ..._storeMethodsOf(def, covered, name),
     ];
   }
 
-  List<String> _storeMethodsOf(GLTokenWithFields def, List<GLField> covered, String name, Set<String> tracked) {
+  List<String> _storeMethodsOf(GLTokenWithFields def, List<GLField> covered, String name) {
     const store = GLCodecScope.store();
     switch (storeKindOf(def)) {
       case GLStoreKind.entity:
         def as GLTypeDefinition;
         if (grammar.storeTagsOf(def).isNotEmpty || grammar.hasColumns(def)) def.addImport(_storeImport);
         final methods = [
-          toMethod(name, covered.where((f) => !grammar.isResolved(f)).toList(), tracked: tracked, scope: store),
-          fromMethod(name, covered, def,
-              wireTypeName: serializer.wireTypeNameOf(def), requiredChecksFor: def.token, tracked: tracked, scope: store),
+          toMethod(name, covered.where((f) => !grammar.isResolved(f)).toList(), scope: store),
+          fromMethod(name, covered, def, wireTypeName: serializer.wireTypeNameOf(def), requiredChecksFor: def.token, scope: store),
         ];
         if (methods.any((m) => m.contains('GLDbException'))) def.addImport(_dbExceptionImport);
         return methods;
@@ -255,7 +229,7 @@ class TypeScriptJsonCodec extends GLJsonCodec {
         if (methods.any((m) => m.contains('GLDbException'))) def.addImport(_dbExceptionImport);
         return methods;
       case GLStoreKind.document:
-        return documentMethods(def as GLInputDefinition, tracked);
+        return documentMethods(def as GLInputDefinition);
       case GLStoreKind.none:
         return const [];
     }
@@ -276,7 +250,7 @@ class TypeScriptJsonCodec extends GLJsonCodec {
   }
 
   /// `toStore` of an input an insert takes; empty for the other inputs. A null member is left out of the document.
-  List<String> documentMethods(GLInputDefinition input, [Set<String> tracked = const {}]) {
+  List<String> documentMethods(GLInputDefinition input) {
     final shape = grammar.documentShapes[input];
     if (shape == null) return const [];
     if (shape.hasColumns || shape.members.any((m) => grammar.storeTagOf(m.target) != null)) {
@@ -285,25 +259,18 @@ class TypeScriptJsonCodec extends GLJsonCodec {
     return [
       _utils.createFunction(exported: true, functionName: 'toStore', arguments: ['obj: ${input.codeName}'], returnType: _record, statements: [
         _utils.constDecl('document', '{}', type: _record),
-        for (final member in shape.members) ..._documentMember(input, member, tracked),
+        for (final member in shape.members) _documentMember(input, member),
         'return ${shape.hasColumns ? 'GLStore.flat(document)' : 'document'};',
       ]),
     ];
   }
 
-  List<String> _documentMember(GLInputDefinition input, GLDocumentMember member, Set<String> tracked) {
+  String _documentMember(GLInputDefinition input, GLDocumentMember member) {
     final name = 'obj.${member.field.codeName}';
     final stored = toExpr(member.field.type, name, scope: storeScopeOf(member.target), context: input);
     final put = 'document[${serializer.stringLiteral(member.storedName)}] = $stored;';
-    if (!member.field.type.nullable) return [put];
-    return [
-      _utils.ifStatement(condition: '$name != null', ifBlockStatements: [put]),
-      if (tracked.contains(member.field.codeName))
-        _utils.ifStatement(condition: '$name === null', ifBlockStatements: [
-          for (final key in grammar.isColumns(member.target) ? grammar.columnKeysOf(member.target) : [member.storedName])
-            'document[${serializer.stringLiteral(key)}] = null;'
-        ]),
-    ];
+    if (!member.field.type.nullable) return put;
+    return _utils.ifStatement(condition: '$name != null', ifBlockStatements: [put]);
   }
 
   List<String> enumMethods(GLEnumDefinition def) => [

@@ -21,8 +21,6 @@ import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.da
 import 'package:graphlink/src/parser_extensions/gl_grammar_sort_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
-import 'package:graphlink/src/parser_extensions/gl_grammar_null_presence_extension.dart';
-import 'package:graphlink/src/serializers/dart/dart_json_codec.dart';
 import 'package:graphlink/src/serializers/dart/dart_serializer.dart';
 
 const _doc = 'Map<String, dynamic>';
@@ -226,14 +224,13 @@ class DartDataSerializer {
             grammar.filterMemberOf(f)!.kind == GLFilterMemberKind.operators &&
             grammar.filterMemberOf(f)!.entityField == member.entityField);
         final value = _stored(input, member.entityField!, field.type, name);
-        final equalsNull = _tracksNull(input, field) ? ', equalsNull: ${DartJsonCodec.nullSet}.contains(${_literal(field.codeName)})' : '';
-        if (operators.isEmpty) return 'query.field($key, $value, null$equalsNull);';
+        if (operators.isEmpty) return 'query.field($key, $value, null);';
         final other = operators.single;
         if (grammar.isGeoValueField(member.entityField!)) {
           return 'query.field($key, ${_either('${_member(other)} != null', 'null', value)}, '
               '${_member(other)}?.toStore());';
         }
-        return 'query.field($key, $value, ${_member(other)}?.toStore(${_tagger(member.entityField!)})$equalsNull);';
+        return 'query.field($key, $value, ${_member(other)}?.toStore(${_tagger(member.entityField!)}));';
       case GLFilterMemberKind.nested:
         final nested = member.elementMatch
             ? 'query.elementMatch($key, ${_literal(grammar.store.dialect.elementMatch)}, ${_present(field)}.toStore());'
@@ -251,9 +248,6 @@ class DartDataSerializer {
         throw StateError('written with its equality member');
     }
   }
-
-  bool _tracksNull(GLInputDefinition input, GLField field) =>
-      grammar.nullTrackedFields(input).any((f) => f.codeName == field.codeName);
 
   String _tagged(GLInputDefinition input, GLType of, String source) =>
       'tag(${serializer.codec.toExpr(_nonNull(of), source, context: input, scope: const GLCodecScope.store())})';
@@ -384,16 +378,7 @@ class DartDataSerializer {
         break;
     }
     if (!field.type.nullable) return statement;
-    final guarded = _utils.ifStatement(condition: '$name != null', ifBlockStatements: [statement]);
-    final writesNull = member.kind == GLPatchMemberKind.set ||
-        (member.kind == GLPatchMemberKind.replace && member.columnKeys.isEmpty);
-    if (!writesNull || !_tracksNull(input, field)) return guarded;
-    return [
-      guarded,
-      _utils.ifStatement(
-          condition: '$name == null && ${DartJsonCodec.nullSet}.contains(${_literal(field.codeName)})',
-          ifBlockStatements: ['update.add($set, $key, null);']),
-    ].join('\n');
+    return _utils.ifStatement(condition: '$name != null', ifBlockStatements: [statement]);
   }
 
   String _unsetOperator() => grammar.store.dialect.updateTerm(GLPatchOperator.unset).name;

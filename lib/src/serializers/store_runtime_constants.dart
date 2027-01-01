@@ -44,8 +44,6 @@ class GLStore {
           if (entry.key.startsWith(prefix)) entry.key.substring(prefix.length): entry.value,
       };
 
-  static bool hasPrefix(Map<String, dynamic> map, String prefix) => map.keys.any((key) => key.startsWith(prefix));
-
   static Map<String, dynamic>? columnsOrNull(Map<String, dynamic> map, String prefix) {
     final found = columns(map, prefix);
     return found.values.any((value) => value != null) ? found : null;
@@ -339,15 +337,6 @@ public final class GLStore {
             }
         }
         return out;
-    }
-
-    public static boolean hasPrefix(Map<String, Object> map, String prefix) {
-        for (String key : map.keySet()) {
-            if (key.startsWith(prefix)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     public static Map<String, Object> columnsOrNull(Map<String, Object> map, String prefix) {
@@ -1004,7 +993,6 @@ export const GLStore = {
     }
     return out;
   },
-  hasPrefix: (map: Record<string, any>, prefix: string): boolean => Object.keys(map).some((key) => key.startsWith(prefix)),
   columnsOrNull: (map: Record<string, any>, prefix: string): Record<string, any> | null => {
     const found = GLStore.columns(map, prefix);
     return Object.values(found).some((value) => value !== null && value !== undefined) ? found : null;
@@ -1162,10 +1150,6 @@ class GLStore:
     @staticmethod
     def columns(value: Dict[str, Any], prefix: str) -> Dict[str, Any]:
         return {key[len(prefix):]: item for key, item in value.items() if key.startswith(prefix)}
-
-    @staticmethod
-    def has_prefix(value: Dict[str, Any], prefix: str) -> bool:
-        return any(key.startswith(prefix) for key in value)
 
     @staticmethod
     def columns_or_null(value: Dict[str, Any], prefix: str) -> Optional[Dict[str, Any]]:

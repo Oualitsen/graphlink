@@ -34,7 +34,8 @@ void main() {
         'def _missing_(cls, value: object) -> "Status":',
         'return cls.unknownValue__',
       ]));
-      expect(out, contains('cannot be serialized'));
+      expect(out, contains('raise ValueError("Status.unknownValue__ cannot be serialized")'));
+      expect(out, isNot(contains('GLDbException')));
     });
 
     test('strict enums have no fallback', () {

@@ -27,4 +27,11 @@ void main() {
   test('enum list elements are checked', () {
     expect(out, contains('Status.fromJson(GraphLinkJson.expectString(e0, "Item.history"))'));
   });
+
+  test('the unknown value of an enum fails with a plain error and needs no store runtime', () {
+    final g = GLParser(tolerantEnums: true)..parse(_schema);
+    final status = TypeScriptSerializer(g, importPrefix: '').doSerializeEnumDefinition(g.enums['Status']!);
+    expect(status, contains('throw new Error(`Status.unknownValue__ cannot be serialized`);'));
+    expect(status, isNot(contains('GLDbException')));
+  });
 }

@@ -128,8 +128,7 @@ class DartCodeGenUtils implements CodeGenUtilsBase {
       List<String>? statements,
       bool async = false,
       bool isConst = false,
-      bool override = false,
-      String? redirectTo}) {
+      bool override = false}) {
     var buffer = StringBuffer();
     if (override) buffer.write('@override\n');
     if (isConst) buffer.write('const ');
@@ -156,9 +155,6 @@ class DartCodeGenUtils implements CodeGenUtilsBase {
     }
     if (initializers != null && initializers.isNotEmpty) {
       buffer.write(' : ${initializers.join(', ')}');
-    }
-    if (redirectTo != null) {
-      buffer.write(' = $redirectTo');
     }
     if (statements != null) {
       buffer.write(" ");

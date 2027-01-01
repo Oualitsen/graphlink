@@ -1,5 +1,4 @@
 import 'package:graphlink/src/serializers/java/java_data_serializer.dart';
-import 'package:graphlink/src/parser_extensions/gl_grammar_null_presence_extension.dart';
 import 'package:graphlink/src/serializers/code_generation_mode.dart';
 import 'package:graphlink/src/serializers/gl_mapping_serializer.dart';
 import 'package:graphlink/src/graphql_string_literal.dart';
@@ -310,23 +309,20 @@ class JavaSerializer extends GLSerializer {
           ]));
       return buffer.toString();
     }
-    final tracked = grammar.nullTrackedFields(def);
-    final trackedNames = tracked.map((f) => f.codeName).toSet();
     var class_ = codeGenUtils.createClass(className: def.codeName, statements: [
       ...def.getSerializableFields(grammar.mode).map((e) => serializeField(e, immutableInputFields, false)),
-      if (tracked.isNotEmpty) 'private final Set<String> ${JavaJsonCodec.nullSet};',
       "",
-      if (!immutableInputFields) accessors.generateContructor(def.codeName, [], "public", def, checkForNulls: inputsCheckForNulls, tracked: tracked),
+      if (!immutableInputFields) accessors.generateContructor(def.codeName, [], "public", def, checkForNulls: inputsCheckForNulls),
       "",
       accessors.generateContructor(def.codeName, def.getSerializableFields(grammar.mode), immutableInputFields ? "public" : "private", def,
-          checkForNulls: inputsCheckForNulls, tracked: tracked),
-      accessors.generateBuilder(def, def.codeName, def.getSerializableFields(grammar.mode), true, tracked: tracked),
+          checkForNulls: inputsCheckForNulls),
+      accessors.generateBuilder(def, def.codeName, def.getSerializableFields(grammar.mode), true),
       ...def.getSerializableFields(grammar.mode).map((e) => accessors.serializeGetter(e, def, checkForNulls: inputsCheckForNulls)),
       ...def.getSerializableFields(grammar.mode).where((field) {
         //check for the next directive here
         return !immutableInputFields;
-      }).map((e) => accessors.serializeSetter(e, def, checkForNulls: inputsCheckForNulls, tracked: trackedNames.contains(e.codeName))),
-      ...codec.methodsOf(def, tracked: tracked),
+      }).map((e) => accessors.serializeSetter(e, def, checkForNulls: inputsCheckForNulls)),
+      ...codec.methodsOf(def),
       ...JavaDataSerializer(this).inputMethods(def),
       ...generateMappingMethods(def),
     ]);
@@ -471,18 +467,15 @@ class JavaSerializer extends GLSerializer {
           ]));
       return buffer.toString();
     }
-    final tracked = grammar.nullTrackedFields(def);
-    final trackedNames = tracked.map((f) => f.codeName).toSet();
     buffer.writeln(codeGenUtils.createClass(className: codeName, interfaceNames: interfaceNames.toList(), statements: [
       ...def.getSerializableFields(grammar.mode).map((e) => serializeField(e, immutableTypeFields, true)),
-      if (tracked.isNotEmpty) 'private final Set<String> ${JavaJsonCodec.nullSet};',
       "",
-      if (!immutableTypeFields) accessors.generateContructor(codeName, [], "public", def, checkForNulls: typesCheckForNulls, isTypeField: true, tracked: tracked),
+      if (!immutableTypeFields) accessors.generateContructor(codeName, [], "public", def, checkForNulls: typesCheckForNulls, isTypeField: true),
       "",
       accessors.generateContructor(codeName, def.getSerializableFields(grammar.mode), immutableTypeFields ? "public" : "private", def,
-          checkForNulls: checksClientNulls, isTypeField: true, tracked: tracked),
+          checkForNulls: checksClientNulls, isTypeField: true),
       "",
-      accessors.generateBuilder(def, codeName, def.getSerializableFields(grammar.mode), false, tracked: tracked),
+      accessors.generateBuilder(def, codeName, def.getSerializableFields(grammar.mode), false),
       "",
       ...def
           .getSerializableFields(grammar.mode)
@@ -491,9 +484,9 @@ class JavaSerializer extends GLSerializer {
       ...def.getSerializableFields(grammar.mode).where((field) {
         // @TODO check for mutable directive
         return !immutableTypeFields;
-      }).map((e) => accessors.serializeSetter(e, def, checkForNulls: typesCheckForNulls, tracked: trackedNames.contains(e.codeName))),
+      }).map((e) => accessors.serializeSetter(e, def, checkForNulls: typesCheckForNulls)),
       generateEqualsAndHashCode(def),
-      ...codec.methodsOf(def, tracked: tracked),
+      ...codec.methodsOf(def),
       ...generateMappingMethods(def),
     ]));
     return buffer.toString();
