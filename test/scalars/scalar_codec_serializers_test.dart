@@ -65,8 +65,8 @@ void main() {
     final e = _Emitted(KotlinSerializer(g, importPrefix: '', typeMapOverrides: {'DateTime': codec.type}), g);
     expect(e.type, contains('at = OffsetDateTime.parse(map["at"] as String)'));
     expect(e.type, contains('map["maybe"]?.let { OffsetDateTime.parse(it as String) }'));
-    expect(e.type, contains('"at" to at.toString()'));
-    expect(e.type, contains('maybe?.let { it.toString() }'));
+    expect(e.type, contains('glJson__["at"] = this.at.toString()'));
+    expect(e.type, contains('this.maybe?.let { glJson__["maybe"] = it.toString() }'));
     expect(e.type, contains('import java.time.OffsetDateTime'));
   });
 
@@ -77,7 +77,7 @@ void main() {
     expect(e.type, contains('ISO8601DateFormatter().date(from: map["at"] as! String)!'));
     expect(e.type, contains('.map { ISO8601DateFormatter().date(from: \$0 as! String)! }'));
     expect(e.type, contains('ISO8601DateFormatter().string(from: at)'));
-    expect(e.type, contains('maybe.map { ISO8601DateFormatter().string(from: \$0) }'));
+    expect(e.type, contains('__gl_json__["maybe"] = ISO8601DateFormatter().string(from: maybe)'));
   });
 
   test('Java', () {
@@ -98,7 +98,7 @@ void main() {
     expect(e.type, contains('new Date(json["at"] as string)'));
     expect(e.type, contains('json["maybe"] != null ? new Date(json["maybe"] as string) : null'));
     expect(e.type, contains('"at": obj.at.toISOString()'));
-    expect(e.type, contains('obj.maybe != null ? obj.maybe.toISOString() : obj.maybe'));
+    expect(e.type, contains('...(obj.maybe != null ? { "maybe": obj.maybe.toISOString() } : {})'));
   });
 
   test('Python', () {
@@ -108,7 +108,7 @@ void main() {
     expect(e.type, contains('at=datetime.fromisoformat(json["at"])'));
     expect(e.type, contains('maybe=(None if json.get("maybe") is None else datetime.fromisoformat(json.get("maybe")))'));
     expect(e.type, contains('"at": self.at.isoformat()'));
-    expect(e.type, contains('"maybe": (None if self.maybe is None else self.maybe.isoformat())'));
+    expect(e.type, contains('**({"maybe": self.maybe.isoformat()} if self.maybe is not None else {})'));
     expect(e.type, contains('from datetime import datetime'));
   });
 

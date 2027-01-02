@@ -38,6 +38,7 @@ directive @glError(field: String, value: String, status: Int) on OBJECT
 directive @glExpand(depth: Int) on OBJECT
 directive @glExternal(glClass: String, glImport: String) on INPUT_OBJECT | OBJECT | SCALAR | INTERFACE
 directive @glInjectContext on FIELD_DEFINITION
+directive @glIncludeNulls(if: Boolean = true) on INPUT_OBJECT | OBJECT | INPUT_FIELD_DEFINITION | FIELD_DEFINITION | ARGUMENT_DEFINITION | VARIABLE_DEFINITION
 directive @glIntercept(tag: String) on FIELD_DEFINITION | INPUT_FIELD_DEFINITION | OBJECT
 directive @glMapField(to: String!, target: String) repeatable on FIELD_DEFINITION | INPUT_FIELD_DEFINITION
 directive @glMapsTo(type: String!) repeatable on OBJECT | INPUT_OBJECT

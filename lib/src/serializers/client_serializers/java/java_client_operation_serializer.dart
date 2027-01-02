@@ -1,8 +1,11 @@
 import 'package:graphlink/src/parser_extensions/gl_grammar_error_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_include_nulls_extension.dart';
 import 'package:graphlink/src/extensions.dart';
 import 'package:graphlink/src/java_code_gen_utils.dart';
 import 'package:graphlink/src/model/gl_class_model.dart';
+import 'package:graphlink/src/model/gl_argument.dart';
 import 'package:graphlink/src/model/gl_queries.dart';
+import 'package:graphlink/src/model/gl_type.dart';
 import 'package:graphlink/src/serializers/client_serializers/java/java_client_constants.dart';
 import 'package:graphlink/src/serializers/client_serializers/java/java_client_context.dart';
 import 'package:graphlink/src/serializers/client_serializers/java/java_client_vars.dart';
@@ -107,7 +110,7 @@ class JavaClientOperationSerializer {
 	          ..._nullChecks(def, container),
 	          if (def.arguments.isNotEmpty) generateVariables(def, container),
 	          'List<GraphLinkPartialQuery> ${svPartialQueries} = new ArrayList<>();',
-	          ...dividedQueries.map(serializePartialQueryJava),
+	          ...dividedQueries.map((e) => serializePartialQueryJava(e, _ctx.grammar.omittableVariablesOf(def))),
 	          'return executeCached(${svPartialQueries}, "${def.tokenInfo.token}", "$directives", $parseType::fromJson, ${def.isCaptureErrors(_ctx.grammar) ? 'true' : 'false'})${_getDataCall(def)};',
 	        ]));
 	  }
@@ -127,7 +130,7 @@ class JavaClientOperationSerializer {
     return '.getData()';
   }
 
-  String serializePartialQueryJava(DividedQuery e) {
+  String serializePartialQueryJava(DividedQuery e, Set<String> omittable) {
     final tagsStr = e.tags.isEmpty
         ? 'new ArrayList<>()'
         : 'Arrays.asList(${e.tags.map((t) => '"$t"').join(', ')})';
@@ -141,7 +144,11 @@ class JavaClientOperationSerializer {
 
     final pqVarAssignments = e.variables.map((v) {
       final argName = v.substring(1);
-      return 'pqVars.put("$argName", ${svVariables}.get("$argName"));';
+      final put = 'pqVars.put("$argName", ${svVariables}.get("$argName"));';
+      if (!omittable.contains(argName)) {
+        return put;
+      }
+      return _ctx.codeGenUtils.ifStatement(condition: '${svVariables}.containsKey("$argName")', ifBlockStatements: [put]);
     });
 
     final constructorArgs = [
@@ -367,7 +374,7 @@ class JavaClientOperationSerializer {
 
   List<String> _defaultCoalesces(GLQueryDefinition def) {
     return def.arguments
-        .where((e) => e.defaultValue != null)
+        .where((e) => e.defaultReplacesNull)
         .map((e) {
           final lit = _ctx.serializer.serializeDefaultLiteral(e.type, e.defaultValue!.value);
           return _ctx.codeGenUtils.ifStatement(
@@ -387,8 +394,7 @@ class JavaClientOperationSerializer {
     for (final arg in def.arguments) {
       final input = arg.hoistArgsInput;
       if (input == null) {
-        buffer.writeln(
-            '${svVariables}.put("${arg.dartArgumentName}", ${_serializeArgumentValue(def, arg.token, container)});');
+        buffer.writeln(_variablePut(arg, container));
         continue;
       }
       // Synthetic hoist arg: merge the <Op>FieldArgs object's own toJson() map,
@@ -582,19 +588,20 @@ class JavaClientOperationSerializer {
         .join('\n');
   }
 
-  String _serializeArgumentValue(
-      GLQueryDefinition def, String argName, GLImportContainer container) {
-    var arg = def.findByName(argName);
+  String _variablePut(GLArgumentDefinition arg, GLImportContainer container) {
+    String put(String value) => '${svVariables}.put("${arg.dartArgumentName}", $value);';
     if (_ctx.grammar.uploadScalarNames.contains(arg.type.firstType.token)) {
       if (arg.type.isList) {
-        container.imports
-            .addAll([JavaImports.arrayList, JavaImports.collections]);
-        return 'new ArrayList<>(Collections.nCopies(${arg.codeName}.size(), null))';
-      } else {
-        return 'null';
+        container.imports.addAll([JavaImports.arrayList, JavaImports.collections]);
+        return put('new ArrayList<>(Collections.nCopies(${arg.codeName}.size(), null))');
       }
+      return put('null');
     }
-    return _ctx.serializer.codec.toExpr(arg.type, arg.codeName, context: container);
+    if (!_ctx.grammar.leavesNullVariableOut(arg)) {
+      return put(_ctx.serializer.codec.toExpr(arg.type, arg.codeName, context: container));
+    }
+    final value = _ctx.serializer.codec.toExpr(GLType.makeNonNull(arg.type), arg.codeName, context: container);
+    return _ctx.codeGenUtils.ifStatement(condition: '${arg.codeName} != null', ifBlockStatements: [put(value)]);
   }
 
   String _resolveArgType(arg) {

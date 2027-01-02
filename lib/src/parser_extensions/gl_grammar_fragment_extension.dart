@@ -13,6 +13,7 @@ import 'package:graphlink/src/model/gl_field.dart';
 import 'package:graphlink/src/model/token_info.dart';
 import 'package:graphlink/src/model/built_in_dirctive_definitions.dart';
 import 'package:graphlink/src/parser_extensions/gl_expand_grammar_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_include_nulls_extension.dart';
 
 extension GLGrammarFragmentExtension on GLParser {
   void fillQueryElementArgumentTypes(
@@ -547,7 +548,7 @@ extension GLGrammarFragmentExtension on GLParser {
         field.arguments
             .map((e) => GLArgumentDefinition(
                 "\$${e.tokenInfo}".toToken(), e.type, [],
-                defaultValue: e.defaultValue))
+                defaultValue: e.defaultValue)..inheritIncludeNulls(e))
             .toList(),
         [queryElement],
         queryType)

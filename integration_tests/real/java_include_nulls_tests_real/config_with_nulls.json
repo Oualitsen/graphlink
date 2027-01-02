@@ -1,0 +1,29 @@
+{
+  "schemaPaths": [
+    "../schema_null_presence/null_presence.graphql"
+  ],
+  "mode": "client",
+  "includeNulls": true,
+  "typeMappings": {
+    "ID": "String",
+    "String": "String",
+    "Float": "Double",
+    "Int": "Integer",
+    "Boolean": "Boolean"
+  },
+  "outputDir": "client-app/src/main/java/dev/graphlink/includenulls/withnulls/generated",
+  "clientConfig": {
+    "java": {
+      "packageName": "dev.graphlink.includenulls.withnulls.generated",
+      "generateAllFieldsFragments": true,
+      "autoGenerateQueries": true,
+      "nullableFieldsRequired": false,
+      "immutableInputFields": true,
+      "immutableTypeFields": true,
+      "inputAsRecord": true,
+      "typeAsRecord": true,
+      "jsonCodec": "gson",
+      "captureErrors": false
+    }
+  }
+}

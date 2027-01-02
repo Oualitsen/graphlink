@@ -44,9 +44,9 @@ void main() {
 
     test('toJson emits both keys', () {
       expect(lines(out), containsAllInOrder([
-        'fun toJson(): Map<String, Any?> = mapOf(',
-        '"max" to max,',
-        '"min" to min,',
+        'fun toJson(): Map<String, Any?> {',
+        'this.max?.let { glJson__["max"] = it }',
+        'this.min?.let { glJson__["min"] = it }',
       ]));
     });
 

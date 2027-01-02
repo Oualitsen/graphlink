@@ -1,0 +1,14 @@
+{
+  "schemaPaths": ["../schema_null_presence/null_presence.graphql"],
+  "mode": "client",
+  "includeNulls": true,
+  "outputDir": "with_nulls/generated",
+  "clientConfig": {
+    "go": {
+      "packageName": "generated",
+      "generateAllFieldsFragments": true,
+      "autoGenerateQueries": true,
+      "captureErrors": false
+    }
+  }
+}

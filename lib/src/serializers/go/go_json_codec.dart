@@ -2,7 +2,6 @@ import 'package:graphlink/src/extensions.dart';
 import 'package:graphlink/src/go_code_gen_utils.dart';
 import 'package:graphlink/src/model/gl_enum_definition.dart';
 import 'package:graphlink/src/model/gl_field.dart';
-import 'package:graphlink/src/model/gl_input_definition.dart';
 import 'package:graphlink/src/model/gl_interface_definition.dart';
 import 'package:graphlink/src/model/gl_rest_discriminator.dart';
 import 'package:graphlink/src/model/gl_token.dart';
@@ -12,6 +11,7 @@ import 'package:graphlink/src/model/gl_type_definition.dart';
 import 'package:graphlink/src/model/scalar_codec.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_geo_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_include_nulls_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
@@ -173,7 +173,7 @@ class GoJsonCodec extends GLJsonCodec {
   }
 
   String toMethod(String owner, String name, List<GLField> fields,
-      {String? typename, bool omitUnset = false, GLCodecScope scope = const GLCodecScope()}) {
+      {String? typename, GLCodecScope scope = const GLCodecScope()}) {
     final statements = <String>[
       if (typename != null) 'm.Set("__typename", ${_literal(typename)})',
     ];
@@ -195,7 +195,7 @@ class GoJsonCodec extends GLJsonCodec {
           storesColumns(scope, f) ? 'GLStoreSetColumns(&m, $key, value)' : 'm.Set($key, value)',
         ];
       }
-      if (omitUnset) {
+      if (f.leavesNullOut) {
         statements.add(_utils.ifStatement(condition: '$access != nil', ifBlockStatements: set));
       } else {
         statements.addAll(set);
@@ -258,8 +258,7 @@ class GoJsonCodec extends GLJsonCodec {
     final owner = def.token;
     return [
       if (serializer.emitsToJson(def))
-        toMethod(owner, name, fields,
-            typename: def is GLTypeDefinition ? def.jsonTypeName : null, omitUnset: def is GLInputDefinition && def.isOneOf),
+        toMethod(owner, name, fields, typename: def is GLTypeDefinition ? def.jsonTypeName : null),
       if (serializer.emitsFromJson(def)) fromMethod(owner, name, fields),
       if (serializer.emitsToJson(def)) _marshalJson(name),
       if (serializer.emitsFromJson(def)) _unmarshalJson(name),

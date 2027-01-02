@@ -1,0 +1,24 @@
+{
+  "schemaPaths": ["../schema_null_presence/null_presence.graphql"],
+  "mode": "client",
+  "typeMappings": {
+    "ID":      "String",
+    "String":  "String",
+    "Float":   "Double",
+    "Int":     "Int",
+    "Boolean": "Boolean"
+  },
+  "outputDir": "client-app/src/main/kotlin/dev/graphlink/includenulls/generated",
+  "clientConfig": {
+    "kotlin": {
+      "packageName":                "dev.graphlink.includenulls.generated",
+      "generateAllFieldsFragments": true,
+      "autoGenerateQueries":        true,
+      "nullableFieldsRequired":     false,
+      "inputAsDataClass":           true,
+      "typeAsDataClass":            true,
+      "wsAdapter":                  "okhttp",
+      "captureErrors":              false
+    }
+  }
+}

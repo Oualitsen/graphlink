@@ -1,10 +1,13 @@
 import 'package:graphlink/src/extensions.dart';
 import 'package:graphlink/src/capture_errors_utils.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_error_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_include_nulls_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_upload_extension.dart';
 import 'package:graphlink/src/kotlin_code_gen_utils.dart';
+import 'package:graphlink/src/model/gl_argument.dart';
 import 'package:graphlink/src/model/gl_class_model.dart';
 import 'package:graphlink/src/model/gl_queries.dart';
+import 'package:graphlink/src/model/gl_type.dart';
 import 'package:graphlink/src/serializers/client_serializers/kotlin/kotlin_client_context.dart';
 import 'package:graphlink/src/serializers/client_serializers/kotlin/kotlin_client_vars.dart';
 import 'package:graphlink/src/serializers/gl_graphql_serializer.dart';
@@ -61,7 +64,7 @@ class KotlinClientOperationSerializer {
         .map((f) => '"${f.tokenInfo.token}"').toSet();
 
     final statements = <String>[
-      _generateVariables(def, container),
+      _generateVariables(def),
       _ctx.codeGenUtils.constDecl(svQuery, '"$queryString"'),
       _ctx.codeGenUtils.constDecl(svFragmentNames, '${fragmentNames.isEmpty ? "emptySet<String>()" : "setOf(${fragmentNames.join(", ")})"}'),
       if (isCE)
@@ -86,9 +89,9 @@ class KotlinClientOperationSerializer {
     final isCE = def.isCaptureErrors(_ctx.grammar);
 
     final statements = <String>[
-      _generateVariables(def, container),
+      _generateVariables(def),
       _ctx.codeGenUtils.constDecl(svPartialQueries, 'mutableListOf<GraphLinkPartialQuery>()'),
-      ...dividedQueries.map(_serializePartialQueryKotlin),
+      ...dividedQueries.map((e) => _serializePartialQueryKotlin(e, _ctx.grammar.omittableVariablesOf(def))),
       'return executeCached(${svPartialQueries}, "${def.tokenInfo}", "$directives", { $parseType.fromJson(it) }, ${isCE ? 'true' : 'false'})${_dataCall(isCE)}',
     ];
 
@@ -123,7 +126,7 @@ class KotlinClientOperationSerializer {
     final statements = [
       _ctx.codeGenUtils.constDecl(svQuery, '"${queryText}"'),
       _ctx.codeGenUtils.constDecl(svFragmentNames, '${fragmentNames.isEmpty ? "emptySet<String>()" : "setOf(${fragmentNames.join(", ")})"}'),
-      _generateVariables(def, container),
+      _generateVariables(def),
       // plain mutations build the payload inside executeData/executeFull
       if (!isCE) ...[
         _ctx.codeGenUtils.constDecl(svDecodedResponse, _ctx.codeGenUtils.callExpression('executeData', ['${svQuery}', '${svFragmentNames}', '"$wireName"', '${_variablesExpr(def)}', '{ $fullResponseToken.fromJson(it) }'])),
@@ -190,7 +193,7 @@ class KotlinClientOperationSerializer {
       _ctx.codeGenUtils.constDecl(svQuery, '"${queryTextUp}"'),
       _ctx.codeGenUtils.constDecl(svFragmentNames, '${fragmentNamesUp.isEmpty ? "emptySet<String>()" : "setOf(${fragmentNamesUp.join(", ")})"}'),
       _ctx.codeGenUtils.constDecl(svFullQuery, 'assembleQuery(${svQuery}, ${svFragmentNames})'),
-      _generateVariablesForUpload(def, container),
+      _generateVariables(def, mutable: true),
       _ctx.codeGenUtils.constDecl(svFiles, 'linkedMapOf<String, GLUpload>()'),
       _ctx.codeGenUtils.constDecl(svFileMap, 'mutableMapOf<String, Any?>()'),
       if (hasListArg) 'var _slot = 0',
@@ -275,7 +278,7 @@ class KotlinClientOperationSerializer {
       _ctx.codeGenUtils.constDecl(svQuery, '"${queryTextSub}"'),
       _ctx.codeGenUtils.constDecl(svFragmentNames, '${fragmentNamesSub.isEmpty ? "emptySet<String>()" : "setOf(${fragmentNamesSub.join(", ")})"}'),
       _ctx.codeGenUtils.constDecl(svFullQuery, 'assembleQuery(${svQuery}, ${svFragmentNames})'),
-      _generateVariables(def, container),
+      _generateVariables(def),
       _ctx.codeGenUtils.constDecl(svPayload, _ctx.codeGenUtils.callExpression('GraphLinkPayload', ['query = ${svFullQuery}', 'operationName = "${def.tokenInfo}"', 'variables = ${_variablesExpr(def)}'])),
       'return ${KotlinCodeGenUtils.mapCall(receiver: 'handler.handle(${svPayload})', body: '$typeToken.fromJson(it)')}',
     ];
@@ -290,45 +293,41 @@ class KotlinClientOperationSerializer {
 
   // ── Helpers ────────────────────────────────────────────────────────────────
 
-  String _generateVariables(GLQueryDefinition def, GLImportContainer container) {
+  /// An argument left out while null is put after the map is built. A synthetic hoist arg adds the <Op>FieldArgs
+  /// object's own toJson() map (keyed by wire variable); when the object is null those variables stay absent.
+  String _generateVariables(GLQueryDefinition def, {bool mutable = false}) {
     if (def.arguments.isEmpty) return '';
-    // Declared args build the base map; a synthetic hoist arg merges in the
-    // <Op>FieldArgs object's own toJson() map (keyed by wire variable) via `+`.
-    // An optional object falls back to emptyMap() when null, leaving those vars
-    // absent (document defaults apply).
-    final pairs = <String>[];
-    final merges = <String>[];
-    for (final arg in def.arguments) {
-      final input = arg.hoistArgsInput;
-      if (input == null) {
-        pairs.add(
-            '"${arg.dartArgumentName}" to ${_serializeArgumentValue(def, arg.token, container)}');
-        continue;
-      }
-      final base = arg.codeName;
-      merges.add(arg.type.nullable
-          ? ' + (${base}?.toJson() ?: emptyMap())'
-          : ' + ${base}.toJson()');
+    final declared = def.arguments.where((a) => a.hoistArgsInput == null);
+    final grouped = def.arguments.where((a) => a.hoistArgsInput != null);
+    final pairs = declared
+        .where((a) => !_ctx.grammar.leavesNullVariableOut(a))
+        .map((a) => '"${a.dartArgumentName}" to ${_serializeArgumentValue(a)}')
+        .join(', ');
+    final omittable = declared.where(_ctx.grammar.leavesNullVariableOut).map(_putIfGiven).toList();
+    if (omittable.isEmpty && !mutable) {
+      final merges = grouped
+          .map((a) => a.type.nullable ? ' + (${a.codeName}?.toJson() ?: emptyMap())' : ' + ${a.codeName}.toJson()')
+          .join();
+      return _ctx.codeGenUtils.constDecl(svVariables, 'mapOf<String, Any?>($pairs)$merges');
     }
-    return _ctx.codeGenUtils.constDecl(svVariables, 'mapOf<String, Any?>(${pairs.join(', ')})${merges.join('')}');
+    return [
+      _ctx.codeGenUtils.constDecl(svVariables, 'mutableMapOf<String, Any?>($pairs)'),
+      ...omittable,
+      ...grouped.map((a) => a.type.nullable
+          ? KotlinCodeGenUtils.letCall(receiver: a.codeName, body: '$svVariables.putAll(it.toJson())')
+          : '$svVariables.putAll(${a.codeName}.toJson())'),
+    ].join('\n');
+  }
+
+  String _putIfGiven(GLArgumentDefinition arg) {
+    final value = _ctx.serializer.codec.toExpr(GLType.makeNonNull(arg.type), 'it');
+    return KotlinCodeGenUtils.letCall(receiver: arg.codeName, body: '$svVariables["${arg.dartArgumentName}"] = $value');
   }
 
   String _variablesExpr(GLQueryDefinition def) =>
       def.arguments.isNotEmpty ? svVariables : 'emptyMap()';
 
-  String _generateVariablesForUpload(GLQueryDefinition def, GLImportContainer container) {
-    final uploadNames = _ctx.grammar.uploadScalarNames;
-    final entries = def.arguments.map((e) {
-      if (uploadNames.contains(e.type.firstType.token)) {
-        return '"${e.dartArgumentName}" to ${e.type.isList ? 'MutableList(${e.codeName}.size) { null }' : 'null'}';
-      }
-      return '"${e.dartArgumentName}" to ${_serializeArgumentValue(def, e.token, container)}';
-    }).join(', ');
-    return _ctx.codeGenUtils.constDecl(svVariables, 'mutableMapOf<String, Any?>($entries)');
-  }
-
-  String _serializeArgumentValue(GLQueryDefinition def, String argName, GLImportContainer container) {
-    final arg = def.findByName(argName);
+  String _serializeArgumentValue(GLArgumentDefinition arg) {
     if (_ctx.grammar.uploadScalarNames.contains(arg.type.firstType.token)) {
       return arg.type.isList
           ? 'MutableList(${arg.codeName}.size) { null }'
@@ -337,7 +336,7 @@ class KotlinClientOperationSerializer {
     return _ctx.serializer.codec.toExpr(arg.type, arg.codeName);
   }
 
-  String _serializePartialQueryKotlin(DividedQuery e) {
+  String _serializePartialQueryKotlin(DividedQuery e, Set<String> omittable) {
     final tagsStr = e.tags.isEmpty
         ? 'emptyList()'
         : 'listOf(${e.tags.map((t) => '"$t"').join(', ')})';
@@ -351,7 +350,12 @@ class KotlinClientOperationSerializer {
 
     final varAssignments = e.variables.map((v) {
       final argName = v.substring(1);
-      return '${svPqVars}["$argName"] = ${svVariables}["$argName"]';
+      final copy = '${svPqVars}["$argName"] = ${svVariables}["$argName"]';
+      if (!omittable.contains(argName)) {
+        return copy;
+      }
+      return _ctx.codeGenUtils.ifStatement(
+          condition: '${svVariables}.containsKey("$argName")', ifBlockStatements: [copy]);
     }).toList();
 
     final addCall = '${svPartialQueries}.add(${_ctx.codeGenUtils.constructorCall('GraphLinkPartialQuery', [

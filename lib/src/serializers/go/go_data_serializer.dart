@@ -14,6 +14,7 @@ import 'package:graphlink/src/parser_extensions/gl_grammar_data_projection_exten
 import 'package:graphlink/src/parser_extensions/gl_grammar_entity_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_filter_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_geo_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_include_nulls_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_native_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_patch_extension.dart';
@@ -313,7 +314,7 @@ class GoDataSerializer {
 
   // ── Documents ───────────────────────────────────────────────────────────────
 
-  /// `ToStore` of an input an insert takes; empty for the other inputs. A nil member is left out of the document.
+  /// `ToStore` of an input an insert takes; empty for the other inputs.
   List<String> documentMethods(GLInputDefinition input) {
     final shape = grammar.documentShapes[input];
     if (shape == null) return const [];
@@ -333,7 +334,11 @@ class GoDataSerializer {
       ifBlockStatements: ['return JsonObject{}, glFieldError(${_literal(member.field.name.token)}, ${_literal(member.storedName)}, err)'],
       elseBlockStatements: ['m.Set(${_literal(member.storedName)}, value)'],
     );
-    return _ifPresent(member.field.type, name, [put]);
+    final nilListIsLeftOut = !member.field.type.nullable && member.field.type is GLListType;
+    if (member.field.leavesNullOut || nilListIsLeftOut) {
+      return _utils.ifStatement(condition: '$name != nil', ifBlockStatements: [put]);
+    }
+    return put;
   }
 
   // ── Patches ─────────────────────────────────────────────────────────────────

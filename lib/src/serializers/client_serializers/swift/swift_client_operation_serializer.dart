@@ -1,6 +1,9 @@
 import 'package:graphlink/src/capture_errors_utils.dart';
 import 'package:graphlink/src/extensions.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_error_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_include_nulls_extension.dart';
+import 'package:graphlink/src/model/gl_argument.dart';
+import 'package:graphlink/src/model/gl_type.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_upload_extension.dart';
 import 'package:graphlink/src/model/gl_queries.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
@@ -279,35 +282,57 @@ class SwiftClientOperationSerializer {
     // An optional object falls back to [:] when nil, leaving those vars
     // absent (document defaults apply).
     final pairs = <String>[];
-    final mergeStatements = <String>[];
+    final statements = <String>[];
     for (final arg in def.arguments) {
       final input = arg.hoistArgsInput;
       if (input == null) {
-        pairs.add('"${arg.dartArgumentName}": ${_serializeArgumentValue(def, arg.token)}');
+        if (grammar.leavesNullVariableOut(arg)) {
+          statements.add(_putVariableIfPresent(arg));
+        } else {
+          pairs.add('"${arg.dartArgumentName}": ${_serializeArgumentValue(def, arg.token)}');
+        }
         continue;
       }
       final base = arg.codeName;
       final expr = arg.type.nullable ? '($base?.toJson() ?? [:])' : '$base.toJson()';
-      mergeStatements.add('$svVariables.merge($expr) { _, new in new }');
+      statements.add('$svVariables.merge($expr) { _, new in new }');
     }
+    return _declareVariables(pairs, statements);
+  }
+
+  String _declareVariables(List<String> pairs, List<String> statements) {
     final dict = pairs.isEmpty ? '[:]' : '[${pairs.join(', ')}]';
-    if (mergeStatements.isEmpty) {
-      return codeGenUtils.constDecl(svVariables, '$dict', type: '[String: Any?]');
+    if (statements.isEmpty) {
+      return codeGenUtils.constDecl(svVariables, dict, type: '[String: Any?]');
     }
-    return ['var $svVariables: [String: Any?] = $dict', ...mergeStatements].join('\n');
+    return ['var $svVariables: [String: Any?] = $dict', ...statements].join('\n');
+  }
+
+  String _putVariableIfPresent(GLArgumentDefinition arg) {
+    final value = serializer.codec.toExpr(GLType.makeNonNull(arg.type), arg.codeName);
+    return codeGenUtils.ifStatement(
+      condition: codeGenUtils.constDecl(arg.codeName, arg.codeName),
+      ifBlockStatements: ['$svVariables["${arg.dartArgumentName}"] = $value'],
+    );
   }
 
   String _variablesExpr(GLQueryDefinition def) => def.arguments.isNotEmpty ? svVariables : '[:]';
 
   String _generateVariablesForUpload(GLQueryDefinition def) {
     final uploadNames = grammar.uploadScalarNames;
-    final entries = def.arguments.map((e) {
-      if (uploadNames.contains(e.type.firstType.token)) {
-        return '"${e.dartArgumentName}": ${e.type.isList ? '[Any?](repeating: nil, count: ${e.codeName}.count)' : 'nil'}';
+    final pairs = <String>[];
+    final statements = <String>[];
+    for (final arg in def.arguments) {
+      if (uploadNames.contains(arg.type.firstType.token)) {
+        pairs.add('"${arg.dartArgumentName}": ${arg.type.isList ? '[Any?](repeating: nil, count: ${arg.codeName}.count)' : 'nil'}');
+      } else if (arg.hoistArgsInput == null && grammar.leavesNullVariableOut(arg)) {
+        statements.add(_putVariableIfPresent(arg));
+      } else {
+        pairs.add('"${arg.dartArgumentName}": ${_serializeArgumentValue(def, arg.token)}');
       }
-      return '"${e.dartArgumentName}": ${_serializeArgumentValue(def, e.token)}';
-    }).join(', ');
-    return 'var $svVariables: [String: Any?] = [$entries]';
+    }
+    final dict = pairs.isEmpty ? '[:]' : '[${pairs.join(', ')}]';
+    return ['var $svVariables: [String: Any?] = $dict', ...statements].join('\n');
   }
 
   String _serializeArgumentValue(GLQueryDefinition def, String argName) {

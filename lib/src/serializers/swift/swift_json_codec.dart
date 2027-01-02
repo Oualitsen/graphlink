@@ -1,7 +1,6 @@
 import 'package:graphlink/src/extensions.dart';
 import 'package:graphlink/src/model/gl_enum_definition.dart';
 import 'package:graphlink/src/model/gl_field.dart';
-import 'package:graphlink/src/model/gl_input_definition.dart';
 import 'package:graphlink/src/model/gl_interface_definition.dart';
 import 'package:graphlink/src/model/gl_rest_discriminator.dart';
 import 'package:graphlink/src/model/gl_token.dart';
@@ -9,6 +8,7 @@ import 'package:graphlink/src/model/gl_token_with_fields.dart';
 import 'package:graphlink/src/model/gl_type.dart';
 import 'package:graphlink/src/model/gl_type_definition.dart';
 import 'package:graphlink/src/model/scalar_codec.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_include_nulls_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_throwing_decode_extension.dart';
 import 'package:graphlink/src/serializers/json_codec.dart';
@@ -21,6 +21,8 @@ const _decodeHelpers = {
   'Double': 'glDouble',
   'Bool': 'glBool',
 };
+
+const _map = '__gl_json__';
 
 const _jsonTypeHelpers = {
   'String': 'glString',
@@ -133,17 +135,36 @@ class SwiftJsonCodec extends GLJsonCodec {
     final typeName = !scope.storing && context is GLTypeDefinition ? context.jsonTypeName : null;
     final entries = [
       if (typeName != null) '"__typename": "$typeName"',
-      ...fields.map((f) => '"${wireKeyOf(scope, f)}": ${toExpr(f.type, f.codeName, scope: forField(scope, f))}'),
-    ].join(',\n').ident();
-    final literal = '[\n$entries,\n]${context is GLInputDefinition && context.isOneOf ? '.filter { \$0.value != nil }' : ''}';
-    final map = flattenColumns(scope, literal, fields);
-    if (!scope.storing) return _utils.method(returnType: '[String: Any?]', methodName: 'toJson', statements: ['return $map']);
+      ...fields.where((f) => !f.leavesNullOut).map((f) => '"${wireKeyOf(scope, f)}": ${toExpr(f.type, f.codeName, scope: forField(scope, f))}'),
+    ];
+    final literal = entries.isEmpty ? '[:]' : '[\n${entries.join(',\n').ident()},\n]';
+    final omittable = fields.where((f) => f.leavesNullOut);
+    final statements = [
+      if (omittable.isEmpty)
+        'return ${flattenColumns(scope, literal, fields)}'
+      else ...[
+        'var $_map: [String: Any?] = $literal',
+        for (final field in omittable) _putIfPresent(scope, field),
+        'return ${flattenColumns(scope, _map, fields)}',
+      ],
+    ];
+    if (!scope.storing) {
+      return _utils.method(returnType: '[String: Any?]', methodName: 'toJson', statements: statements);
+    }
     return _utils.createMethod(
       returnType: '[String: Any?]',
       methodName: 'toStore',
       arguments: [],
-      statements: ['return $map'],
+      statements: statements,
       throws: true,
+    );
+  }
+
+  String _putIfPresent(GLCodecScope scope, GLField field) {
+    final value = toExpr(GLType.makeNonNull(field.type), field.codeName, scope: forField(scope, field));
+    return _utils.ifStatement(
+      condition: _utils.constDecl(field.codeName, field.codeName),
+      ifBlockStatements: ['$_map["${wireKeyOf(scope, field)}"] = $value'],
     );
   }
 

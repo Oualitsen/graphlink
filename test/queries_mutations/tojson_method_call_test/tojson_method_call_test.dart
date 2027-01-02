@@ -17,6 +17,6 @@ void main() async {
     Directory("$path/gen").createSync();
     final dsc = DartClientSerializer(g, DartSerializer(g, importPrefix: ""));
     var client = dsc.generateClient().toFileContent();
-    expect(client, contains("'input': input?.toJson()"));
+    expect(client, contains("if (input != null) 'input': input.toJson()"));
   });
 }

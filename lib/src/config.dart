@@ -184,6 +184,9 @@ class GeneratorConfig {
   final String? unknownScalarType;
   final bool disableCache;
 
+  /// Writes the nulls of every nullable field and operation variable, unless `@glIncludeNulls(if: false)` says otherwise.
+  final bool includeNulls;
+
   /// Suffix of the nullable copy generated for REST operations marked `@glRestNullable`.
   final String restNullableSuffix;
 
@@ -213,6 +216,7 @@ class GeneratorConfig {
     required this.outputDir,
     this.unknownScalarType,
     this.disableCache = false,
+    this.includeNulls = false,
     this.restNullableSuffix = defaultRestNullableSuffix,
     this.restNullable = false,
     this.mapperAsClass = false,
@@ -237,6 +241,7 @@ class GeneratorConfig {
       scalarCodecs: scalarCodecs,
       unknownScalarType: json['unknownScalarType'] as String?,
       disableCache: (json['disableCache'] as bool?) ?? false,
+      includeNulls: (json['includeNulls'] as bool?) ?? false,
       restNullableSuffix: _restNullableSuffix(json['restNullableSuffix']),
       restNullable: _restNullable(json['restNullable']),
       mapperAsClass: _mapperAsClass(json['mapperStyle']),

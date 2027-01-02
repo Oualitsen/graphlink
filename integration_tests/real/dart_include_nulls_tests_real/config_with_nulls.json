@@ -1,0 +1,26 @@
+{
+  "schemaPaths": ["../schema_null_presence/null_presence.graphql"],
+  "mode": "client",
+  "includeNulls": true,
+  "typeMappings": {
+    "ID":      "String",
+    "String":  "String",
+    "Float":   "double",
+    "Int":     "int",
+    "Boolean": "bool",
+    "Null":    "null"
+  },
+  "outputDir": "lib/with_nulls/generated",
+  "clientConfig": {
+    "dart": {
+      "packageName":               "graphlink_dart_include_nulls_real_tests",
+      "httpAdapter":               "http",
+      "generateAllFieldsFragments": true,
+      "autoGenerateQueries":       true,
+      "nullableFieldsRequired":    false,
+      "immutableInputFields":      true,
+      "immutableTypeFields":       true,
+      "captureErrors":             false
+    }
+  }
+}

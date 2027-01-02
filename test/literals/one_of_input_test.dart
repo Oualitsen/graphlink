@@ -37,37 +37,45 @@ void main() {
       String emit(GLParser g, String n) => JavaSerializer(g, importPrefix: '').serializeInputDefinition(g.inputs[n]!);
       expect(out(emit, 'Pet'), contains('if (cat != null)'));
       expect(out(emit, 'Pet'), contains('glMap__.put("cat", cat);'));
-      expect(out(emit, 'Plain'), isNot(contains('if (cat != null)')));
+      final writingNulls = GLParser(includeNulls: true)..parse(_schema);
+      expect(emit(writingNulls, 'Plain'), isNot(contains('if (cat != null)')));
     });
 
     test('Kotlin', () {
       String emit(GLParser g, String n) => KotlinSerializer(g, importPrefix: '').serializeInputDefinition(g.inputs[n]!);
-      expect(out(emit, 'Pet'), contains('.filterValues { it != null }'));
-      expect(out(emit, 'Plain'), isNot(contains('filterValues')));
+      expect(out(emit, 'Pet'), contains('this.cat?.let { glJson__["cat"] = it }'));
+      expect(out(emit, 'Pet'), contains('this.dog?.let { glJson__["dog"] = it }'));
+      final writingNulls = GLParser(includeNulls: true)..parse(_schema);
+      expect(emit(writingNulls, 'Plain'), contains('"cat" to cat'));
     });
 
     test('TypeScript', () {
       String emit(GLParser g, String n) => TypeScriptSerializer(g, importPrefix: '').serializeInputDefinition(g.inputs[n]!);
-      expect(out(emit, 'Pet'), contains('.filter(([, v]) => v != null)'));
-      expect(out(emit, 'Plain'), isNot(contains('.filter(')));
+      expect(out(emit, 'Pet'), contains('...(obj.cat != null ? '));
+      final writingNulls = GLParser(includeNulls: true)..parse(_schema);
+      expect(emit(writingNulls, 'Plain'), isNot(contains('...(obj.cat != null ? ')));
     });
 
     test('Swift', () {
       String emit(GLParser g, String n) => SwiftSerializer(g, importPrefix: 'G').serializeInputDefinition(g.inputs[n]!);
-      expect(out(emit, 'Pet'), contains('.filter { \$0.value != nil }'));
-      expect(out(emit, 'Plain'), isNot(contains('.filter')));
+      expect(out(emit, 'Pet'), contains('if let cat = cat {'));
+      final writingNulls = GLParser(includeNulls: true)..parse(_schema);
+      expect(emit(writingNulls, 'Plain'), isNot(contains('if let cat = cat {')));
     });
 
     test('Go', () {
       String emit(GLParser g, String n) => GoSerializer(g, packageName: 'generated').serializeInputDefinition(g.inputs[n]!);
       expect(out(emit, 'Pet'), contains('if v.cat != nil {'));
-      expect(out(emit, 'Plain'), isNot(contains('if v.cat != nil {')));
+      final writingNulls = GLParser(includeNulls: true)..parse(_schema);
+      expect(emit(writingNulls, 'Plain'), isNot(contains('if v.cat != nil {')));
     });
 
     test('Python', () {
       String emit(GLParser g, String n) => PythonSerializer(g).serializeInputDefinition(g.inputs[n]!);
-      expect(out(emit, 'Pet'), contains('.items() if v is not None}'));
-      expect(out(emit, 'Plain'), isNot(contains('if v is not None')));
+      expect(out(emit, 'Pet'), contains('**({"cat": self.cat} if self.cat is not None else {})'));
+      expect(out(emit, 'Pet'), contains('**({"dog": self.dog} if self.dog is not None else {})'));
+      final writingNulls = GLParser(includeNulls: true)..parse(_schema);
+      expect(emit(writingNulls, 'Plain'), isNot(contains('if self.cat is not None')));
     });
   });
 }

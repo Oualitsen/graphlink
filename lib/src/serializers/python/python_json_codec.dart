@@ -10,6 +10,7 @@ import 'package:graphlink/src/model/gl_type_definition.dart';
 import 'package:graphlink/src/model/scalar_codec.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_geo_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_include_nulls_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_validation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
@@ -121,23 +122,24 @@ class PythonJsonCodec extends GLJsonCodec {
   String checkedFromExpr(GLType type, String json, String path, {GLCodecScope scope = const GLCodecScope(), GLImportSink? context}) =>
       fromExpr(type, json, scope: scope.checking(path), context: context);
 
-  String _entry(GLCodecScope scope, GLField f) =>
-      '${_literal(wireKeyOf(scope, f))}: ${toExpr(f.type, 'self.${f.codeName}', scope: forField(scope, f))}';
+  String _entry(GLCodecScope scope, GLField f) {
+    final value = 'self.${f.codeName}';
+    final type = f.leavesNullOut ? GLType.makeNonNull(f.type) : f.type;
+    final entry = '${_literal(wireKeyOf(scope, f))}: ${toExpr(type, value, scope: forField(scope, f))}';
+    return f.leavesNullOut ? _utils.optionalEntry('$value is not None', entry) : entry;
+  }
 
-  String toMethod(List<GLField> fields, {String? typename, bool omitNulls = false, GLCodecScope scope = const GLCodecScope()}) {
+  String toMethod(List<GLField> fields, {String? typename, GLCodecScope scope = const GLCodecScope()}) {
     final entries = [
       if (typename != null) '"__typename": ${_literal(typename)}',
       for (final f in fields) _entry(scope, f),
     ];
     final body = entries.isEmpty ? '' : '\n${entries.join(',\n').identPy()}\n';
-    final dict = omitNulls
-        ? 'return {k: v for k, v in {$body}.items() if v is not None}'
-        : 'return ${flattenColumns(scope, '{$body}', fields)}';
     return _utils.createMethod(
       methodName: scope.storing ? 'to_store' : 'to_json',
       arguments: ['self'],
       returnType: _dict,
-      statements: [dict],
+      statements: ['return ${flattenColumns(scope, '{$body}', fields)}'],
     );
   }
 
@@ -204,8 +206,7 @@ class PythonJsonCodec extends GLJsonCodec {
       if (owner.emitsToJson(def))
         ...[
           '',
-          toMethod(covered,
-              typename: def is GLTypeDefinition ? def.jsonTypeName : null, omitNulls: def is GLInputDefinition && def.isOneOf)
+          toMethod(covered, typename: def is GLTypeDefinition ? def.jsonTypeName : null)
         ],
       if (owner.emitsFromJson(def)) ...['', fromMethod(def, covered)],
       ..._storeMethodsOf(def, covered, store),
@@ -244,7 +245,7 @@ class PythonJsonCodec extends GLJsonCodec {
     );
   }
 
-  /// `to_store` of an input an insert takes; empty for the other inputs. A null member is left out of the document.
+  /// `to_store` of an input an insert takes; empty for the other inputs.
   List<String> documentMethods(GLInputDefinition input) {
     final shape = grammar.documentShapes[input];
     if (shape == null) return const [];
@@ -262,7 +263,9 @@ class PythonJsonCodec extends GLJsonCodec {
     final name = 'self.${member.field.codeName}';
     final stored = toExpr(member.field.type, name, scope: storeScopeOf(member.target), context: input);
     final put = 'document[${_literal(member.storedName)}] = $stored';
-    if (!member.field.type.nullable) return put;
+    if (!member.field.leavesNullOut) {
+      return put;
+    }
     return _utils.ifStatement(condition: '$name is not None', ifBlockStatements: [put]);
   }
 
@@ -478,6 +481,6 @@ class PythonJsonCodec extends GLJsonCodec {
         methodName: 'to_json',
         arguments: ['self'],
         returnType: _dict,
-        statements: ['return {${fields.map((f) => '"${f.name.token}": ${toExpr(f.type, 'self.${f.codeName}')}').join(', ')}}'],
+        statements: ['return {${fields.map((f) => _entry(const GLCodecScope(), f)).join(', ')}}'],
       );
 }

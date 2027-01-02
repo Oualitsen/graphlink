@@ -86,12 +86,12 @@ class InputsTest(MutationTest):
     async def test_nested_address(self) -> None:
         await self.client.mutations.create_user(input=MINIMAL_INPUT)
         address = self.sent_input()["address"]
-        self.assertEqual(address, {"street": "123 Main St", "city": "Springfield", "country": "US", "zip": None})
+        self.assertEqual(address, {"street": "123 Main St", "city": "Springfield", "country": "US"})
 
     async def test_optional_fields(self) -> None:
         await self.client.mutations.create_user(input=MINIMAL_INPUT)
-        self.assertIsNone(self.sent_input()["priority"])
-        self.assertIsNone(self.sent_input()["billingAddress"])
+        self.assertNotIn("priority", self.sent_input())
+        self.assertNotIn("billingAddress", self.sent_input())
         provided = CreateUserInput(
             name="Alice",
             email="a@b.com",
@@ -110,8 +110,8 @@ class InputsTest(MutationTest):
         await self.client.mutations.update_user(id="user-1", input=UpdateUserInput(name="New Name"))
         sent = self.sent_input()
         self.assertEqual(sent["name"], "New Name")
-        self.assertIsNone(sent["email"])
-        self.assertIsNone(sent["status"])
+        self.assertNotIn("email", sent)
+        self.assertNotIn("status", sent)
 
     async def test_update_id_is_top_level_variable(self) -> None:
         await self.client.mutations.update_user(id="user-42", input=UpdateUserInput(status=UserStatus.INACTIVE))

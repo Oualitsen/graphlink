@@ -27,8 +27,8 @@ void main() {
       expect(lines(out), containsAllInOrder([
         'def to_json(self) -> Dict[str, Any]:',
         'return {',
-        '"username": self.username,',
-        '"agen": self.agen,',
+        '**({"username": self.username} if self.username is not None else {}),',
+        '**({"agen": self.agen} if self.agen is not None else {}),',
         '"first_name": self.first_name',
         '}',
       ]));
@@ -85,7 +85,7 @@ void main() {
       expect(lines(out), containsAll([
         '"class": self.class_,',
         '"return": self.return_,',
-        '"from": self.from_',
+        '**({"from": self.from_} if self.from_ is not None else {})',
         'class_=json["class"],',
         'return_=graph_link_json.expect_int(json["return"], "I.return"),',
         'from_=json.get("from")',
@@ -124,8 +124,8 @@ void main() {
     test('enums and nested types are converted by their own methods', () {
       expect(lines(out), containsAll([
         '"role": self.role.to_json(),',
-        '"maybeRole": (None if self.maybe_role is None else self.maybe_role.to_json()),',
-        '"address": (None if self.address is None else self.address.to_json()),',
+        '**({"maybeRole": self.maybe_role.to_json()} if self.maybe_role is not None else {}),',
+        '**({"address": self.address.to_json()} if self.address is not None else {}),',
         '"addresses": [e0.to_json() for e0 in self.addresses],',
       ]));
     });
@@ -135,7 +135,7 @@ void main() {
     });
 
     test('plain lists are passed through', () {
-      expect(lines(out), contains('"names": self.names'));
+      expect(lines(out), contains('**({"names": self.names} if self.names is not None else {})'));
     });
 
     test('from_json converts enums, nested types and floats', () {
@@ -169,10 +169,10 @@ void main() {
       final out = _input('input Pet @oneOf { cat: String dog: String }', 'Pet');
       expect(lines(out), containsAllInOrder([
         'def to_json(self) -> Dict[str, Any]:',
-        'return {k: v for k, v in {',
-        '"cat": self.cat,',
-        '"dog": self.dog',
-        '}.items() if v is not None}',
+        'return {',
+        '**({"cat": self.cat} if self.cat is not None else {}),',
+        '**({"dog": self.dog} if self.dog is not None else {})',
+        '}',
       ]));
     });
   });

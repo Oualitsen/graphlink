@@ -75,18 +75,23 @@ void main() {
       ]));
     });
 
-    test('toJson emits map literal with all keys', () {
+    test('toJson writes required members in the literal and nullable ones only when they are set', () {
       expect(lines(out), containsAllInOrder([
         'public func toJson() -> [String: Any?] {',
-        'return [',
-        '"id": id,',
+        'var __gl_json__: [String: Any?] = [',
         '"name": name,',
-        '"role": role?.toJson(),',
         '"role2": role2.toJson(),',
-        '"address": address?.toJson(),',
         '"tags": tags.map { \$0 as Any? },',
         '"roles": roles.map { e0 in e0.toJson() },',
-        '"optRoles": optRoles?.map { e0 in e0?.toJson() },',
+        'if let id = id {',
+        '__gl_json__["id"] = id',
+        'if let role = role {',
+        '__gl_json__["role"] = role.toJson()',
+        'if let address = address {',
+        '__gl_json__["address"] = address.toJson()',
+        'if let optRoles = optRoles {',
+        '__gl_json__["optRoles"] = optRoles.map { e0 in e0?.toJson() }',
+        'return __gl_json__',
       ]));
     });
 

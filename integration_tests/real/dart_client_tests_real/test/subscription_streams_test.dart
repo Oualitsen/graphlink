@@ -48,13 +48,13 @@ void main() {
       expect(r.one, OnlyOne.only);
     });
 
-    test('explicit null overrides a default', () async {
+    test('a null argument is left out, so the default applies', () async {
       final r = (await client.subscriptions
               .subEchoArgs(a: [], e: [], g: null)
               .first
               .timeout(_timeout))
           .subEchoArgs;
-      expect(r.g, isNull);
+      expect(r.g, [Spelling.a, Spelling.b2]);
     });
 
     test('an input object with list and enum members round-trips', () async {

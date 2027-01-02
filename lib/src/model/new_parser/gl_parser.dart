@@ -62,6 +62,7 @@ import 'package:graphlink/src/parser_extensions/gl_grammar_service_extension.dar
 import 'package:graphlink/src/parser_extensions/gl_grammar_fragment_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_projection_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_hoist_args_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_include_nulls_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_member_conflict_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_intercept_extension.dart';
 import 'package:graphlink/src/model/skipped_auto_query.dart';
@@ -328,6 +329,7 @@ class GLParser {
   final bool generateAllFieldsFragments;
   final bool nullableFieldsRequired;
   final bool tolerantEnums;
+  final bool includeNulls;
   final bool generateMappers;
   final bool mapperAsClass;
   final bool persistedQueries;
@@ -441,6 +443,7 @@ class GLParser {
     this.mode = CodeGenerationMode.client,
     this.defaultCacheTTL,
     this.disableCache = false,
+    this.includeNulls = false,
     this.restNullableSuffix = 'Rest',
     this.restNullable = false,
     this.defaultExpandDepth = 1,
@@ -507,6 +510,7 @@ class GLParser {
     setDirectivesDefaultValues();
     proparageAnnotationsOnFields();
     mergeTokens();
+    spreadIncludeNullsDirectives();
     resolveThrownErrors();
     validateNonEmptyFieldLists();
     validateDataFieldPlacement();
@@ -602,6 +606,7 @@ class GLParser {
       generateSchemaMappings();
     }
     fillTransitiveInterfaceImplementations();
+    resolveIncludeNulls();
     validateJsonMethods();
 
     // Last step: (1) apply naming-convention casing, (2) sanitize type names

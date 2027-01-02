@@ -947,7 +947,7 @@ public class GsonGraphLinkJsonCodec implements GraphLinkJsonEncoder, GraphLinkJs
   private final Gson gson;
 
   public GsonGraphLinkJsonCodec() {
-    this(new Gson());
+    this(new GsonBuilder().serializeNulls().create());
   }
 
   public GsonGraphLinkJsonCodec(Gson gson) {

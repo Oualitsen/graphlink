@@ -12,6 +12,7 @@ import 'package:graphlink/src/model/gl_type.dart';
 import 'package:graphlink/src/model/gl_type_definition.dart';
 import 'package:graphlink/src/model/scalar_codec.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_geo_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_include_nulls_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
@@ -130,13 +131,36 @@ class KotlinJsonCodec extends GLJsonCodec {
 
   String toMethod(List<GLField> fields, GLToken context, {GLCodecScope scope = const GLCodecScope()}) {
     final typeName = !scope.storing && context is GLTypeDefinition ? context.jsonTypeName : null;
-    final entries = [
-      if (typeName != null) '"__typename" to "$typeName"',
-      ...fields.map((f) => '"${wireKeyOf(scope, f)}" to ${toExpr(f.type, f.codeName, scope: forField(scope, f))}'),
-    ];
-    final omitNulls = context is GLInputDefinition && context.isOneOf;
-    final map = '${_utils.constructorCall('mapOf', entries)}${omitNulls ? '.filterValues { it != null }' : ''}';
-    return 'fun ${scope.storing ? 'toStore' : 'toJson'}(): $_map = ${flattenColumns(scope, map, fields)}';
+    return _mapMethod(fields, scope: scope, typeName: typeName);
+  }
+
+  /// A single `mapOf` while every null is written; otherwise entries are put one by one, so that a null can be skipped.
+  String _mapMethod(List<GLField> fields, {GLCodecScope scope = const GLCodecScope(), String? typeName}) {
+    final methodName = scope.storing ? 'toStore' : 'toJson';
+    String valueOf(GLField f, GLType type, String value) => toExpr(type, value, scope: forField(scope, f));
+    if (!fields.any((f) => f.leavesNullOut)) {
+      final entries = [
+        if (typeName != null) '"__typename" to "$typeName"',
+        ...fields.map((f) => '"${wireKeyOf(scope, f)}" to ${valueOf(f, f.type, f.codeName)}'),
+      ];
+      return 'fun $methodName(): $_map = ${flattenColumns(scope, _utils.constructorCall('mapOf', entries), fields)}';
+    }
+    final map = scope.storing ? 'glDocument__' : 'glJson__';
+    String put(GLField f) {
+      final entry = '$map["${wireKeyOf(scope, f)}"]';
+      final value = 'this.${f.codeName}';
+      if (!f.leavesNullOut) {
+        return '$entry = ${valueOf(f, f.type, value)}';
+      }
+      return KotlinCodeGenUtils.letCall(receiver: value, body: '$entry = ${valueOf(f, GLType.makeNonNull(f.type), 'it')}');
+    }
+
+    return _utils.createMethod(returnType: _map, methodName: methodName, statements: [
+      _utils.constDecl(map, 'LinkedHashMap<String, Any?>()'),
+      if (typeName != null) '$map["__typename"] = "$typeName"',
+      ...fields.map(put),
+      'return ${flattenColumns(scope, map, fields)}',
+    ]);
   }
 
   String fromMethod(List<GLField> fields, String token, GLToken context, {GLCodecScope scope = const GLCodecScope()}) {
@@ -215,7 +239,7 @@ class KotlinJsonCodec extends GLJsonCodec {
     return 'fun toStore(): $_map = ${_utils.constructorCall('mapOf', entries)}';
   }
 
-  /// `toStore` of an input an insert takes; empty for the other inputs. A null member is left out of the document.
+  /// `toStore` of an input an insert takes; empty for the other inputs.
   List<String> documentMethods(GLInputDefinition input) {
     final shape = grammar.documentShapes[input];
     if (shape == null) return const [];
@@ -235,7 +259,9 @@ class KotlinJsonCodec extends GLJsonCodec {
     final name = 'this.${member.field.codeName}';
     final stored = toExpr(member.field.type, name, scope: storeScopeOf(member.target), context: input);
     final put = 'document[${serializer.stringLiteral(member.storedName)}] = $stored';
-    if (!member.field.type.nullable) return put;
+    if (!member.field.leavesNullOut) {
+      return put;
+    }
     return _utils.ifStatement(condition: '$name != null', ifBlockStatements: [put]);
   }
 
@@ -391,6 +417,10 @@ class KotlinJsonCodec extends GLJsonCodec {
   }
 
   /// The `toJson` of an error type a server writes.
-  String errorToMethod(List<GLField> fields) =>
-      'override fun toJson(): $_map = mapOf(${fields.map((f) => '"${f.name.token}" to ${toExpr(f.type, f.codeName)}').join(', ')})';
+  String errorToMethod(List<GLField> fields) {
+    if (fields.any((f) => f.leavesNullOut)) {
+      return 'override ${_mapMethod(fields)}';
+    }
+    return 'override fun toJson(): $_map = mapOf(${fields.map((f) => '"${f.name.token}" to ${toExpr(f.type, f.codeName)}').join(', ')})';
+  }
 }

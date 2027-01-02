@@ -2,7 +2,7 @@ enum Color { RED GREEN }
 
 input AddressInput {
   street: String
-  city: String
+  city: String @glIncludeNulls
 }
 
 input ProfileInput {
@@ -11,12 +11,78 @@ input ProfileInput {
   color: Color
   tags: [String!]
   address: AddressInput
+  nickname: String @glIncludeNulls
+  score: Int @glIncludeNulls
+  mood: Color @glIncludeNulls
+  aliases: [String!] @glIncludeNulls
+  home: AddressInput @glIncludeNulls
+}
+
+input ContactInput @glIncludeNulls {
+  reference: String!
+  email: String
+  phone: String
+  fax: String @glIncludeNulls(if: false)
+  color: Color
+  labels: [String]
+  address: AddressInput
+}
+
+input LookupInput @oneOf {
+  email: String
+  phone: String
+}
+
+type Directory {
+  entries(filter: String, page: Int @glIncludeNulls): String!
+}
+
+type Catalog {
+  items(size: Int = 5 @glIncludeNulls): String!
 }
 
 type Query {
-  ping: String!
+  searchProfiles(
+    term: String
+    limit: Int @glIncludeNulls
+    color: Color
+    tags: [String!] @glIncludeNulls
+    filter: AddressInput
+    id: String!
+  ): String!
+  cachedSearch(term: String, limit: Int @glIncludeNulls, id: String!): String! @glCache(ttl: 60)
+  directory: Directory!
+  catalog: Catalog!
+  withDefaults(
+    limit: Int = 10 @glIncludeNulls
+    plain: Int = 10
+    tags: [String!] = ["a"] @glIncludeNulls
+    plainTags: [String!] = ["a"]
+    id: String!
+  ): String!
 }
 
 type Mutation {
   saveProfile(profile: ProfileInput!): String!
+  saveContact(contact: ContactInput!): String!
+  lookup(by: LookupInput!): String!
+}
+
+query SearchByHand($term: String, $limit: Int, $id: String!) {
+  searchProfiles(term: $term, limit: $limit, id: $id)
+}
+
+query SearchWithDirectives(
+  $term: String @glIncludeNulls
+  $limit: Int
+  $color: Color @glIncludeNulls(if: false)
+  $tags: [String!] = ["a"] @glIncludeNulls
+  $filter: AddressInput @glIncludeNulls
+  $id: String!
+) {
+  searchProfiles(term: $term, limit: $limit, color: $color, tags: $tags, filter: $filter, id: $id)
+}
+
+query CachedWithDirectives($term: String @glIncludeNulls, $limit: Int, $id: String!) {
+  cachedSearch(term: $term, limit: $limit, id: $id) @glCache(ttl: 60)
 }

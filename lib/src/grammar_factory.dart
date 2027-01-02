@@ -102,6 +102,7 @@ GLParser createGrammar(GeneratorConfig config) {
       reservedTypeNames: _reservedTypeNamesFor(config),
       collectionImports: _collectionImportsFor(config),
       scalarCodecs: config.scalarCodecs,
+      includeNulls: config.includeNulls,
       mapperAsClass: config.mapperAsClass,
     )..unknownScalarType = config.unknownScalarType;
   }
@@ -114,6 +115,7 @@ GLParser createGrammar(GeneratorConfig config) {
     reservedTypeNames: _reservedTypeNamesFor(config),
     identityFields: config.identityFields,
     disableCache: config.disableCache,
+    includeNulls: config.includeNulls,
     restNullableSuffix: config.restNullableSuffix,
     restNullable: config.restNullable,
     collectionImports: _collectionImportsFor(config),

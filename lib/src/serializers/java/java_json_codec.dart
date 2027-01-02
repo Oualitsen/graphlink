@@ -15,6 +15,7 @@ import 'package:graphlink/src/model/scalar_codec.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_geo_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_include_nulls_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
 import 'package:graphlink/src/serializers/java/java_imports.dart';
 import 'package:graphlink/src/serializers/java/java_serializer.dart';
@@ -173,6 +174,14 @@ class JavaJsonCodec extends GLJsonCodec {
       final source = storedValueOf(scope, field, 'json', (key) => 'json.get("$key")');
       var statement = checkedFromExpr(field.type, source, '$token.${field.name.token}',
           scope: forField(scope, field), context: context);
+      if (field.keepsNullOverDefault && !storesColumns(scope, field)) {
+        // The cast keeps the default boxed: a primitive branch would unbox the null of the other one.
+        statement = _utils.ternaryOp(
+          condition: 'json.containsKey("${wireKeyOf(scope, field)}")',
+          positiveStatement: statement,
+          negativeStatement: '(${serializer.serializeType(field.type)}) ${serializer.serializeDefaultLiteral(field.type, field.initialValue)}',
+        );
+      }
       if (scope.storing) statement = 'GLStore.field("$token.${field.name.token}", $source, () -> $statement)';
       return field != fields.last ? '$statement,' : statement;
     });
@@ -188,7 +197,6 @@ class JavaJsonCodec extends GLJsonCodec {
     context.addImport(JavaImports.hashMap);
     context.addImport(JavaImports.map);
     final typeName = !scope.storing && context is GLTypeDefinition ? context.jsonTypeName : null;
-    final omitNulls = context is GLInputDefinition && context.isOneOf;
     return '${_utils.createMethod(
       returnType: 'public $_json',
       methodName: scope.storing ? 'toStore' : 'toJson',
@@ -197,12 +205,15 @@ class JavaJsonCodec extends GLJsonCodec {
         if (typeName != null) 'glMap__.put("__typename", "$typeName");',
         ...fields.map((field) {
           final put = 'glMap__.put("${wireKeyOf(scope, field)}", ${toExpr(field.type, field.codeName, scope: forField(scope, field), context: context)});';
-          return omitNulls ? _utils.ifStatement(condition: '${field.codeName} != null', ifBlockStatements: [put]) : put;
+          return _unlessLeftOut(field, field.codeName, put);
         }),
         'return ${flattenColumns(scope, 'glMap__', fields)};'
       ],
     )}\n';
   }
+
+  String _unlessLeftOut(GLField field, String value, String put) =>
+      field.leavesNullOut ? _utils.ifStatement(condition: '$value != null', ifBlockStatements: [put]) : put;
 
   List<String> storeMethods(GLTypeDefinition def) {
     def.addImport('$_package.client.GLStore');
@@ -258,8 +269,7 @@ class JavaJsonCodec extends GLJsonCodec {
     final name = 'this.${member.field.codeName}';
     final stored = toExpr(member.field.type, name, scope: storeScopeOf(member.target), context: input);
     final put = 'document.put("${member.storedName}", $stored);';
-    if (!member.field.type.nullable) return put;
-    return _utils.ifStatement(condition: '$name != null', ifBlockStatements: [put]);
+    return _unlessLeftOut(member.field, name, put);
   }
 
   /// The conversion methods a type or input carries: its wire methods, then the ones of the store.
@@ -472,7 +482,8 @@ class JavaJsonCodec extends GLJsonCodec {
         methodName: 'toJson',
         statements: [
           'Map<String, Object> map = new LinkedHashMap<>();',
-          ...fields.map((f) => 'map.put("${f.name.token}", ${toExpr(f.type, f.codeName, context: type)});'),
+          ...fields.map((f) =>
+              _unlessLeftOut(f, f.codeName, 'map.put("${f.name.token}", ${toExpr(f.type, f.codeName, context: type)});')),
           'return map;',
         ],
       )}';

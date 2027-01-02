@@ -93,8 +93,8 @@ class ListShapesTest {
     }
 
     @Test
-    fun explicitNullOverridesTheDefault() = runTest {
-        assertNull(client.queries.echoArgs(a = listOf(), e = listOf(), g = null).echoArgs.g)
+    fun aNullArgumentIsLeftOutSoTheDefaultApplies() = runTest {
+        assertEquals(listOf(Spelling.A, Spelling.B2), client.queries.echoArgs(a = listOf(), e = listOf(), g = null).echoArgs.g)
     }
 
     @Test
