@@ -72,7 +72,7 @@ $(filter-out store-java,$(LANGUAGES:%=store-%)): store-%:
 	$(MAKE) -C $* ci
 
 store-java:
-	$(MAKE) -C java ci MVN_ARGS=-Dtest=StoreSerializationTest
+	$(MAKE) -C java ci MVN_ARGS=-Dtest=StoreSerializationTest,StoreNullsTest
 
 # The same suites on the documents as a real MongoDB returns them.
 store-mongo:

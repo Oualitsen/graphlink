@@ -330,6 +330,9 @@ class GLParser {
   final bool nullableFieldsRequired;
   final bool tolerantEnums;
   final bool includeNulls;
+
+  /// [includeNulls] of the stored documents.
+  final bool storeIncludeNulls;
   final bool generateMappers;
   final bool mapperAsClass;
   final bool persistedQueries;
@@ -444,6 +447,7 @@ class GLParser {
     this.defaultCacheTTL,
     this.disableCache = false,
     this.includeNulls = false,
+    bool? storeIncludeNulls,
     this.restNullableSuffix = 'Rest',
     this.restNullable = false,
     this.defaultExpandDepth = 1,
@@ -452,7 +456,8 @@ class GLParser {
     this.maxFragmentBodySize = 8192,
     this.collectionImports = GLCollectionImports.none,
     this.scalarCodecs = const {},
-  })  : _parameterReservedWords = parameterReservedWords,
+  })  : storeIncludeNulls = storeIncludeNulls ?? includeNulls,
+        _parameterReservedWords = parameterReservedWords,
         assert(
           (!autoGenerateQueries && autoGenerateQueriesFor == null) || generateAllFieldsFragments,
           'autoGenerateQueries and autoGenerateQueriesFor both require generateAllFieldsFragments: true',

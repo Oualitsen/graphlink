@@ -1,0 +1,37 @@
+{
+  "cases": [
+    {
+      "name": "every nullable field of a document is stored as null",
+      "type": "Customer",
+      "store": {
+        "_id": {"$glOid": "65f100000000000000000001"}, "full_name": "Bob", "visits": 3, "score": 4.5, "active": true,
+        "status": "ACTIVE", "history": [], "tags": [], "createdAt": {"$glDate": "2026-01-01T10:00:00Z"}, "logins": [],
+        "balance": {"$glDecimal": "12.5"}, "price": {"$glDecimal": "1250"}, "friends": [], "address": {"town": "Paris"}
+      },
+      "toStore": {
+        "_id": {"$glOid": "65f100000000000000000001"}, "full_name": "Bob", "nick name": null, "klass": null,
+        "default": null, "age": null, "visits": 3, "score": 4.5, "active": true, "externalId": null, "status": "ACTIVE",
+        "lastStatus": null, "history": [], "tags": [], "aliases": null, "createdAt": {"$glDate": "2026-01-01T10:00:00Z"},
+        "deletedAt": null, "logins": [], "balance": {"$glDecimal": "12.5"}, "limits": null,
+        "price": {"$glDecimal": "1250"}, "discount": null, "born": null, "birthday": null, "referrer": null,
+        "friends": [], "address": {"town": "Paris", "zip": null, "place": null, "since": null}, "previous": null,
+        "matrix": null, "grid": null, "tree": null
+      },
+      "toJson": {
+        "__typename": "Customer", "id": "65f100000000000000000001", "name": "Bob", "visits": 3, "score": 4.5,
+        "active": true, "status": "ACTIVE", "history": [], "tags": [], "createdAt": "2026-01-01T10:00:00Z", "logins": [],
+        "balance": "12.5", "price": "1250", "friends": [], "address": {"city": "Paris"}
+      }
+    },
+    {
+      "name": "columns: a nullable column is stored as null",
+      "type": "Appointment",
+      "store": {"_id": {"$glOid": "65f100000000000000000009"}, "title": "Check", "room_c": "B2", "room_wing_name": "East", "dr_name": "Ann"},
+      "toStore": {
+        "_id": {"$glOid": "65f100000000000000000009"}, "title": "Check", "room_c": "B2", "room_floor": null,
+        "room_wing_name": "East", "room_wing_side": null, "dr_name": "Ann", "dr_rank": null, "dr_joined": null
+      },
+      "toJson": {"id": "65f100000000000000000009", "title": "Check", "room": {"code": "B2", "wing": {"name": "East"}}, "doctor": {"name": "Ann"}}
+    }
+  ]
+}

@@ -205,15 +205,15 @@ class JavaJsonCodec extends GLJsonCodec {
         if (typeName != null) 'glMap__.put("__typename", "$typeName");',
         ...fields.map((field) {
           final put = 'glMap__.put("${wireKeyOf(scope, field)}", ${toExpr(field.type, field.codeName, scope: forField(scope, field), context: context)});';
-          return _unlessLeftOut(field, field.codeName, put);
+          return _unlessLeftOut(field, field.codeName, put, storing: scope.storing);
         }),
         'return ${flattenColumns(scope, 'glMap__', fields)};'
       ],
     )}\n';
   }
 
-  String _unlessLeftOut(GLField field, String value, String put) =>
-      field.leavesNullOut ? _utils.ifStatement(condition: '$value != null', ifBlockStatements: [put]) : put;
+  String _unlessLeftOut(GLField field, String value, String put, {required bool storing}) =>
+      field.leavesNullOut(storing: storing) ? _utils.ifStatement(condition: '$value != null', ifBlockStatements: [put]) : put;
 
   List<String> storeMethods(GLTypeDefinition def) {
     def.addImport('$_package.client.GLStore');
@@ -269,7 +269,7 @@ class JavaJsonCodec extends GLJsonCodec {
     final name = 'this.${member.field.codeName}';
     final stored = toExpr(member.field.type, name, scope: storeScopeOf(member.target), context: input);
     final put = 'document.put("${member.storedName}", $stored);';
-    return _unlessLeftOut(member.field, name, put);
+    return _unlessLeftOut(member.field, name, put, storing: true);
   }
 
   /// The conversion methods a type or input carries: its wire methods, then the ones of the store.
@@ -483,7 +483,7 @@ class JavaJsonCodec extends GLJsonCodec {
         statements: [
           'Map<String, Object> map = new LinkedHashMap<>();',
           ...fields.map((f) =>
-              _unlessLeftOut(f, f.codeName, 'map.put("${f.name.token}", ${toExpr(f.type, f.codeName, context: type)});')),
+              _unlessLeftOut(f, f.codeName, 'map.put("${f.name.token}", ${toExpr(f.type, f.codeName, context: type)});', storing: false)),
           'return map;',
         ],
       )}';

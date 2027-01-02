@@ -1,5 +1,6 @@
 OUTPUT = lib/generated
 CLIENTS = users complex resolved native nativew engine aggregate
+NULLS_OUTPUT = lib/clients/nulls
 include ../store.mk
 
 # The store suite alone needs no database; `make client` runs the generated clients against MongoDB.
@@ -17,7 +18,7 @@ install:
 	$(DART) pub get
 
 test:
-	$(DART) test test/store_serialization_test.dart
+	$(DART) test test/store_serialization_test.dart test/store_nulls_test.dart
 
 client:
 	$(DART) analyze --no-fatal-warnings lib/clients test

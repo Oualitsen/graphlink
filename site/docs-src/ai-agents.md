@@ -46,6 +46,10 @@ Add this to the instruction file when the schema has nullable inputs or argument
     - Never on a `!` field or argument, or on a `@oneOf` input or its fields: generation fails.
     - A hand-written operation does not follow the directive of the schema argument: put it on the variable.
     - `"includeNulls": true` in `glink.json` writes every null (the behaviour before this option).
+    - Data layer: `mongodbConfig.includeNulls` sets `toStore` apart from `toJson`; without it the top-level value
+      applies. The directive wins and applies to both. `{f: null}` matches missing and null in MongoDB, but
+      `$exists`, validators and sparse unique indexes do not. Java replaces a null input field by its default
+      before `toStore`, unless the top-level setting or the directive writes the null.
     - Java: your own `Gson` needs `serializeNulls()`.
     ```
 

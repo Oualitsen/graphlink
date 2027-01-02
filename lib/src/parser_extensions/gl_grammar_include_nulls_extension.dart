@@ -12,9 +12,12 @@ import 'package:graphlink/src/parser_extensions/gl_grammar_upload_extension.dart
 import 'package:graphlink/src/serializers/gl_graphql_serializer.dart';
 
 extension GLIncludeNulls on GLDirectivesMixin {
-  /// True when the null of this field or operation variable is written; false when it is left out.
+  /// True when the null of this field or operation variable is written to JSON; false when it is left out.
   /// Meaningful once the schema is validated, and always false for a required one, which is never null.
   bool get includesNulls => hasDirective(glIncludeNulls);
+
+  /// [includesNulls] for the stored document (`toStore`).
+  bool get includesStoredNulls => hasDirective(glStoreIncludeNulls);
 
   /// The `if` of the directive written here, null without one.
   bool? get declaredIncludeNulls {
@@ -34,8 +37,8 @@ extension GLIncludeNulls on GLDirectivesMixin {
 }
 
 extension GLFieldIncludeNulls on GLField {
-  /// True when `toJson` and `toStore` leave this field out while it is null.
-  bool get leavesNullOut => type.nullable && !includesNulls;
+  /// True when `toStore` ([storing]) or `toJson` leaves this field out while it is null.
+  bool leavesNullOut({required bool storing}) => type.nullable && !(storing ? includesStoredNulls : includesNulls);
 
   /// True when the schema default applies only to a field the caller left out: a null it gives is kept and written.
   bool get keepsNullOverDefault => initialValue != null && includesNulls;
@@ -64,7 +67,7 @@ extension GLGrammarIncludeNullsExtension on GLParser {
         continue;
       }
       for (final field in grouped.fields) {
-        if (argument.type.nullable || field.leavesNullOut) {
+        if (argument.type.nullable || field.leavesNullOut(storing: false)) {
           names.add(field.name.token);
         }
       }
@@ -159,17 +162,22 @@ extension GLGrammarIncludeNullsExtension on GLParser {
         info: second.tokenInfo);
   }
 
-  /// Leaves [glIncludeNulls] on exactly the nullable fields and operation variables whose null is written.
+  /// Leaves [glIncludeNulls] on exactly the nullable fields and operation variables whose null is written to JSON,
+  /// and [glStoreIncludeNulls] on the fields whose null is stored.
   void resolveIncludeNulls() {
     final resolved = Set<GLDirectivesMixin>.identity();
     void resolve(GLDirectivesMixin element, GLType type, {bool neverWritten = false}) {
       if (!resolved.add(element)) {
         return;
       }
-      final written = !neverWritten && type.nullable && (element.declaredIncludeNulls ?? includeNulls);
+      final declared = element.declaredIncludeNulls;
+      final canBeWritten = !neverWritten && type.nullable;
       element.removeDirectiveByName(glIncludeNulls);
-      if (written) {
+      if (canBeWritten && (declared ?? includeNulls)) {
         element.addDirective(GLDirectiveValue.createDirectiveValue(directiveName: glIncludeNulls, generated: true));
+      }
+      if (canBeWritten && (declared ?? storeIncludeNulls)) {
+        element.addDirective(GLDirectiveValue.createDirectiveValue(directiveName: glStoreIncludeNulls, generated: true));
       }
     }
 

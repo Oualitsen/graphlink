@@ -135,7 +135,7 @@ class TypeScriptJsonCodec extends GLJsonCodec {
     final key = '"${wireKeyOf(scope, field)}"';
     final value = '$receiver.${field.codeName}';
     final fieldScope = forField(scope, field);
-    if (!field.leavesNullOut) {
+    if (!field.leavesNullOut(storing: scope.storing)) {
       final written = '$key: ${writtenExpr(field.type, value, scope: fieldScope)}';
       // Left out by the caller, the field keeps the default the schema declares; only a null it passes is written.
       if (field.keepsNullOverDefault && !scope.storing) {
@@ -287,7 +287,7 @@ class TypeScriptJsonCodec extends GLJsonCodec {
   String _documentMember(GLInputDefinition input, GLDocumentMember member) {
     final name = 'obj.${member.field.codeName}';
     final scope = storeScopeOf(member.target);
-    final leftOut = member.field.leavesNullOut;
+    final leftOut = member.field.leavesNullOut(storing: true);
     final stored = leftOut
         ? toExpr(member.field.type, name, scope: scope, context: input)
         : writtenExpr(member.field.type, name, scope: scope, context: input);

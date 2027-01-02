@@ -195,7 +195,7 @@ class GoJsonCodec extends GLJsonCodec {
           storesColumns(scope, f) ? 'GLStoreSetColumns(&m, $key, value)' : 'm.Set($key, value)',
         ];
       }
-      if (f.leavesNullOut) {
+      if (f.leavesNullOut(storing: scope.storing)) {
         statements.add(_utils.ifStatement(condition: '$access != nil', ifBlockStatements: set));
       } else {
         statements.addAll(set);

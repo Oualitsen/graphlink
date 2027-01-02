@@ -44,6 +44,7 @@ A MongoDB adapter is generated with the client. It needs the driver of your lang
 | Dart | `mongo_dart` (MongoDB has no official Dart driver) |
 
 Set `"generateAdapters": false` in `mongodbConfig` to write your own `GLDbAdapter`.
+`mongodbConfig.includeNulls` decides whether `toStore` writes nulls: see [Nulls in stored documents](#nulls-in-stored-documents).
 
 `glink -h mongo` prints this configuration and the rules of the schema, and `glink -aih mongo` prints them for AI agents.
 
@@ -70,7 +71,30 @@ type Address { city: String! zip: String }
   parent (`address_city`, `address_zip`).
 - Entities and their operations are never part of your API: they aren't served and don't appear in API clients.
 - Entities, embedded types and the inputs of operations get `toStore` / `fromStore` only, no `toJson` / `fromJson`. `@glJson(toJson: true, fromJson: true)` on a type asks for them, for an entity an API operation also returns. See [`@glJson`](directives.md#gljson).
-- `toStore` leaves out a `null` field, so the document does not have it. [`@glIncludeNulls`](directives.md#glincludenulls) stores it as `null`. Filters and patches are not affected.
+- `toStore` leaves out a `null` field, so the document does not have it. See [Nulls in stored documents](#nulls-in-stored-documents).
+
+### Nulls in stored documents
+
+`mongodbConfig.includeNulls` is the [`includeNulls`](configuration.md#top-level-options) of `toStore` only:
+
+```json title="glink.json"
+{
+  "schemaPaths": ["schema/*.graphql"],
+  "includeNulls": false,
+  "mongodbConfig": {
+    "includeNulls": true,
+    "java": { "packageName": "com.example.db" }
+  }
+}
+```
+
+Here `toStore` writes `"zip": null` and `toJson` leaves `zip` out.
+
+- Without it, `toStore` follows the top-level `includeNulls`. `false` here wins over a top-level `true`.
+- [`@glIncludeNulls`](directives.md#glincludenulls) on a field, input or type wins over both settings, for `toJson` and `toStore` alike.
+- `@oneOf` inputs always leave nulls out. Filters and patches are not affected.
+- In MongoDB, `{zip: null}` matches a missing field and a `null` one. `$exists`, validators and sparse unique indexes tell them apart.
+- **Java:** the constructor of an input replaces a `null` field that has a schema default by that default, before `toStore` runs. This follows the top-level `includeNulls` (or the directive), not `mongodbConfig.includeNulls`: with `false` at the top and `true` here, the default is stored, not `null`.
 
 ## Filters and patches
 

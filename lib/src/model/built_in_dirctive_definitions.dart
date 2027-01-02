@@ -49,6 +49,9 @@ const oneOf = "@oneOf";
 const glIncludeNulls = "@glIncludeNulls";
 const glIncludeNullsIf = "if";
 
+/// The store side of [glIncludeNulls], set by the parser only: a schema cannot write a `#` in a name.
+const glStoreIncludeNulls = "@glIncludeNulls#store";
+
 const specifiedByDirective = "@specifiedBy";
 
 ///

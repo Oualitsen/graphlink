@@ -413,6 +413,7 @@ With every field `null`, `toJson()` of `ProfileInput` gives `{"name": null, "nic
 - **Variables of an operation you write yourself** take the directive too: `query Q($name: String @glIncludeNulls)`. Without it they follow the `includeNulls` option, not the directive of the schema argument they fill. The directive is removed from the query text that is sent.
 - **Arguments with a default** (`limit: Int = 10 @glIncludeNulls`): a `null` you pass is sent, and the default applies only when you leave the argument out. Without the directive, a `null` means the default. Java arguments are positional and Go cannot tell an unset option from `nil`, so in both an argument you have no value for is sent as `null`.
 - **Nested field arguments** that glink groups into an `<Operation>FieldArgs` input keep the directive of the schema argument.
+- **Data layer:** [`mongodbConfig.includeNulls`](data-layer.md#nulls-in-stored-documents) sets `toStore` apart from `toJson`. The directive wins over it and applies to both.
 - **`@glRest*` arguments** (path, query, header, form) are not affected. An input sent as a REST body follows the rules above.
 - A field of an **interface** does not pass the directive on to the implementing types.
 - A `null` field stored as columns (`@glField(storage: COLUMNS)`) writes none of its columns, with or without the directive.

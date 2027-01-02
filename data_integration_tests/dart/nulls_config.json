@@ -1,0 +1,39 @@
+{
+  "schemaPaths": [
+    "../schema/store.graphql"
+  ],
+  "typeMappings": {
+    "DateTime": "String",
+    "BigDecimal": "String",
+    "Date": "String",
+    "Cents": {
+      "type": "int",
+      "jsonType": "String",
+      "toJson": "{}.toString()",
+      "fromJson": "int.parse({})",
+      "db": {
+        "store": "decimal"
+      }
+    },
+    "Birthday": {
+      "type": "String",
+      "db": {
+        "store": "date"
+      }
+    },
+    "Ref": {
+      "type": "String",
+      "db": {
+        "store": "objectId"
+      }
+    }
+  },
+  "includeNulls": false,
+  "outputDir": "lib/clients/nulls",
+  "mongodbConfig": {
+    "includeNulls": true,
+    "dart": {
+      "packageName": "data_store_tests"
+    }
+  }
+}

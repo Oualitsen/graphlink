@@ -335,7 +335,7 @@ class GoDataSerializer {
       elseBlockStatements: ['m.Set(${_literal(member.storedName)}, value)'],
     );
     final nilListIsLeftOut = !member.field.type.nullable && member.field.type is GLListType;
-    if (member.field.leavesNullOut || nilListIsLeftOut) {
+    if (member.field.leavesNullOut(storing: true) || nilListIsLeftOut) {
       return _utils.ifStatement(condition: '$name != nil', ifBlockStatements: [put]);
     }
     return put;

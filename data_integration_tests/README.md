@@ -26,6 +26,7 @@ sets the Dart command.
 | `schema/store.graphql` | The schema every language generates its store classes from |
 | `fixtures/store_cases.json` | Documents shared by every language |
 | `<language>/` | Its `config.json` (`mongodbConfig` only) and suite; generated code is not committed |
+| `fixtures/store_nulls_cases.json`, `<language>/nulls_config.json` | `mongodbConfig.includeNulls: true` over a top-level `false`: `toStore` writes the nulls `toJson` leaves out, compared exactly |
 | `schema/users.graphql`, `cases/binder_cases.json` | The command contract (below) |
 | `schema/engine.graphql` | Generated and hand-written resolvers together (the resolution engine), all but Swift |
 
