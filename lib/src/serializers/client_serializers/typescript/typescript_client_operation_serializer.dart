@@ -1,6 +1,8 @@
 import 'package:graphlink/src/capture_errors_utils.dart';
 import 'package:graphlink/src/extensions.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_error_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_include_nulls_extension.dart';
+import 'package:graphlink/src/model/gl_argument.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_upload_extension.dart';
 import 'package:graphlink/src/model/gl_queries.dart';
 import 'package:graphlink/src/model/gl_type.dart';
@@ -192,7 +194,8 @@ class TypeScriptClientOperationSerializer {
       _generateVariables(def),
       _cg.constDecl(
         svPartialQueries,
-        _cg.arrayLiteral(dividedQueries.map((dq) => _serializePartialQuery(dq, hasFrags)).toList()),
+        _cg.arrayLiteral(
+            dividedQueries.map((dq) => _serializePartialQuery(dq, hasFrags, _parser.omittableVariablesOf(def))).toList()),
       ),
       _cg.constDecl(svResponseMap, '{}', type: 'Record<string, unknown>'),
       _cg.constDecl(svStaleData, '{}', type: 'Record<string, unknown>'),
@@ -526,10 +529,18 @@ class TypeScriptClientOperationSerializer {
 
   // ── Partial query serialization ───────────────────────────────────────────
 
-  String _serializePartialQuery(DividedQuery dq, bool hasFrags) {
+  String _copiedVariable(String name, Set<String> omittable) {
+    final entry = "'$name': $svVariables['$name']";
+    return omittable.contains(name) ? _entryWhen("'$name' in $svVariables", entry) : '$entry,';
+  }
+
+  String _entryWhen(String condition, String entry) =>
+      '...(${_cg.ternaryOp(condition: condition, positiveStatement: '{ $entry }', negativeStatement: '{}')}),';
+
+  String _serializePartialQuery(DividedQuery dq, bool hasFrags, Set<String> omittable) {
     final variables = _cg.block([
       for (final v in dq.variables)
-        if (v.startsWith(r'$')) "'${v.substring(1)}': $svVariables['${v.substring(1)}'],",
+        if (v.startsWith(r'$')) _copiedVariable(v.substring(1), omittable),
     ]);
     final fragSet = hasFrags && dq.fragmentNames.isNotEmpty
         ? 'new Set(${_cg.arrayLiteral(dq.fragmentNames.map((n) => "'$n'").toList())})'
@@ -557,26 +568,39 @@ class TypeScriptClientOperationSerializer {
       final wireKey = arg.bareName;
       final codeRef = arg.codeName;
       if (arg.hoistArgsInput != null) {
-        // Synthetic hoist arg: spread the <Op>FieldArgs object directly — its
-        // properties already are the wire variables. Optional object → fall back
-        // to {} when null, leaving those vars absent (document defaults apply).
-        final base = 'args.$codeRef';
-        entries.add(arg.type.nullable ? '...($base ?? {}),' : '...$base,');
+        // The synthetic hoist arg: the properties of its toJson are the wire variables.
+        final spread = _serializer.codec.toExpr(GLType.makeNonNull(arg.type), 'args.$codeRef');
+        entries.add(arg.type.nullable
+            ? '...(${_cg.ternaryOp(condition: 'args.$codeRef != null', positiveStatement: spread, negativeStatement: '{}')}),'
+            : '...$spread,');
       } else if (uploadNames.contains(arg.type.firstType.token)) {
         entries.add("'$wireKey': ${arg.type.isList ? 'args.$codeRef.map(() => null)' : 'null'},");
-      } else if (arg.defaultValue != null) {
-        final lit = _serializer.serializeDefaultLiteral(arg.type, arg.defaultValue!.value);
-        // The TS param is optional (`?:`) because of the default value, even
-        // when the GraphQL type itself is non-null — so `args.$codeRef` can be
-        // `undefined` at runtime. Force the toJson call to null-guard too.
-        final jsonType = arg.type.nullable ? arg.type : GLType.makeNullable(arg.type);
-        final jsonExpr = _serializer.codec.toExpr(jsonType, 'args.$codeRef');
-        entries.add("'$wireKey': ($jsonExpr) ?? $lit,");
       } else {
-        entries.add("'$wireKey': ${_serializer.codec.toExpr(arg.type, 'args.$codeRef')},");
+        entries.add(_variableEntry(arg));
       }
     }
     return _cg.constDecl(svVariables, _cg.block(entries), type: 'Record<string, unknown>');
+  }
+
+  String _variableEntry(GLArgumentDefinition arg) {
+    final key = "'${arg.bareName}'";
+    final value = 'args.${arg.codeName}';
+    final defaultValue = arg.defaultValue;
+    final literal = defaultValue == null ? null : _serializer.serializeDefaultLiteral(arg.type, defaultValue.value);
+    if (literal != null && literal != 'null') {
+      if (arg.includesNulls) {
+        final written = _serializer.codec.writtenExpr(arg.type, value);
+        return '$key: ${_cg.ternaryOp(condition: '$value === undefined', positiveStatement: literal, negativeStatement: written)},';
+      }
+      // The TS param is optional (`?:`) because of the default value, even when the GraphQL type itself is
+      // non-null, so the value can be undefined at runtime: the toJson call is null-guarded either way.
+      final jsonType = arg.type.nullable ? arg.type : GLType.makeNullable(arg.type);
+      return "$key: (${_serializer.codec.toExpr(jsonType, value)}) ?? $literal,";
+    }
+    if (!_parser.leavesNullVariableOut(arg)) {
+      return '$key: ${_serializer.codec.writtenExpr(arg.type, value)},';
+    }
+    return _entryWhen('$value != null', '$key: ${_serializer.codec.toExpr(GLType.makeNonNull(arg.type), value)}');
   }
 
   // ── Method arguments ──────────────────────────────────────────────────────

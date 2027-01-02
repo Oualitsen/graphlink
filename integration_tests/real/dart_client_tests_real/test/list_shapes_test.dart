@@ -103,9 +103,9 @@ void main() {
       expect(r.g, isEmpty);
     });
 
-    test('explicit null overrides the default', () async {
+    test('a null argument is left out, so the default applies', () async {
       final r = (await client.queries.echoArgs(a: [], e: [], g: null)).echoArgs;
-      expect(r.g, isNull);
+      expect(r.g, [Spelling.a, Spelling.b2]);
     });
   });
 

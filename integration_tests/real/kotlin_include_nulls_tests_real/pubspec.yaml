@@ -1,0 +1,10 @@
+name: graphlink_kotlin_include_nulls_tests
+description: Real-socket tests that a generated Kotlin client writes or leaves out a null as the schema says.
+version: 1.0.0
+publish_to: none
+environment:
+  sdk: '>=2.19.0 <4.0.0'
+
+dependencies:
+  graphlink:
+    path: ../../../

@@ -1,0 +1,22 @@
+{
+  "schemaPaths": ["../schema_null_presence/null_presence.graphql"],
+  "mode": "client",
+  "typeMappings": {
+    "ID":      "String",
+    "String":  "String",
+    "Float":   "Double",
+    "Int":     "Int",
+    "Boolean": "Bool"
+  },
+  "outputDir": "Sources/GraphLinkGenerated/generated",
+  "clientConfig": {
+    "swift": {
+      "moduleName":                 "GraphLinkGenerated",
+      "generateAllFieldsFragments": true,
+      "autoGenerateQueries":        true,
+      "nullableFieldsRequired":     false,
+      "wsAdapter":                  "none",
+      "captureErrors":              false
+    }
+  }
+}

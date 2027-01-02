@@ -2,10 +2,12 @@ import 'package:graphlink/src/capture_errors_utils.dart';
 import 'package:graphlink/src/dart_code_gen_utils.dart';
 import 'package:graphlink/src/extensions.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_error_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_include_nulls_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_upload_extension.dart';
 import 'package:graphlink/src/model/gl_argument.dart';
 import 'package:graphlink/src/model/gl_fragment.dart';
 import 'package:graphlink/src/model/gl_queries.dart';
+import 'package:graphlink/src/model/gl_type.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/serializers/client_serializers/dart/dart_client_vars.dart';
 import 'package:graphlink/src/serializers/gl_graphql_serializer.dart';
@@ -113,7 +115,7 @@ class DartClientOperationSerializer {
         async: true,
         statements: _throwingTypedErrors(def, [
           generateVariables(def),
-          _cg.constDecl(svPartialQueries, '${dividedQueries.map((e) => _serializePartialQuery(e)).toList()}'),
+          _cg.constDecl(svPartialQueries, '${dividedQueries.map((e) => _serializePartialQuery(e, _grammar.omittableVariablesOf(def))).toList()}'),
           if (isCaptureErrors)
             "return $executeCachedCall;"
           else
@@ -157,7 +159,7 @@ class DartClientOperationSerializer {
     for (final arg in def.arguments) {
       final input = arg.hoistArgsInput;
       if (input == null) {
-        entries.add("'${arg.dartArgumentName}': ${_serializeArgumentValue(def, arg.token)},");
+        entries.add(_variableEntry(arg));
         continue;
       }
       // Synthetic hoist arg: spread the <Op>FieldArgs object's own toJson(),
@@ -215,9 +217,10 @@ class DartClientOperationSerializer {
 
   // ── Partial query serialization ────────────────────────────────────────────
 
-  String _serializePartialQuery(DividedQuery e) {
+  String _serializePartialQuery(DividedQuery e, Set<String> omittable) {
     final variables = _cg.block([
-      for (var v in e.variables) "'${v.substring(1)}': $svVariables['${v.substring(1)}'],",
+      for (var name in e.variables.map((v) => v.substring(1)))
+        "${omittable.contains(name) ? "if ($svVariables.containsKey('$name')) " : ''}'$name': $svVariables['$name'],",
     ]);
     return _cg.callExpression('GraphLinkPartialQuery', [
       'query: ${_serializer.stringLiteral(e.query)}',
@@ -342,15 +345,17 @@ class DartClientOperationSerializer {
 
   // ── JSON helpers ───────────────────────────────────────────────────────────
 
-  String _serializeArgumentValue(GLQueryDefinition def, String argName) {
-    final arg = def.findByName(argName);
-    if (_grammar.uploadScalarNames.contains(arg.type.firstType.token)) {
-      if (arg.type.isList) {
-        return '${arg.codeName}.map((e) => null).toList()';
-      } else {
-        return 'null';
-      }
+  bool _isUploadArgument(GLArgumentDefinition arg) => _grammar.uploadScalarNames.contains(arg.type.firstType.token);
+
+  String _variableEntry(GLArgumentDefinition arg) {
+    final key = "'${arg.dartArgumentName}'";
+    if (_isUploadArgument(arg)) {
+      return arg.type.isList ? '$key: ${arg.codeName}.map((e) => null).toList(),' : '$key: null,';
     }
-    return _serializer.codec.toExpr(arg.type, arg.codeName);
+    if (!_grammar.leavesNullVariableOut(arg)) {
+      return '$key: ${_serializer.codec.toExpr(arg.type, arg.codeName)},';
+    }
+    final value = _serializer.codec.toExpr(GLType.makeNonNull(arg.type), arg.codeName);
+    return 'if (${arg.codeName} != null) $key: $value,';
   }
 }

@@ -1,0 +1,11 @@
+name: graphlink_typescript_include_nulls_tests
+description: Generator runner for the @glIncludeNulls TypeScript client tests.
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: ">=2.19.0 <4.0.0"
+
+dependencies:
+  graphlink:
+    path: ../../../

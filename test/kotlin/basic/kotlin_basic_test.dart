@@ -104,17 +104,17 @@ void main() {
       expect(lines(out), contains('val optRoles: List<Role?>? = null,'));
     });
 
-    test('toJson emits mapOf with all keys', () {
+    test('toJson puts all keys, leaving the null ones out', () {
       expect(lines(out), containsAllInOrder([
-        'fun toJson(): Map<String, Any?> = mapOf(',
-        '"id" to id,',
-        '"name" to name,',
-        '"role" to role?.toJson(),',
-        '"role2" to role2.toJson(),',
-        '"address" to address?.toJson(),',
-        '"tags" to tags,',
-        '"roles" to roles.map { e0 -> e0.toJson() },',
-        '"optRoles" to optRoles?.map { e0 -> e0?.toJson() },',
+        'fun toJson(): Map<String, Any?> {',
+        'this.id?.let { glJson__["id"] = it }',
+        'glJson__["name"] = this.name',
+        'this.role?.let { glJson__["role"] = it.toJson() }',
+        'glJson__["role2"] = this.role2.toJson()',
+        'this.address?.let { glJson__["address"] = it.toJson() }',
+        'glJson__["tags"] = this.tags',
+        'glJson__["roles"] = this.roles.map { e0 -> e0.toJson() }',
+        'this.optRoles?.let { glJson__["optRoles"] = it.map { e0 -> e0?.toJson() } }',
       ]));
     });
 
@@ -225,13 +225,13 @@ void main() {
 
     test('toJson emits all fields', () {
       expect(lines(out), containsAllInOrder([
-        'fun toJson(): Map<String, Any?> = mapOf(',
-        '"id" to id,',
-        '"name" to name,',
-        '"email" to email,',
-        '"role" to role.toJson(),',
-        '"address" to address?.toJson(),',
-        '"tags" to tags,',
+        'fun toJson(): Map<String, Any?> {',
+        'glJson__["id"] = this.id',
+        'glJson__["name"] = this.name',
+        'this.email?.let { glJson__["email"] = it }',
+        'glJson__["role"] = this.role.toJson()',
+        'this.address?.let { glJson__["address"] = it.toJson() }',
+        'glJson__["tags"] = this.tags',
       ]));
     });
 

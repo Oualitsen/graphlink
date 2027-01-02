@@ -6,6 +6,7 @@ import 'package:graphlink/src/model/gl_queries.dart';
 import 'package:graphlink/src/model/gl_type.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/model/skipped_auto_query.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_include_nulls_extension.dart';
 
 /// Groups each operation's *propagated* (hoisted) field-argument variables — the
 /// ones `_addGeneratedArgument` flagged `isDeclared == false` — into a single
@@ -48,7 +49,7 @@ extension GLHoistArgs on GLParser {
               arguments: const [],
               directives: const [],
               initialValue: a.defaultValue?.value,
-            ),
+            )..inheritIncludeNulls(a),
         ],
       );
       inputs[inputName] = input;

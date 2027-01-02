@@ -10,6 +10,7 @@ import 'package:graphlink/src/model/gl_type.dart';
 import 'package:graphlink/src/model/gl_type_definition.dart';
 import 'package:graphlink/src/model/scalar_codec.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_geo_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_include_nulls_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_storage_extension.dart';
@@ -129,9 +130,31 @@ class TypeScriptJsonCodec extends GLJsonCodec {
   String checkedFromExpr(GLType type, String json, String path, {GLCodecScope scope = const GLCodecScope(), GLImportSink? context}) =>
       fromExpr(type, json, scope: scope.checking(path), context: context);
 
-  /// The `"key": value` entry of [field] in the object a conversion function builds.
-  String fieldToJson(GLField field, {GLCodecScope scope = const GLCodecScope()}) =>
-      '"${wireKeyOf(scope, field)}": ${toExpr(field.type, 'obj.${field.codeName}', scope: forField(scope, field))}';
+  /// The entry of [field] in the object a conversion function builds.
+  String fieldToJson(GLField field, {GLCodecScope scope = const GLCodecScope(), String receiver = 'obj'}) {
+    final key = '"${wireKeyOf(scope, field)}"';
+    final value = '$receiver.${field.codeName}';
+    final fieldScope = forField(scope, field);
+    if (!field.leavesNullOut) {
+      final written = '$key: ${writtenExpr(field.type, value, scope: fieldScope)}';
+      // Left out by the caller, the field keeps the default the schema declares; only a null it passes is written.
+      if (field.keepsNullOverDefault && !scope.storing) {
+        return '...(${_utils.ternaryOp(condition: '$value !== undefined', positiveStatement: '{ $written }', negativeStatement: '{}')})';
+      }
+      return written;
+    }
+    final present = toExpr(GLType.makeNonNull(field.type), value, scope: fieldScope);
+    return '...(${_utils.ternaryOp(condition: '$value != null', positiveStatement: '{ $key: $present }', negativeStatement: '{}')})';
+  }
+
+  /// [toExpr] of a value that is written whatever it holds: an undefined one as null, or `JSON.stringify` drops it.
+  String writtenExpr(GLType type, String value, {GLCodecScope scope = const GLCodecScope(), GLImportSink? context}) {
+    final expr = toExpr(type, value, scope: scope, context: context);
+    if (!type.nullable) {
+      return expr;
+    }
+    return expr == value ? '$value ?? null' : '($expr) ?? null';
+  }
 
   /// The `name: value` entry of [field] in the object a conversion function returns.
   String fieldFromJson(GLField field, String typeName, GLImportSink context, {GLCodecScope scope = const GLCodecScope()}) {
@@ -141,7 +164,7 @@ class TypeScriptJsonCodec extends GLJsonCodec {
   }
 
   String toMethod(String typeName, List<GLField> fields,
-      {String? wireTypeName, bool omitNulls = false, GLCodecScope scope = const GLCodecScope()}) {
+      {String? wireTypeName, GLCodecScope scope = const GLCodecScope()}) {
     final entries = [
       if (wireTypeName != null) '"__typename": "$wireTypeName"',
       ...fields.map((f) => fieldToJson(f, scope: scope)),
@@ -150,11 +173,7 @@ class TypeScriptJsonCodec extends GLJsonCodec {
       methodName: scope.storing ? 'toStore' : 'toJson',
       arguments: ['obj: $typeName'],
       returnType: _record,
-      statements: [
-        omitNulls
-            ? 'return Object.fromEntries(Object.entries(${_utils.block(entries)}).filter(([, v]) => v != null));'
-            : 'return ${flattenColumns(scope, _utils.block(entries), fields)};'
-      ],
+      statements: ['return ${flattenColumns(scope, _utils.block(entries), fields)};'],
     );
     return 'export function $func';
   }
@@ -200,7 +219,7 @@ class TypeScriptJsonCodec extends GLJsonCodec {
     final wireTypeName = def is GLTypeDefinition ? serializer.wireTypeNameOf(def) : null;
     final checksFor = def is GLTypeDefinition ? def.token : null;
     return [
-      if (owner.emitsToJson(def)) toMethod(name, covered, wireTypeName: wireTypeName, omitNulls: def is GLInputDefinition && def.isOneOf),
+      if (owner.emitsToJson(def)) toMethod(name, covered, wireTypeName: wireTypeName),
       if (owner.emitsFromJson(def)) fromMethod(name, covered, def, wireTypeName: wireTypeName, requiredChecksFor: checksFor),
       ..._storeMethodsOf(def, covered, name),
     ];
@@ -249,7 +268,7 @@ class TypeScriptJsonCodec extends GLJsonCodec {
     return 'export function $func';
   }
 
-  /// `toStore` of an input an insert takes; empty for the other inputs. A null member is left out of the document.
+  /// `toStore` of an input an insert takes; empty for the other inputs.
   List<String> documentMethods(GLInputDefinition input) {
     final shape = grammar.documentShapes[input];
     if (shape == null) return const [];
@@ -267,9 +286,15 @@ class TypeScriptJsonCodec extends GLJsonCodec {
 
   String _documentMember(GLInputDefinition input, GLDocumentMember member) {
     final name = 'obj.${member.field.codeName}';
-    final stored = toExpr(member.field.type, name, scope: storeScopeOf(member.target), context: input);
+    final scope = storeScopeOf(member.target);
+    final leftOut = member.field.leavesNullOut;
+    final stored = leftOut
+        ? toExpr(member.field.type, name, scope: scope, context: input)
+        : writtenExpr(member.field.type, name, scope: scope, context: input);
     final put = 'document[${serializer.stringLiteral(member.storedName)}] = $stored;';
-    if (!member.field.type.nullable) return put;
+    if (!leftOut) {
+      return put;
+    }
     return _utils.ifStatement(condition: '$name != null', ifBlockStatements: [put]);
   }
 

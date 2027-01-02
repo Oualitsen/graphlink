@@ -42,9 +42,10 @@ class JavaClientAdaptersSerializer {
   GLClassModel generateJsonCodecFile(String codec, String importPrefix) =>
       GLClassModel(
         imports: [
-          codec == 'jackson'
-              ? 'com.fasterxml.jackson.databind.ObjectMapper'
-              : 'com.google.gson.Gson',
+          if (codec == 'jackson') 'com.fasterxml.jackson.databind.ObjectMapper' else ...[
+            'com.google.gson.Gson',
+            'com.google.gson.GsonBuilder',
+          ],
           JavaImports.map,
         ],
         importDepencies: [

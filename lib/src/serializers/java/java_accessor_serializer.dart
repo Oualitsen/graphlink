@@ -5,6 +5,7 @@ import 'package:graphlink/src/model/gl_field.dart';
 import 'package:graphlink/src/model/gl_input_definition.dart';
 import 'package:graphlink/src/model/gl_type.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_builder_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_include_nulls_extension.dart';
 import 'package:graphlink/src/model/gl_token.dart';
 import 'package:graphlink/src/model/gl_token_with_fields.dart';
 import 'package:graphlink/src/model/gl_type_definition.dart';
@@ -32,7 +33,7 @@ class JavaAccessorSerializer {
       statements: [
         if (nullCheck.isNotEmpty) nullCheck,
         ...fields.map((e) {
-          if (!isTypeField && e.initialValue != null) {
+          if (!isTypeField && e.initialValue != null && !e.keepsNullOverDefault) {
             final lit = _owner.serializeDefaultLiteral(e.type, e.initialValue);
             return "this.${e.codeName} = ${e.codeName} != null ? ${e.codeName} : $lit;";
           }
@@ -61,7 +62,9 @@ class JavaAccessorSerializer {
     final utils = _owner.codeGenUtils;
     final names = _owner.grammar.builderNamesOf(owner);
     final varargs = owner is GLInputDefinition ? _owner.grammar.builderVarargFieldsOf(owner).where(fields.contains).toList() : <GLField>[];
-    if (varargs.isNotEmpty) owner.addImport(JavaImports.arrays);
+    if (varargs.isNotEmpty || (forInput && fields.any((f) => f.keepsNullOverDefault && f.type.isList))) {
+      owner.addImport(JavaImports.arrays);
+    }
 
     final copyChain = fields.map((e) => '.${e.codeName}(${e.codeName})').join('\n').ident();
     var buffer = StringBuffer();
@@ -82,7 +85,9 @@ class JavaAccessorSerializer {
     buffer.writeln(utils.createClass(staticClass: true, className: names.className, statements: [
       ...fields.map((field) {
         final annotation = _owner.isPrimitiveType(field.type) ? null : _owner.getJSpecifyAnnoation(field);
-        final copy = GLField(name: field.name, type: field.type, arguments: field.arguments, directives: [])..codeName = field.codeName;
+        final initialValue = forInput && field.keepsNullOverDefault ? field.initialValue : null;
+        final copy = GLField(name: field.name, type: field.type, arguments: field.arguments, directives: [], initialValue: initialValue)
+          ..codeName = field.codeName;
         final serialized = _owner.serializeField(copy, false, !forInput);
         return annotation != null ? '$annotation\n$serialized' : serialized;
       }),

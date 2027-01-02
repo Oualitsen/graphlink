@@ -391,6 +391,10 @@ don't confuse them:
   (`SubscriptionsTest`, the mock adapter core and the multipart adapter core) live once in `real/java_reactive_shared/`; each package
   adds only its `Rx` helper and thin `MockAdapter` / `RealMultipartAdapter` wrappers. `SubscriptionReconnectTest` is blocking/Reactor only.
   Edit the blocking test, not the derived copy.
+- **Nulls written or left out** (`@glIncludeNulls`, config `includeNulls`): one `real/<lang>_include_nulls_tests_real` per language, all with the same
+  cases, against `real/null_presence_server/server.py` (stdlib), which answers what each input field or argument was on the wire (`missing`, `null` or the
+  value). Schema in `real/schema_null_presence/`; each package generates it twice (default and `includeNulls: true`). Ports: Java 9901, Kotlin 9902,
+  Swift 9903, TypeScript 9905, Python 9906, Go 9907, Dart 9908. Run with `make -C integration_tests <lang>-include-nulls-real`. Keep the cases identical in every language (Java and Go cannot leave an argument out, so they have no case for that).
 - **REST operations** (`@glRest*`, Kotlin client): `mock/kotlin_rest_tests` and `real/kotlin_rest_client_tests_real` (OkHttp, port 9994,
   Gradle `--offline` works with a warm cache). Run with `make -C integration_tests kotlin-rest kotlin-rest-real`.
 - **REST operations** (`@glRest*`, Java client): one mock and one real package per flavor, all against `real/schema_rest/`.

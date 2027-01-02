@@ -46,16 +46,19 @@ void main() {
       expect(lines(out), containsAllInOrder(['public init(', 'email: String? = nil,']));
     });
 
-    test('toJson emits all fields', () {
+    test('toJson writes required fields in the literal and nullable ones only when they are set', () {
       expect(lines(out), containsAllInOrder([
         'public func toJson() -> [String: Any?] {',
-        'return [',
+        'var __gl_json__: [String: Any?] = [',
         '"id": id,',
         '"name": name,',
-        '"email": email,',
         '"role": role.toJson(),',
-        '"address": address?.toJson(),',
         '"tags": tags.map { \$0 as Any? },',
+        'if let email = email {',
+        '__gl_json__["email"] = email',
+        'if let address = address {',
+        '__gl_json__["address"] = address.toJson()',
+        'return __gl_json__',
       ]));
     });
 

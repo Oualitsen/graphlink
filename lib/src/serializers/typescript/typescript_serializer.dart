@@ -278,7 +278,7 @@ class TypeScriptSerializer extends GLSerializer {
           codeGenUtils.createMethod(
             methodName: 'toJson',
             returnType: 'Record<string, unknown>',
-            statements: ['return ${codeGenUtils.block(fields.map((f) => '"${f.name.token}": ${codec.toExpr(f.type, 'this.${f.codeName}')},').toList())};'],
+            statements: ['return ${codeGenUtils.block(fields.map((f) => '${codec.fieldToJson(f, receiver: 'this')},').toList())};'],
           ),
         ],
         codeGenUtils.createMethod(

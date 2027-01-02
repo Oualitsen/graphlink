@@ -31,6 +31,7 @@ enum GLStorage { DOCUMENT COLUMNS }
 enum GLDateTrunc { YEAR QUARTER MONTH WEEK DAY HOUR MINUTE }
 enum GLDatePart { YEAR ISO_WEEK_YEAR QUARTER MONTH ISO_WEEK DAY_OF_MONTH DAY_OF_WEEK DAY_OF_YEAR HOUR }
 enum GLAggregateFn { COUNT COUNT_DISTINCT SUM AVG MIN MAX STD_DEV_POP STD_DEV_SAMP COLLECT COLLECT_DISTINCT }
+enum GLGeometryType { POINT LINESTRING POLYGON MULTIPOINT MULTILINESTRING MULTIPOLYGON }
 scalar GLDuration
 scalar GLMap
 
@@ -49,6 +50,7 @@ directive @glError(field: String, value: String, status: Int) on OBJECT
 directive @glExpand(depth: Int) on OBJECT
 directive @glExternal(glClass: String, glImport: String) on INPUT_OBJECT | OBJECT | SCALAR | INTERFACE
 directive @glInjectContext on FIELD_DEFINITION
+directive @glIncludeNulls(if: Boolean = true) on INPUT_OBJECT | OBJECT | INPUT_FIELD_DEFINITION | FIELD_DEFINITION | ARGUMENT_DEFINITION | VARIABLE_DEFINITION
 directive @glIntercept(tag: String) on FIELD_DEFINITION | INPUT_FIELD_DEFINITION | OBJECT
 directive @glMapField(to: String!, target: String) repeatable on FIELD_DEFINITION | INPUT_FIELD_DEFINITION
 directive @glMapsTo(type: String!) repeatable on OBJECT | INPUT_OBJECT
@@ -76,6 +78,7 @@ directive @glResolved(by: [String!], byType: String, infer: Boolean, batch: Bool
 directive @glData(entity: String, native: String, nativeFile: String) on FIELD_DEFINITION | OBJECT
 directive @glGroupBy(field: String!, trunc: GLDateTrunc, part: GLDatePart) on FIELD_DEFINITION
 directive @glAggregate(fn: GLAggregateFn!, field: String) on FIELD_DEFINITION
+directive @glGeo(type: GLGeometryType) on FIELD_DEFINITION | OBJECT
 
 # REST operations
 directive @glRest(path: String, method: GLRestMethod, contentType: String, accept: String, response: GLRestResponseKind, responsePath: String) on FIELD_DEFINITION
@@ -376,6 +379,46 @@ type LegacyReport @glServerLenient {
 Because generated controllers serialize responses via `toJson()` to a `Map`, a `@glServerLenient` resolver can return a partially-populated object with un-fetched fields left `null` — enough for selection-driven partial fetches.
 
 → **[Full explanation of strict server generation](spring-server.md#strict-server-generation)**
+
+---
+
+## @glIncludeNulls
+
+**Target:** CLIENT and SERVER (Dart, Java, Kotlin, Swift, TypeScript, Python, Go) · **Placement:** `INPUT_OBJECT`, `OBJECT`, `INPUT_FIELD_DEFINITION`, `FIELD_DEFINITION`, `ARGUMENT_DEFINITION`, `VARIABLE_DEFINITION`
+
+By default a `null` is **left out** of what the generated code writes: `toJson`, `toStore` and the variables of an operation. `@glIncludeNulls` writes it instead.
+
+| Argument | Type | Default | Description |
+|---|---|---|---|
+| `if` | `Boolean` | `true` | `false` leaves the null out, against the input, the type or the [`includeNulls`](configuration.md#top-level-options) option. |
+
+```graphql title="Example"
+input ProfileInput @glIncludeNulls {
+  name: String
+  nickname: String
+  age: Int @glIncludeNulls(if: false)
+}
+
+type Query {
+  users(name: String @glIncludeNulls, city: String): [User!]!
+}
+```
+
+With every field `null`, `toJson()` of `ProfileInput` gives `{"name": null, "nickname": null}`. `users` called with no argument sends `{"name": null}` as its variables.
+
+- **Precedence:** field, then input or type, then the [`includeNulls`](configuration.md#top-level-options) option. For an operation argument: argument, then the option.
+- **Required fields and arguments** are always written. The directive directly on one is a generation error; on a whole input or type, its required fields are ignored.
+- **`@oneOf` inputs** always leave nulls out. The option skips them, and the directive on one, or on its fields, is a generation error.
+- **Lists:** a `null` inside a list is always written.
+- **Variables of an operation you write yourself** take the directive too: `query Q($name: String @glIncludeNulls)`. Without it they follow the `includeNulls` option, not the directive of the schema argument they fill. The directive is removed from the query text that is sent.
+- **Arguments with a default** (`limit: Int = 10 @glIncludeNulls`): a `null` you pass is sent, and the default applies only when you leave the argument out. Without the directive, a `null` means the default. Java arguments are positional and Go cannot tell an unset option from `nil`, so in both an argument you have no value for is sent as `null`.
+- **Nested field arguments** that glink groups into an `<Operation>FieldArgs` input keep the directive of the schema argument.
+- **`@glRest*` arguments** are not affected.
+- A field of an **interface** does not pass the directive on to the implementing types.
+- A `null` field stored as columns (`@glField(storage: COLUMNS)`) writes none of its columns, with or without the directive.
+- **Java:** the codec you pass must keep nulls. The generated `GsonGraphLinkJsonCodec()` and `JacksonGraphLinkJsonCodec()` do. Your own `Gson` needs `new GsonBuilder().serializeNulls()`, and your own `ObjectMapper` must not exclude nulls.
+
+The server cannot tell a field that was left out from one that was never given a value: use the directive where your server treats `null` and absent differently, for example to clear a column.
 
 ---
 

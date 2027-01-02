@@ -1,9 +1,11 @@
 import 'package:graphlink/src/parser_extensions/gl_grammar_error_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_include_nulls_extension.dart';
 import 'package:graphlink/src/capture_errors_utils.dart';
 import 'package:graphlink/src/extensions.dart';
 import 'package:graphlink/src/model/gl_argument.dart';
 import 'package:graphlink/src/model/gl_fragment.dart';
 import 'package:graphlink/src/model/gl_queries.dart';
+import 'package:graphlink/src/model/gl_type.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_upload_extension.dart';
 import 'package:graphlink/src/python_code_gen_utils.dart';
@@ -111,7 +113,8 @@ class PythonClientOperationSerializer {
         ..._argumentDefaults(def),
         ..._throwingTypedErrors(def, [
           if (_variablesStatement(def).isNotEmpty) _variablesStatement(def),
-          _cg.constDecl(svPartialQueries, '[\n${divided.map(_partialQuery).join(',\n').identPy()}\n]'),
+          _cg.constDecl(
+              svPartialQueries, '[\n${divided.map((e) => _partialQuery(e, _grammar.omittableVariablesOf(def))).join(',\n').identPy()}\n]'),
           capture ? 'return await $call' : 'return (await $call).data',
         ]),
       ],
@@ -161,7 +164,7 @@ class PythonClientOperationSerializer {
 
   bool _defaultNeedsSentinel(GLArgumentDefinition arg) {
     final value = arg.defaultValue?.value;
-    return value is List || value is Map;
+    return arg.defaultReplacesNull && (value is List || value is Map);
   }
 
   List<String> _arguments(GLQueryDefinition def) {
@@ -183,7 +186,7 @@ class PythonClientOperationSerializer {
 
   List<String> _argumentDefaults(GLQueryDefinition def) => [
         for (final arg in def.arguments)
-          if (arg.defaultValue != null && _defaultNeedsSentinel(arg))
+          if (_defaultNeedsSentinel(arg))
             _cg.ifStatement(
               condition: '${arg.codeName} is None',
               ifBlockStatements: ['${arg.codeName} = ${_serializer.serializeDefaultLiteral(arg.type, arg.defaultValue!.value)}'],
@@ -208,30 +211,36 @@ class PythonClientOperationSerializer {
     for (final arg in def.arguments) {
       final input = arg.hoistArgsInput;
       if (input == null) {
-        entries.add('${_literal(arg.dartArgumentName)}: ${_argumentValue(def, arg.token)}');
+        entries.add(_variableEntry(arg));
         continue;
       }
       final base = arg.codeName;
       entries.add(arg.type.nullable ? '**($base.to_json() if $base is not None else {})' : '**$base.to_json()');
     }
-    return _cg.constDecl(svVariables, '{\n${entries.join(',\n').identPy()}\n}');
+    // A dict made of optional members only needs its type spelled out.
+    final type = _grammar.omittableVariablesOf(def).isEmpty ? null : 'Dict[str, Any]';
+    return _cg.constDecl(svVariables, '{\n${entries.join(',\n').identPy()}\n}', type: type);
   }
 
   String _variablesExpr(GLQueryDefinition def) => def.arguments.isNotEmpty ? svVariables : '{}';
 
-  String _argumentValue(GLQueryDefinition def, String argName) {
-    final arg = def.findByName(argName);
+  String _variableEntry(GLArgumentDefinition arg) {
+    final key = _literal(arg.dartArgumentName);
+    final name = arg.codeName;
     if (_grammar.uploadScalarNames.contains(arg.type.firstType.token)) {
-      if (arg.type.isList) return '[None for _ in ${arg.codeName}]';
-      return 'None';
+      return arg.type.isList ? '$key: [None for _ in $name]' : '$key: None';
     }
-    return _serializer.codec.toExpr(arg.type, arg.codeName);
+    if (!_grammar.leavesNullVariableOut(arg)) {
+      return '$key: ${_serializer.codec.toExpr(arg.type, name)}';
+    }
+    final value = _serializer.codec.toExpr(GLType.makeNonNull(arg.type), name);
+    return _cg.optionalEntry('$name is not None', '$key: $value');
   }
 
   // ── Partial queries ────────────────────────────────────────────────────────
 
-  String _partialQuery(DividedQuery e) {
-    final variables = '{${e.variables.map((v) => '${_literal(v.substring(1))}: $svVariables.get(${_literal(v.substring(1))})').join(', ')}}';
+  String _partialQuery(DividedQuery e, Set<String> omittable) {
+    final variables = '{${e.variables.map((v) => _partialVariable(v.substring(1), omittable)).join(', ')}}';
     return _cg.callExpression('GraphLinkPartialQuery', [
       'query=${_literal(e.query)}',
       'operation_name=${_literal(e.operationName)}',
@@ -243,6 +252,14 @@ class PythonClientOperationSerializer {
       'variables=${e.variables.isEmpty ? '{}' : variables}',
       'stale_if_offline=${e.staleIfOffline ? 'True' : 'False'}',
     ]);
+  }
+
+  String _partialVariable(String name, Set<String> omittable) {
+    final key = _literal(name);
+    if (!omittable.contains(name)) {
+      return '$key: $svVariables.get($key)';
+    }
+    return _cg.optionalEntry('$key in $svVariables', '$key: $svVariables[$key]');
   }
 
   // ── Adapter call ───────────────────────────────────────────────────────────

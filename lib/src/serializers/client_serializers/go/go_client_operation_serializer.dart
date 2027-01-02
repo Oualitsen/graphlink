@@ -6,6 +6,7 @@ import 'package:graphlink/src/model/gl_queries.dart';
 import 'package:graphlink/src/model/gl_type.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_error_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_include_nulls_extension.dart';
 import 'package:graphlink/src/model/reserved_words.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_upload_extension.dart';
 import 'package:graphlink/src/serializers/client_serializers/go/go_client_vars.dart';
@@ -78,7 +79,7 @@ class GoClientOperationSerializer {
 
   String _valueExpr(GLArgumentDefinition arg) {
     if (!_isOptional(arg)) return _paramName(arg);
-    if (arg.defaultValue != null) return _needsDeref(arg) ? '*${_paramName(arg)}' : _paramName(arg);
+    if (arg.defaultReplacesNull) return _needsDeref(arg) ? '*${_paramName(arg)}' : _paramName(arg);
     return '$svOptions.${_fieldName(arg)}';
   }
 
@@ -159,7 +160,7 @@ class GoClientOperationSerializer {
     return [
       'var $svOptions ${_optionsName(def)}',
       _cg.inlineIfStatement(condition: 'len(opts) > 0', statement: '$svOptions = opts[0]'),
-      for (final arg in _optional(def).where((a) => a.defaultValue != null && !_isUploadArg(a))) ...[
+      for (final arg in _optional(def).where((a) => a.defaultReplacesNull && !_isUploadArg(a))) ...[
         _cg.constDecl(_paramName(arg), '$svOptions.${_fieldName(arg)}'),
         _cg.inlineIfStatement(
           condition: '${_paramName(arg)} == nil',
@@ -190,6 +191,7 @@ class GoClientOperationSerializer {
 
   List<String> _variableStatements(GLQueryDefinition def) {
     final plain = <String>[];
+    final optional = <String>[];
     final hoisted = <String>[];
     final conversions = <String>[];
     for (final arg in def.arguments) {
@@ -197,19 +199,32 @@ class GoClientOperationSerializer {
         hoisted.add('glMergeVariables($svVariables, ${_valueExpr(arg)})');
         continue;
       }
-      final codec = _serializer.toJsonCodecOf(arg.type);
-      if (codec != null && !_isUploadArg(arg)) {
+      final key = _serializer.stringLiteral(arg.dartArgumentName);
+      final omittable = _grammar.leavesNullVariableOut(arg);
+      var value = _isUploadArg(arg) ? '' : _valueExpr(arg);
+      final conversion = <String>[];
+      if (_serializer.toJsonCodecOf(arg.type) != null && !_isUploadArg(arg)) {
         final local = 'gl${_paramName(arg).firstUp}__';
-        conversions.add('$local, err := ${_serializer.codec.toExpr(arg.type, _valueExpr(arg))}');
-        conversions.add(_cg.ifStatement(condition: 'err != nil', ifBlockStatements: ['return $_zero, err']));
-        plain.add('${_serializer.stringLiteral(arg.dartArgumentName)}: $local,');
+        conversion.add('$local, err := ${_serializer.codec.toExpr(arg.type, value)}');
+        conversion.add(_cg.ifStatement(condition: 'err != nil', ifBlockStatements: ['return $_zero, err']));
+        value = local;
+      } else {
+        value = _variableValue(arg);
+      }
+      if (omittable) {
+        optional.add(_cg.ifStatement(
+          condition: '${_valueExpr(arg)} != nil',
+          ifBlockStatements: [...conversion, '$svVariables[$key] = $value'],
+        ));
         continue;
       }
-      plain.add('${_serializer.stringLiteral(arg.dartArgumentName)}: ${_variableValue(arg)},');
+      conversions.addAll(conversion);
+      plain.add('$key: $value,');
     }
     return [
       ...conversions,
       '$svVariables := map[string]any{${plain.isEmpty ? '' : '\n${plain.join('\n').identGo()}\n'}}',
+      ...optional,
       ...hoisted,
     ];
   }
@@ -295,7 +310,8 @@ class GoClientOperationSerializer {
     final fullResponse = def.getFullResponseTypeDefinition(_grammar).tokenInfo.token;
     final captureErrors = def.isCaptureErrors(_grammar);
     final directives = _gqlSerializer.serializeDirectiveValueList(def.getDirectives(skipGenerated: true));
-    final partials = _divideQuery(def).map(_partialQuery).join('\n');
+    final omittable = _grammar.omittableVariablesOf(def);
+    final partials = _divideQuery(def).map((e) => _partialQuery(e, omittable)).join('\n');
     final call = _cg.callExpression('glExecuteCached[$fullResponse]', [
       'ctx',
       _base(def.type),
@@ -314,10 +330,18 @@ class GoClientOperationSerializer {
     ].join('\n');
   }
 
-  String _partialQuery(DividedQuery e) {
-    final variables = e.variables
-        .map((v) => '${_serializer.stringLiteral(v.substring(1))}: $svVariables[${_serializer.stringLiteral(v.substring(1))}],')
+  String _partialVariables(DividedQuery e, Set<String> omittable) {
+    final names = e.variables.map((v) => v.substring(1)).toList();
+    if (names.any(omittable.contains)) {
+      return 'glPickVariables($svVariables, ${names.map(_serializer.stringLiteral).join(', ')})';
+    }
+    final entries = names
+        .map((name) => '${_serializer.stringLiteral(name)}: $svVariables[${_serializer.stringLiteral(name)}],')
         .join('\n');
+    return 'map[string]any{${entries.isEmpty ? '' : '\n${entries.identGo()}\n'}}';
+  }
+
+  String _partialQuery(DividedQuery e, Set<String> omittable) {
     final fields = [
       'Query: ${_goLiteral(e.query)},',
       'OperationName: ${_serializer.stringLiteral(e.operationName)},',
@@ -326,7 +350,7 @@ class GoClientOperationSerializer {
       'ElementKey: ${_serializer.stringLiteral(e.elementKey)},',
       'FragmentNames: ${_stringSlice(e.fragmentNames)},',
       'ArgumentDeclarations: ${_stringSlice(e.argumentDeclarations)},',
-      'Variables: map[string]any{${variables.isEmpty ? '' : '\n${variables.identGo()}\n'}},',
+      'Variables: ${_partialVariables(e, omittable)},',
       'StaleIfOffline: ${e.staleIfOffline},',
     ].join('\n');
     return 'NewGraphLinkPartialQuery(GraphLinkPartialQuery{\n${fields.identGo()}\n}),';

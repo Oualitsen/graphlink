@@ -87,9 +87,9 @@ final class ListShapesTest: XCTestCase {
         XCTAssertEqual(actual, [])
     }
 
-    func testExplicitNullOverridesTheDefault() async throws {
+    func testANullArgumentIsLeftOutSoTheDefaultApplies() async throws {
         let actual = try await client.queries.echoArgs(a: [], e: [], g: nil).echoArgs.g
-        XCTAssertNil(actual)
+        XCTAssertEqual(actual, [.a, .b2])
     }
 
     func testListInputFieldsRoundTrip() async throws {

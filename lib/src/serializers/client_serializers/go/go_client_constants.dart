@@ -365,6 +365,16 @@ func glMapPtr[A, B any](in *A, fn func(A) B) *B {
 	return &mapped
 }
 
+func glPickVariables(variables map[string]any, names ...string) map[string]any {
+	picked := make(map[string]any, len(names))
+	for _, name := range names {
+		if value, ok := variables[name]; ok {
+			picked[name] = value
+		}
+	}
+	return picked
+}
+
 func glMergeVariables(dst map[string]any, src any) {
 	encoded, err := json.Marshal(src)
 	if err != nil {

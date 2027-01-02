@@ -11,6 +11,7 @@ import 'package:graphlink/src/model/gl_type.dart';
 import 'package:graphlink/src/model/gl_type_definition.dart';
 import 'package:graphlink/src/model/scalar_codec.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_geo_extension.dart';
+import 'package:graphlink/src/parser_extensions/gl_grammar_include_nulls_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_operation_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_resolved_extension.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_store_extension.dart';
@@ -130,7 +131,7 @@ class DartJsonCodec extends GLJsonCodec {
             ),
       ];
 
-  String toMethod(List<GLField> fields, {String? typeName, bool omitNulls = false, GLCodecScope scope = const GLCodecScope()}) =>
+  String toMethod(List<GLField> fields, {String? typeName, GLCodecScope scope = const GLCodecScope()}) =>
       '${_utils.method(
         returnType: _json,
         methodName: scope.storing ? 'toStore' : 'toJson',
@@ -138,7 +139,7 @@ class DartJsonCodec extends GLJsonCodec {
           'return ${flatStart(scope, fields)}{',
           if (typeName != null) "'__typename': '$typeName',".ident(),
           ...fields
-              .map((field) => (omitNulls ? 'if (${field.codeName} != null) ' : '') + fieldToJson(field, scope: scope))
+              .map((field) => (field.leavesNullOut ? 'if (${field.codeName} != null) ' : '') + fieldToJson(field, scope: scope))
               .map((e) => '$e,'.ident()),
           '}${flatEnd(scope, fields)};'
         ],
@@ -151,8 +152,7 @@ class DartJsonCodec extends GLJsonCodec {
     const store = GLCodecScope.store();
     return [
       if (owner.emitsToJson(def))
-        toMethod(covered,
-            typeName: def is GLTypeDefinition ? def.jsonTypeName : null, omitNulls: def is GLInputDefinition && def.isOneOf),
+        toMethod(covered, typeName: def is GLTypeDefinition ? def.jsonTypeName : null),
       if (owner.emitsFromJson(def)) fromMethod(covered, name),
       ..._storeMethodsOf(def, covered, name, store),
     ];
@@ -186,7 +186,7 @@ class DartJsonCodec extends GLJsonCodec {
     }
   }
 
-  /// `toStore` of an input an insert takes; empty for the other inputs. A null member is left out of the document.
+  /// `toStore` of an input an insert takes; empty for the other inputs.
   List<String> documentMethods(GLInputDefinition input) {
     final shape = grammar.documentShapes[input];
     if (shape == null) return const [];
@@ -207,7 +207,9 @@ class DartJsonCodec extends GLJsonCodec {
     final name = field.codeName == 'document' ? 'this.document' : field.codeName;
     final stored = toExpr(field.type, name, scope: storeScopeOf(member.target), context: input);
     final put = 'document[${serializer.stringLiteral(member.storedName)}] = $stored;';
-    if (!field.type.nullable) return put;
+    if (!field.leavesNullOut) {
+      return put;
+    }
     return _utils.ifStatement(condition: '$name != null', ifBlockStatements: [put]);
   }
 

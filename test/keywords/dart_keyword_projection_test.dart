@@ -45,7 +45,7 @@ void main() {
     expect(lines, contains("final String? default_;"));
 
     // toJson: wire key stays `default`, value reads the safe identifier.
-    expect(lines, contains("'default': default_,"));
+    expect(lines, contains("if (default_ != null) 'default': default_,"));
 
     // fromJson: safe param name, original wire key in the json lookup.
     expect(lines, contains("default_: json['default'] as String?,"));

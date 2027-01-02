@@ -28,8 +28,8 @@ void main() {
     expect(out, isNot(contains("val object:")));
 
     // toJson: wire key stays `object`, value reads the safe identifier.
-    expect(out, contains('"object" to object_'));
-    expect(out, contains('"name" to name'));
+    expect(out, contains('this.object_?.let { glJson__["object"] = it }'));
+    expect(out, contains('this.name?.let { glJson__["name"] = it }'));
 
     // fromJson: named constructor arg uses safe identifier, wire key original.
     expect(out, contains('object_ = '));
@@ -52,8 +52,8 @@ void main() {
         KotlinSerializer(g, importPrefix: "");
     final out = serializer.doSerializeInputDefinition(input);
 
-    expect(out, contains('"object" to object_2'));
-    expect(out, contains('"object_" to object_'));
+    expect(out, contains('this.object_2?.let { glJson__["object"] = it }'));
+    expect(out, contains('this.object_?.let { glJson__["object_"] = it }'));
   });
 
   test("type (data class) keyword field is sanitized, wire preserved", () {
@@ -74,7 +74,7 @@ void main() {
     print(out);
     expect(out, contains("object_"));
     expect(out, isNot(contains("val object:")));
-    expect(out, contains('"object" to object_'));
+    expect(out, contains('this.object_?.let { glJson__["object"] = it }'));
     expect(out, contains('object_ = '));
     expect(out, contains('map["object"]'));
   });
@@ -125,8 +125,8 @@ void main() {
     expect(out, contains("name"));
 
     // toJson: wire key stays `_links`.
-    expect(out, contains('"_links" to links_'));
-    expect(out, contains('"name" to name'));
+    expect(out, contains('this.links_?.let { glJson__["_links"] = it }'));
+    expect(out, contains('this.name?.let { glJson__["name"] = it }'));
 
     // fromJson: wire key original, safe identifier.
     expect(out, contains('links_ = '));

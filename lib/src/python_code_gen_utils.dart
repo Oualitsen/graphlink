@@ -196,6 +196,10 @@ class PythonCodeGenUtils implements CodeGenUtilsBase {
 
   String nullSafe(String variable, String expression, bool nullable) =>
       nullable ? '(None if $variable is None else $expression)' : expression;
+
+  /// A member of a dict literal that is only there when [condition] holds.
+  String optionalEntry(String condition, String entry) =>
+      '**(${ternaryOp(condition: condition, positiveStatement: '{$entry}', negativeStatement: '{}')})';
 }
 
 class PythonCaseBranch extends CaseStatement {

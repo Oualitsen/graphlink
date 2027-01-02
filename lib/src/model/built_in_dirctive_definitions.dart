@@ -45,6 +45,10 @@ const skipDirective = "@skip";
 const deprecatedDirective = "@deprecated";
 const oneOf = "@oneOf";
 
+/// Writes a null of a field or argument; without it (and without `includeNulls`) the null is left out.
+const glIncludeNulls = "@glIncludeNulls";
+const glIncludeNullsIf = "if";
+
 const specifiedByDirective = "@specifiedBy";
 
 ///

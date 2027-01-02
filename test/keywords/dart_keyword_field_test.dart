@@ -32,8 +32,8 @@ void main() {
     expect(lines, contains("this.default_,"));
 
     // toJson: wire key stays `default`, value reads the safe identifier.
-    expect(lines, contains("'default': default_,"));
-    expect(lines, contains("'name': name,"));
+    expect(lines, contains("if (default_ != null) 'default': default_,"));
+    expect(lines, contains("if (name != null) 'name': name,"));
 
     // fromJson: safe param name, original wire key in the json lookup.
     expect(lines, contains("default_: json['default'] as String?,"));
@@ -59,8 +59,8 @@ void main() {
 
     expect(lines, contains("final String? default_2;"));
     expect(lines, contains("final String? default_;"));
-    expect(lines, contains("'default': default_2,"));
-    expect(lines, contains("'default_': default_,"));
+    expect(lines, contains("if (default_2 != null) 'default': default_2,"));
+    expect(lines, contains("if (default_ != null) 'default_': default_,"));
     expect(lines, contains("default_2: json['default'] as String?,"));
     expect(lines, contains("default_: json['default_'] as String?,"));
   });
@@ -120,8 +120,8 @@ void main() {
       expect(lines, contains("final String? name;"));
 
       // toJson: wire key stays `_links`, value reads the safe identifier.
-      expect(lines, contains("'_links': links_,"));
-      expect(lines, contains("'name': name,"));
+      expect(lines, contains("if (links_ != null) '_links': links_,"));
+      expect(lines, contains("if (name != null) 'name': name,"));
 
       // fromJson: safe param name, original wire key.
       expect(lines, contains("links_: json['_links'] as String?,"));
@@ -146,8 +146,8 @@ void main() {
 
       expect(lines, contains("final String? links_2;"));
       expect(lines, contains("final String? links_;"));
-      expect(lines, contains("'_links': links_2,"));
-      expect(lines, contains("'links_': links_,"));
+      expect(lines, contains("if (links_2 != null) '_links': links_2,"));
+      expect(lines, contains("if (links_ != null) 'links_': links_,"));
       expect(lines, contains("links_2: json['_links'] as String?,"));
       expect(lines, contains("links_: json['links_'] as String?,"));
     });
@@ -171,7 +171,7 @@ void main() {
       // strip leading _ -> `default`, then keyword check -> `default_`.
       expect(lines, contains("final String? default_;"));
       // wire key stays `_default`.
-      expect(lines, contains("'_default': default_,"));
+      expect(lines, contains("if (default_ != null) '_default': default_,"));
       expect(lines, contains("default_: json['_default'] as String?,"));
     });
   });
