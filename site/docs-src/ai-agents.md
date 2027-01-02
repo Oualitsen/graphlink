@@ -27,6 +27,30 @@ This page provides ready-to-use instruction files for common setups.
 
 ---
 
+## Null or left out (all projects)
+
+Add this to the instruction file when the schema has nullable inputs or arguments.
+
+=== "AGENTS.md / CLAUDE.md"
+
+    ```markdown
+    ### Nulls (GraphLink)
+    - A `null` of a nullable field or argument is left out of `toJson`, `toStore` and operation variables.
+    - Add `@glIncludeNulls` in the schema only where the receiver reads `null` as a value (clear, remove).
+      It goes on an argument, a variable of a hand-written operation, a field, or a whole input or type.
+      `@glIncludeNulls(if: false)` opts one out.
+    - It is fixed at generation time: a marked field is sent as `null` even when you never set it.
+      Do not put it on a whole partial-update input. Do not write `null` handling in application code.
+    - Only exception: with a default value, leaving the argument or input field out applies the default and
+      passing `null` sends `null` (not for Java or Go arguments; in Go build the input with `New<Input>()`).
+    - Never on a `!` field or argument, or on a `@oneOf` input or its fields: generation fails.
+    - A hand-written operation does not follow the directive of the schema argument: put it on the variable.
+    - `"includeNulls": true` in `glink.json` writes every null (the behaviour before this option).
+    - Java: your own `Gson` needs `serializeNulls()`.
+    ```
+
+---
+
 ## Dart / Flutter project
 
 === "AGENTS.md / CLAUDE.md"

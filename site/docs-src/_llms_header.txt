@@ -287,6 +287,26 @@ glink -h                # show help
 }
 ```
 
+## Null or left out (BREAKING change)
+
+A `null` of a nullable field or argument is now left out of the generated `toJson`, `toStore` and operation
+variables, in every language. `"includeNulls": true` (top-level config, default false) restores the old behaviour.
+
+- `@glIncludeNulls(if: Boolean = true)` writes the null. Goes on an argument, a variable of a hand-written
+  operation, a field, or a whole input or type. Use it only where the receiver reads `null` as "clear this".
+- Precedence: field, then input or type, then config. Schema argument or variable, then config. A hand-written
+  variable does not follow the directive of the schema argument it fills.
+- Fixed at generation time: a marked field is sent as `null` even when never set. With a default value, leaving
+  an argument or input field out applies the default and passing `null` sends `null` (not for Java or Go
+  arguments; in Go build the input with `New<Input>()`).
+- Generation error on a `!` field, argument or variable, and on a `@oneOf` input or its fields. On a whole input
+  or type, required fields are ignored.
+- Nulls inside lists are always written. Interfaces cannot carry it. `@glRest*` arguments and data-layer
+  filters and patches are unaffected.
+- Java: your own `Gson` needs `serializeNulls()`; your own Jackson mapper must not exclude nulls.
+
+https://graphlink.dev/directives.html#glincludenulls
+
 ## Caching directives
 
 ```graphql

@@ -95,6 +95,19 @@ With `operationNameAsParameter: true` the adapter also receives the operation na
 `ws_adapter` is required when the schema has subscriptions (subclass `GraphLinkWebSocketAdapter`, or use the
 generated `DefaultGraphLinkWebSocketAdapter`).
 
+### Nulls are left out
+
+A nullable field or argument that is `null` is not sent. Where the server must receive the `null` (to clear a value), mark it with `@glIncludeNulls` in the schema. See [Null or left out](directives.md#glincludenulls).
+
+```graphql
+input UpdateUserInput { id: ID! name: String nickname: String @glIncludeNulls }
+```
+
+```python
+await client.mutations.update_user(input=UpdateUserInput(id="1"))
+# sent: {"input": {"id": "1", "nickname": null}}
+```
+
 ## Models
 
 - Fields are `snake_case`; the GraphQL name is kept as the pydantic alias, so `model_dump(by_alias=True)` /

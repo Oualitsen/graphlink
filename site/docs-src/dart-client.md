@@ -259,6 +259,19 @@ class AddVehicleInput {
 }
 ```
 
+### Nulls are left out
+
+A nullable field or argument that is `null` is not sent. Where the server must receive the `null` (to clear a value), mark it with `@glIncludeNulls` in the schema. See [Null or left out](directives.md#glincludenulls).
+
+```graphql
+input UpdateUserInput { id: ID! name: String nickname: String @glIncludeNulls }
+```
+
+```dart
+await client.mutations.updateUser(input: UpdateUserInput(id: '1'));
+// sent: {"input": {"id": "1", "nickname": null}}
+```
+
 ## Subscriptions
 
 Subscriptions are available via `client.subscriptions` and return a `Stream`. The generated `DefaultGraphLinkWebSocketAdapter` implements the [graphql-ws subprotocol](https://github.com/enisdenjo/graphql-ws/blob/master/PROTOCOL.md) and handles connection init, ping/pong, and reconnect automatically.

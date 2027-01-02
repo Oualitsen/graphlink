@@ -26,6 +26,9 @@ const _generalRules = [
   'Pick exactly one target per config: one language key under clientConfig, serverConfig or mongodbConfig.',
   'glink --print-directives prints the declaration of every GraphLink directive, for your IDE. Keep that file out of schemaPaths.',
   'Config files are JSON or YAML with the same keys. Without -c, glink walks up from the current directory looking for glink.json, glink.yaml or glink.yml.',
+  'A null of a nullable field or argument is left out of what the generated code writes. Add @glIncludeNulls in the schema only where the receiver reads null as a value (clear this); "includeNulls": true writes every null.',
+  '@glIncludeNulls(if: Boolean = true) goes on an argument, a variable of a hand-written operation, a field, or a whole input or type. Field wins over input or type, then config. A hand-written variable ignores the schema argument\'s directive.',
+  'A marked field is written as null even when never set, unless it has a schema default. Using @glIncludeNulls on a "!" element or a @oneOf input is a generation error. In Java, your own Gson needs serializeNulls().',
 ];
 
 const _topLevelOptions = [
