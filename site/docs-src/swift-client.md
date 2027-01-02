@@ -248,6 +248,19 @@ let patch = UpdateUserInput(status: .inactive)   // only sets status
 try await client.mutations.updateUser(id: "user-1", input: patch)
 ```
 
+### Nulls are left out
+
+A nullable field or argument that is `null` is not sent. Where the server must receive the `null` (to clear a value), mark it with `@glIncludeNulls` in the schema. See [Null or left out](directives.md#glincludenulls).
+
+```graphql
+input UpdateUserInput { id: ID! name: String nickname: String @glIncludeNulls }
+```
+
+```swift
+try await client.mutations.updateUser(input: UpdateUserInput(id: "1"))
+// sent: {"input": {"id": "1", "nickname": null}}
+```
+
 ## Subscriptions
 
 Subscriptions return an `AsyncThrowingStream` backed by a WebSocket connection. Iterate it with

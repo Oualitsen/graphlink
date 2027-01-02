@@ -413,12 +413,50 @@ With every field `null`, `toJson()` of `ProfileInput` gives `{"name": null, "nic
 - **Variables of an operation you write yourself** take the directive too: `query Q($name: String @glIncludeNulls)`. Without it they follow the `includeNulls` option, not the directive of the schema argument they fill. The directive is removed from the query text that is sent.
 - **Arguments with a default** (`limit: Int = 10 @glIncludeNulls`): a `null` you pass is sent, and the default applies only when you leave the argument out. Without the directive, a `null` means the default. Java arguments are positional and Go cannot tell an unset option from `nil`, so in both an argument you have no value for is sent as `null`.
 - **Nested field arguments** that glink groups into an `<Operation>FieldArgs` input keep the directive of the schema argument.
-- **`@glRest*` arguments** are not affected.
+- **`@glRest*` arguments** (path, query, header, form) are not affected. An input sent as a REST body follows the rules above.
 - A field of an **interface** does not pass the directive on to the implementing types.
 - A `null` field stored as columns (`@glField(storage: COLUMNS)`) writes none of its columns, with or without the directive.
 - **Java:** the codec you pass must keep nulls. The generated `GsonGraphLinkJsonCodec()` and `JacksonGraphLinkJsonCodec()` do. Your own `Gson` needs `new GsonBuilder().serializeNulls()`, and your own `ObjectMapper` must not exclude nulls.
 
 The server cannot tell a field that was left out from one that was never given a value: use the directive where your server treats `null` and absent differently, for example to clear a column.
+
+### When to use it
+
+Add `@glIncludeNulls` only where the receiver reads `null` as a value: "clear this", "remove this". Everywhere else, leave the default.
+
+```graphql title="A partial update: only nickname can be cleared"
+input UpdateUserInput {
+  id: ID!
+  name: String
+  nickname: String @glIncludeNulls
+}
+```
+
+With only `id` set, the generated client sends:
+
+```json title="Before (every null was sent)"
+{"input": {"id": "1", "name": null, "nickname": null}}
+```
+
+```json title="Now"
+{"input": {"id": "1", "nickname": null}}
+```
+
+A server that reads `null` as "clear" no longer wipes `name`.
+
+### Upgrading
+
+Earlier versions sent every `null`. To keep that behaviour, set `"includeNulls": true` at the top level of `glink.json`.
+
+The change covers what `toJson` and `toStore` write, so it also shows in the JSON bodies your REST client sends, the REST responses of a generated server and the documents the [data layer](data-layer.md) stores.
+
+### Common mistakes
+
+- **Expecting "unset" and "null" to differ.** They do not. The choice is made per field when the code is generated. A field with the directive is sent as `null` when you never set it, so on a partial update it clears the value. The one exception is an argument or input field with a default: leaving it out applies the default, passing `null` sends `null`. Java and Go operation arguments cannot be left out (see above), and neither can a field of a Go struct literal: use `New<Input>()` there.
+- **Putting the directive on a whole partial-update input.** Every field you do not set is then sent as `null`.
+- **Putting it on a schema argument and expecting a hand-written operation to follow.** Put it on the variable.
+- **Putting it on a `!` field or argument.** Generation fails.
+- **Using your own `Gson` in Java without `serializeNulls()`.** The `null` is dropped before it is sent.
 
 ---
 

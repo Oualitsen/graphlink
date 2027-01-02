@@ -207,6 +207,19 @@ val patch = UpdateUserInput(status = UserStatus.INACTIVE)  // only sets status
 client.mutations.updateUser("user-1", patch)
 ```
 
+### Nulls are left out
+
+A nullable field or argument that is `null` is not sent. Where the server must receive the `null` (to clear a value), mark it with `@glIncludeNulls` in the schema. See [Null or left out](directives.md#glincludenulls).
+
+```graphql
+input UpdateUserInput { id: ID! name: String nickname: String @glIncludeNulls }
+```
+
+```kotlin
+client.mutations.updateUser(UpdateUserInput(id = "1"))
+// sent: {"input": {"id": "1", "nickname": null}}
+```
+
 ## Subscriptions
 
 Subscriptions return a `Flow` backed by a WebSocket connection. Collect it in a coroutine:

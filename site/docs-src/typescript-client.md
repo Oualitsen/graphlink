@@ -305,16 +305,33 @@ export interface AddVehicleInput {
   ownerId?: string | null;  // optional because nullable in schema
 }
 
-export function addVehicleInputToJson(input: AddVehicleInput): Record<string, unknown> {
-  return {
-    brand: input.brand,
-    model: input.model,
-    year: input.year,
-    fuelType: input.fuelType,
-    ownerId: input.ownerId ?? null,
-  };
+export namespace AddVehicleInput {
+  export function toJson(obj: AddVehicleInput): Record<string, unknown> {
+    return {
+      "brand": obj.brand,
+      "model": obj.model,
+      "year": obj.year,
+      "fuelType": obj.fuelType,
+      ...(obj.ownerId != null ? { "ownerId": obj.ownerId } : {}),
+    };
+  }
 }
 ```
+
+### Nulls are left out
+
+A nullable field or argument that is `null` is not sent. Where the server must receive the `null` (to clear a value), mark it with `@glIncludeNulls` in the schema. See [Null or left out](directives.md#glincludenulls).
+
+```graphql
+input UpdateUserInput { id: ID! name: String nickname: String @glIncludeNulls }
+```
+
+```typescript
+await client.mutations.updateUser({ input: { id: '1' } });
+// sent: {"input": {"id": "1", "nickname": null}}
+```
+
+`undefined` and `null` are treated the same, except on a marked field that has a schema default: `undefined` leaves it out.
 
 ## Subscriptions
 

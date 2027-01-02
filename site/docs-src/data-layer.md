@@ -70,6 +70,7 @@ type Address { city: String! zip: String }
   parent (`address_city`, `address_zip`).
 - Entities and their operations are never part of your API: they aren't served and don't appear in API clients.
 - Entities, embedded types and the inputs of operations get `toStore` / `fromStore` only, no `toJson` / `fromJson`. `@glJson(toJson: true, fromJson: true)` on a type asks for them, for an entity an API operation also returns. See [`@glJson`](directives.md#gljson).
+- `toStore` leaves out a `null` field, so the document does not have it. [`@glIncludeNulls`](directives.md#glincludenulls) stores it as `null`. Filters and patches are not affected.
 
 ## Filters and patches
 

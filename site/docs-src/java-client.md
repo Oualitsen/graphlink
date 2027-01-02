@@ -132,6 +132,8 @@ The generated `GraphLinkClient` ships with several constructors that progressive
 
     ```java
     // Use a different JSON library — e.g. Gson.
+    // The encoder must keep nulls, or @glIncludeNulls has no effect.
+    Gson gson = new GsonBuilder().serializeNulls().create();
     GraphLinkJsonEncoder encoder = obj -> gson.toJson(obj);
     GraphLinkJsonDecoder decoder = json -> gson.fromJson(json, Map.class);
 
@@ -258,6 +260,21 @@ public class AddVehicleInput {
    }
 }
 ```
+
+### Nulls are left out
+
+A nullable field or argument that is `null` is not sent. Where the server must receive the `null` (to clear a value), mark it with `@glIncludeNulls` in the schema. See [Null or left out](directives.md#glincludenulls).
+
+```graphql
+input UpdateUserInput { id: ID! name: String nickname: String @glIncludeNulls }
+```
+
+```java
+client.mutations.updateUser(UpdateUserInput.builder().id("1").build());
+// sent: {"input": {"id": "1", "nickname": null}}
+```
+
+If you pass your own codec, it must keep nulls: `new GsonBuilder().serializeNulls()` for Gson, and an `ObjectMapper` that does not exclude nulls for Jackson. The generated codecs do.
 
 ## Lists
 

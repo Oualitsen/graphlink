@@ -110,11 +110,24 @@ With `operationNameAsParameter: true` the adapter also receives the operation na
 `WsAdapter` is required when the schema has subscriptions (implement `GraphLinkWebSocketAdapter`, or use the generated
 `DefaultGraphLinkWebSocketAdapter`).
 
+### Nulls are left out
+
+A nullable field or argument that is `null` is not sent. Where the server must receive the `null` (to clear a value), mark it with `@glIncludeNulls` in the schema. See [Null or left out](directives.md#glincludenulls).
+
+```graphql
+input UpdateUserInput { id: ID! name: String nickname: String @glIncludeNulls }
+```
+
+```go
+response, err := client.Mutations.UpdateUser(ctx, graphql.UpdateUserInput{Id: "1"})
+// sent: {"input": {"id": "1", "nickname": null}}
+```
+
 ## Types
 
 - Fields are exported `PascalCase`; the GraphQL name lives in the `json` tag, so `encoding/json` produces and reads the wire format.
 - **Nullable scalars, enums and objects are pointers** (`*string`, `*Address`); nullable lists and maps stay slices
-  and maps (`nil` means `null`). Use `graphql.Ptr(value)` to build a pointer inline.
+  and maps (`nil` means `null`, which is [left out](#nulls-are-left-out) of what is sent). Use `graphql.Ptr(value)` to build a pointer inline.
 - Go struct literals have no default values. For an input with schema defaults the generator emits
   `NewConfigInput()`, which returns the struct with its defaults applied; a plain `ConfigInput{}` sends zero values.
   Defaults on **operation arguments** are applied by the method when the option is omitted.
