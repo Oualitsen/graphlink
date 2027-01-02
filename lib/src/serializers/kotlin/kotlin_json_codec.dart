@@ -138,7 +138,7 @@ class KotlinJsonCodec extends GLJsonCodec {
   String _mapMethod(List<GLField> fields, {GLCodecScope scope = const GLCodecScope(), String? typeName}) {
     final methodName = scope.storing ? 'toStore' : 'toJson';
     String valueOf(GLField f, GLType type, String value) => toExpr(type, value, scope: forField(scope, f));
-    if (!fields.any((f) => f.leavesNullOut)) {
+    if (!fields.any((f) => f.leavesNullOut(storing: scope.storing))) {
       final entries = [
         if (typeName != null) '"__typename" to "$typeName"',
         ...fields.map((f) => '"${wireKeyOf(scope, f)}" to ${valueOf(f, f.type, f.codeName)}'),
@@ -149,7 +149,7 @@ class KotlinJsonCodec extends GLJsonCodec {
     String put(GLField f) {
       final entry = '$map["${wireKeyOf(scope, f)}"]';
       final value = 'this.${f.codeName}';
-      if (!f.leavesNullOut) {
+      if (!f.leavesNullOut(storing: scope.storing)) {
         return '$entry = ${valueOf(f, f.type, value)}';
       }
       return KotlinCodeGenUtils.letCall(receiver: value, body: '$entry = ${valueOf(f, GLType.makeNonNull(f.type), 'it')}');
@@ -259,7 +259,7 @@ class KotlinJsonCodec extends GLJsonCodec {
     final name = 'this.${member.field.codeName}';
     final stored = toExpr(member.field.type, name, scope: storeScopeOf(member.target), context: input);
     final put = 'document[${serializer.stringLiteral(member.storedName)}] = $stored';
-    if (!member.field.leavesNullOut) {
+    if (!member.field.leavesNullOut(storing: true)) {
       return put;
     }
     return _utils.ifStatement(condition: '$name != null', ifBlockStatements: [put]);
@@ -418,7 +418,7 @@ class KotlinJsonCodec extends GLJsonCodec {
 
   /// The `toJson` of an error type a server writes.
   String errorToMethod(List<GLField> fields) {
-    if (fields.any((f) => f.leavesNullOut)) {
+    if (fields.any((f) => f.leavesNullOut(storing: false))) {
       return 'override ${_mapMethod(fields)}';
     }
     return 'override fun toJson(): $_map = mapOf(${fields.map((f) => '"${f.name.token}" to ${toExpr(f.type, f.codeName)}').join(', ')})';

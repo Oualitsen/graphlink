@@ -1,5 +1,6 @@
 OUTPUT = lib/generated
 CLIENTS = users complex resolved native nativew engine aggregate
+NULLS_OUTPUT = lib/clients/nulls
 include ../store.mk
 
 # Needs Node 18 or later.
@@ -20,7 +21,7 @@ install:
 
 test:
 	PATH="$(NODE_BIN):$$PATH" npx tsc --noEmit
-	PATH="$(NODE_BIN):$$PATH" npx vitest run test/store-serialization.test.ts
+	PATH="$(NODE_BIN):$$PATH" npx vitest run test/store-serialization.test.ts test/store-nulls.test.ts
 
 client:
 	PATH="$(NODE_BIN):$$PATH" npx tsc --noEmit

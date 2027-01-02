@@ -103,6 +103,7 @@ GLParser createGrammar(GeneratorConfig config) {
       collectionImports: _collectionImportsFor(config),
       scalarCodecs: config.scalarCodecs,
       includeNulls: config.includeNulls,
+      storeIncludeNulls: config.mongodbConfig?.includeNulls,
       mapperAsClass: config.mapperAsClass,
     )..unknownScalarType = config.unknownScalarType;
   }
@@ -116,6 +117,7 @@ GLParser createGrammar(GeneratorConfig config) {
     identityFields: config.identityFields,
     disableCache: config.disableCache,
     includeNulls: config.includeNulls,
+    storeIncludeNulls: config.mongodbConfig?.includeNulls,
     restNullableSuffix: config.restNullableSuffix,
     restNullable: config.restNullable,
     collectionImports: _collectionImportsFor(config),

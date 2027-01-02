@@ -29,6 +29,7 @@ const _generalRules = [
   'A null of a nullable field or argument is left out of what the generated code writes. Add @glIncludeNulls in the schema only where the receiver reads null as a value (clear this); "includeNulls": true writes every null.',
   '@glIncludeNulls(if: Boolean = true) goes on an argument, a variable of a hand-written operation, a field, or a whole input or type. Field wins over input or type, then config. A hand-written variable ignores the schema argument\'s directive.',
   'A marked field is written as null even when never set, unless it has a schema default. Using @glIncludeNulls on a "!" element or a @oneOf input is a generation error. In Java, your own Gson needs serializeNulls().',
+  'Data layer: mongodbConfig.includeNulls decides for toStore alone (default: the top-level includeNulls). @glIncludeNulls wins over both and applies to toJson and toStore.',
 ];
 
 const _topLevelOptions = [
@@ -483,6 +484,8 @@ HelpTopic _mongoTopic() => const HelpTopic(
         HelpOption('swift', 'object', 'Swift gets the entity classes (toStore / fromStore) and no client.'),
         HelpOption('generateAdapters', 'bool', 'Write the reference adapter on the official driver. false: write your own GLDbAdapter.',
             defaultValue: 'true'),
+        HelpOption('includeNulls', 'bool',
+            'Write the null of nullable fields in toStore. Default: the top-level includeNulls, which toJson always follows.'),
       ],
       example: {
         'schemaPaths': ['schema/*.graphql'],
@@ -496,6 +499,8 @@ HelpTopic _mongoTopic() => const HelpTopic(
         'A config with only mongodbConfig (no clientConfig, no serverConfig, no mode) generates the data layer and nothing else.',
         'Entities, embedded types and operation inputs get toStore / fromStore, not toJson / fromJson. @glJson asks for them.',
         'A null member of a filter drops its condition; a null member of a patch leaves the field untouched.',
+        'includeNulls changes toStore only. {f: null} matches missing and null in MongoDB; \$exists, validators and sparse unique indexes tell them apart.',
+        'Java replaces a null input field by its schema default before toStore, unless the top-level includeNulls or @glIncludeNulls writes the null.',
         'Writes are checked at generation time: a native write that would leave a document unreadable is refused.',
       ],
       rules: [

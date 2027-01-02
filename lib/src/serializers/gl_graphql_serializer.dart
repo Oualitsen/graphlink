@@ -35,6 +35,7 @@ const _skippedDirectives = {
   glIntercept,
   glData,
   glIncludeNulls,
+  glStoreIncludeNulls,
 };
 
 bool _shouldSkipDriectiveDefinition(GLDirectiveDefinition def) {

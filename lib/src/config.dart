@@ -264,7 +264,10 @@ class MongodbConfig {
   /// Whether to write the reference adapter, which needs the official driver of the language. Java only for now.
   final bool generateAdapters;
 
-  const MongodbConfig(this.language, {this.generateAdapters = true});
+  /// `includeNulls` of the stored documents; null means the top-level one.
+  final bool? includeNulls;
+
+  const MongodbConfig(this.language, {this.generateAdapters = true, this.includeNulls});
 
   bool get javaRecordsEnabled => false;
 
@@ -281,12 +284,15 @@ class MongodbConfig {
   }
 
   factory MongodbConfig.fromJson(Map<String, dynamic> json) {
-    final language = {...json}..remove('generateAdapters');
+    final language = {...json}
+      ..remove('generateAdapters')
+      ..remove('includeNulls');
     if (language.length != 1) {
       throw ArgumentError('mongodbConfig must specify exactly one of: dart, java, typescript, kotlin, swift, python, go');
     }
     return MongodbConfig(ClientLanguageConfig.fromJson(language),
-        generateAdapters: (json['generateAdapters'] as bool?) ?? true);
+        generateAdapters: (json['generateAdapters'] as bool?) ?? true,
+        includeNulls: json['includeNulls'] as bool?);
   }
 }
 

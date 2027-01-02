@@ -1,9 +1,10 @@
 OUTPUT = src/main/kotlin/dev/graphlink/data/generated
 CLIENTS = users complex resolved native nativew engine aggregate
+NULLS_OUTPUT = src/main/kotlin/dev/graphlink/data/nulls
 include ../store.mk
 
 # The store suite alone needs no database; `make client` runs the generated clients against MongoDB.
-GRADLE_ARGS ?= --tests dev.graphlink.data.StoreSerializationTest
+GRADLE_ARGS ?= --tests dev.graphlink.data.StoreSerializationTest --tests dev.graphlink.data.StoreNullsTest
 
 generate: $(CLIENTS:%=generate-%)
 

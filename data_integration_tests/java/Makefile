@@ -6,6 +6,7 @@ NATIVE_OUTPUT = src/main/java/dev/graphlink/data/nativeq
 NATIVEW_OUTPUT = src/main/java/dev/graphlink/data/nativew
 ENGINE_OUTPUT = src/main/java/dev/graphlink/data/engine
 AGGREGATE_OUTPUT = src/main/java/dev/graphlink/data/aggregate
+NULLS_OUTPUT = src/main/java/dev/graphlink/data/nulls
 include ../store.mk
 
 generate: generate-users generate-complex generate-resolved generate-native generate-nativew generate-engine generate-aggregate

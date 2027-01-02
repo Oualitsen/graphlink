@@ -210,6 +210,11 @@ variables, in every language. `"includeNulls": true` (top-level config, default 
 - Nulls inside lists are always written. Interfaces cannot carry it. `@glRest*` arguments and data-layer
   filters and patches are unaffected.
 - Java: your own `Gson` needs `serializeNulls()`; your own Jackson mapper must not exclude nulls.
+- Data layer: `mongodbConfig.includeNulls` sets `toStore` apart from `toJson`; without it the top-level value
+  applies, and an explicit `false` wins over a top-level `true`. The directive wins and applies to both.
+  `{f: null}` matches missing and null in MongoDB; `$exists`, validators and sparse unique indexes tell them apart.
+  Java replaces a null input field by its default before `toStore`, unless the top-level setting or the directive
+  writes the null.
 
 https://graphlink.dev/directives.html#glincludenulls
 

@@ -1,5 +1,6 @@
 OUTPUT = generated
 CLIENTS = users complex resolved native nativew engine aggregate
+NULLS_OUTPUT = clients/nulls
 include ../store.mk
 
 PY := .venv/bin/python

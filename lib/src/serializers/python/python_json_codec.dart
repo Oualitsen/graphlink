@@ -124,9 +124,10 @@ class PythonJsonCodec extends GLJsonCodec {
 
   String _entry(GLCodecScope scope, GLField f) {
     final value = 'self.${f.codeName}';
-    final type = f.leavesNullOut ? GLType.makeNonNull(f.type) : f.type;
+    final leftOut = f.leavesNullOut(storing: scope.storing);
+    final type = leftOut ? GLType.makeNonNull(f.type) : f.type;
     final entry = '${_literal(wireKeyOf(scope, f))}: ${toExpr(type, value, scope: forField(scope, f))}';
-    return f.leavesNullOut ? _utils.optionalEntry('$value is not None', entry) : entry;
+    return leftOut ? _utils.optionalEntry('$value is not None', entry) : entry;
   }
 
   String toMethod(List<GLField> fields, {String? typename, GLCodecScope scope = const GLCodecScope()}) {
@@ -263,7 +264,7 @@ class PythonJsonCodec extends GLJsonCodec {
     final name = 'self.${member.field.codeName}';
     final stored = toExpr(member.field.type, name, scope: storeScopeOf(member.target), context: input);
     final put = 'document[${_literal(member.storedName)}] = $stored';
-    if (!member.field.leavesNullOut) {
+    if (!member.field.leavesNullOut(storing: true)) {
       return put;
     }
     return _utils.ifStatement(condition: '$name is not None', ifBlockStatements: [put]);

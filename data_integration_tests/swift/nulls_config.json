@@ -1,0 +1,40 @@
+{
+  "schemaPaths": [
+    "../schema/store.graphql"
+  ],
+  "typeMappings": {
+    "DateTime": "String",
+    "BigDecimal": "String",
+    "Date": "String",
+    "Cents": {
+      "type": "Int",
+      "jsonType": "String",
+      "toJson": "String({})",
+      "fromJson": "Int({})!",
+      "db": {
+        "store": "decimal"
+      }
+    },
+    "Birthday": {
+      "type": "String",
+      "db": {
+        "store": "date"
+      }
+    },
+    "Ref": {
+      "type": "String",
+      "db": {
+        "store": "objectId"
+      }
+    },
+    "Long": "Int"
+  },
+  "includeNulls": false,
+  "outputDir": "Sources/StoreNulls",
+  "mongodbConfig": {
+    "includeNulls": true,
+    "swift": {
+      "moduleName": "StoreNulls"
+    }
+  }
+}

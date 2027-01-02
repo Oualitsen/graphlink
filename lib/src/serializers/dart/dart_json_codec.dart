@@ -139,7 +139,7 @@ class DartJsonCodec extends GLJsonCodec {
           'return ${flatStart(scope, fields)}{',
           if (typeName != null) "'__typename': '$typeName',".ident(),
           ...fields
-              .map((field) => (field.leavesNullOut ? 'if (${field.codeName} != null) ' : '') + fieldToJson(field, scope: scope))
+              .map((field) => (field.leavesNullOut(storing: scope.storing) ? 'if (${field.codeName} != null) ' : '') + fieldToJson(field, scope: scope))
               .map((e) => '$e,'.ident()),
           '}${flatEnd(scope, fields)};'
         ],
@@ -207,7 +207,7 @@ class DartJsonCodec extends GLJsonCodec {
     final name = field.codeName == 'document' ? 'this.document' : field.codeName;
     final stored = toExpr(field.type, name, scope: storeScopeOf(member.target), context: input);
     final put = 'document[${serializer.stringLiteral(member.storedName)}] = $stored;';
-    if (!field.leavesNullOut) {
+    if (!field.leavesNullOut(storing: true)) {
       return put;
     }
     return _utils.ifStatement(condition: '$name != null', ifBlockStatements: [put]);

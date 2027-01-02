@@ -1,0 +1,39 @@
+{
+  "schemaPaths": [
+    "../schema/store.graphql"
+  ],
+  "typeMappings": {
+    "DateTime": "String",
+    "BigDecimal": "String",
+    "Date": "String",
+    "Cents": {
+      "type": "Integer",
+      "jsonType": "String",
+      "toJson": "String.valueOf({})",
+      "fromJson": "Integer.valueOf({})",
+      "db": {
+        "store": "decimal"
+      }
+    },
+    "Birthday": {
+      "type": "String",
+      "db": {
+        "store": "date"
+      }
+    },
+    "Ref": {
+      "type": "String",
+      "db": {
+        "store": "objectId"
+      }
+    }
+  },
+  "includeNulls": false,
+  "outputDir": "src/main/java/dev/graphlink/data/nulls",
+  "mongodbConfig": {
+    "includeNulls": true,
+    "java": {
+      "packageName": "dev.graphlink.data.nulls"
+    }
+  }
+}

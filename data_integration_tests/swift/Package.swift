@@ -6,6 +6,7 @@ let package = Package(
     platforms: [.macOS(.v13)],
     targets: [
         .target(name: "Store"),
-        .executableTarget(name: "StoreTests", dependencies: ["Store"], path: "Tests/StoreTests"),
+        .target(name: "StoreNulls"),
+        .executableTarget(name: "StoreTests", dependencies: ["Store", "StoreNulls"], path: "Tests/StoreTests"),
     ]
 )

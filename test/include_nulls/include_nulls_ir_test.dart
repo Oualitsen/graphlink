@@ -1,6 +1,7 @@
 import 'package:graphlink/src/config.dart';
 import 'package:graphlink/src/exceptions/parse_exception.dart';
 import 'package:graphlink/src/model/gl_field.dart';
+import 'package:graphlink/src/grammar_factory.dart';
 import 'package:graphlink/src/model/gl_queries.dart';
 import 'package:graphlink/src/model/new_parser/gl_parser.dart';
 import 'package:graphlink/src/parser_extensions/gl_grammar_include_nulls_extension.dart';
@@ -289,10 +290,105 @@ $_profile''';
     final g = _parse(schema.replaceFirst('type Query { user(profile: ProfileInput, plain: PlainInput): User }', ''));
     Set<String> omittable(String name, [GLQueryType type = GLQueryType.query]) =>
         g.omittableVariablesOf(g.queries[GLOperationKey(name, type)]!);
-    expect([for (final f in g.inputs['ProfileInput']!.fields) if (f.leavesNullOut) f.name.token], ['age']);
+    expect([for (final f in g.inputs['ProfileInput']!.fields) if (f.leavesNullOut(storing: false)) f.name.token], ['age']);
     expect(omittable('search'), {'term'});
     expect(omittable('send', GLQueryType.mutation), {'note'});
     expect(omittable('directory'), {'entriesFilter', 'entriesPage'});
+  });
+
+  group('the stored documents', () {
+    const schema = '''
+input A { plain: String yes: String @glIncludeNulls no: String @glIncludeNulls(if: false) id: ID! }
+input On @glIncludeNulls { plain: String no: String @glIncludeNulls(if: false) }
+input Off @glIncludeNulls(if: false) { plain: String yes: String @glIncludeNulls }
+input Choice @oneOf { a: String b: Int }
+type User { id: ID! name: String nick: String @glIncludeNulls }
+type Query { q(a: A, on: On, off: Off, choice: Choice, v: String): User }
+''';
+    GLParser parse({bool api = false, bool? store}) => GLParser(
+          includeNulls: api,
+          storeIncludeNulls: store,
+          generateAllFieldsFragments: true,
+          autoGenerateQueries: true,
+        )..parse(schema);
+
+    Map<String, bool> stored(Iterable<GLField> fields) => {for (final f in fields) f.name.token: f.includesStoredNulls};
+
+    test('the store setting is the top-level one when absent', () {
+      for (final api in [false, true]) {
+        final g = parse(api: api);
+        expect(g.storeIncludeNulls, api);
+        expect(stored(g.inputs['A']!.fields), _input(g, 'A'));
+        expect(stored(g.projectedTypes['User']!.fields), _type(g, 'User'));
+      }
+    });
+
+    test('true over a top-level false only changes the store', () {
+      final g = parse(store: true);
+      expect(_input(g, 'A'), {'plain': false, 'yes': true, 'no': false, 'id': false});
+      expect(stored(g.inputs['A']!.fields), {'plain': true, 'yes': true, 'no': false, 'id': false});
+      expect(_type(g, 'User'), {'id': false, 'name': false, 'nick': true});
+      expect(stored(g.projectedTypes['User']!.fields), {'id': false, 'name': true, 'nick': true});
+      expect(_arguments(g, 'q').values, everyElement(isFalse));
+    });
+
+    test('an explicit false beats a top-level true', () {
+      final g = parse(api: true, store: false);
+      expect(_input(g, 'A'), {'plain': true, 'yes': true, 'no': false, 'id': false});
+      expect(stored(g.inputs['A']!.fields), {'plain': false, 'yes': true, 'no': false, 'id': false});
+      expect(stored(g.projectedTypes['User']!.fields), {'id': false, 'name': false, 'nick': true});
+      expect(_arguments(g, 'q').values, everyElement(isTrue));
+    });
+
+    test('the directive of a field, input or type beats the setting on both sides', () {
+      for (final api in [false, true]) {
+      final store = !api;
+        final g = parse(api: api, store: store);
+        for (final answer in [_input(g, 'On'), stored(g.inputs['On']!.fields)]) {
+          expect(answer, {'plain': true, 'no': false});
+        }
+        for (final answer in [_input(g, 'Off'), stored(g.inputs['Off']!.fields)]) {
+          expect(answer, {'plain': false, 'yes': true});
+        }
+      }
+    });
+
+    test('a oneOf input and a required field never store a null', () {
+      final g = parse(api: true, store: true);
+      expect(stored(g.inputs['Choice']!.fields), {'a': false, 'b': false});
+      expect(stored(g.inputs['A']!.fields)['id'], isFalse);
+    });
+
+    test('leavesNullOut answers for the side asked', () {
+      final field = parse(store: true).inputs['A']!.getFieldByName('plain')!;
+      expect(field.leavesNullOut(storing: false), isTrue);
+      expect(field.leavesNullOut(storing: true), isFalse);
+    });
+
+    test('no marker reaches an emitted schema', () {
+      final g = parse(store: true);
+      expect(GLGraphqlSerializer(g).generateSchema(), isNot(contains('#store')));
+      expect(GLGraphqlSerializer(g).serializeInputDefinition(g.inputs['A']!, g.mode), isNot(contains('#store')));
+    });
+  });
+
+  test('mongodbConfig.includeNulls is read apart from the language', () {
+    MongodbConfig mongodb(Map<String, dynamic> extra) => MongodbConfig.fromJson({'go': {'packageName': 'db'}, ...extra});
+    expect(mongodb({}).includeNulls, isNull);
+    expect(mongodb({'includeNulls': true}).includeNulls, isTrue);
+    expect(mongodb({'includeNulls': false, 'generateAdapters': false}).includeNulls, isFalse);
+  });
+
+  test('the grammar of a config takes the store setting of mongodbConfig', () {
+    GLParser grammar(bool api, bool? store) => createGrammar(GeneratorConfig.fromJson({
+          'includeNulls': api,
+          'mongodbConfig': {'go': {'packageName': 'db'}, if (store != null) 'includeNulls': store},
+        }));
+    expect(grammar(false, null).storeIncludeNulls, isFalse);
+    expect(grammar(true, null).storeIncludeNulls, isTrue);
+    expect(grammar(false, true).storeIncludeNulls, isTrue);
+    expect(grammar(true, false).storeIncludeNulls, isFalse);
+    expect(grammar(true, false).includeNulls, isTrue);
   });
 
   test('the directive reaches no emitted schema or query text', () {

@@ -135,10 +135,10 @@ class SwiftJsonCodec extends GLJsonCodec {
     final typeName = !scope.storing && context is GLTypeDefinition ? context.jsonTypeName : null;
     final entries = [
       if (typeName != null) '"__typename": "$typeName"',
-      ...fields.where((f) => !f.leavesNullOut).map((f) => '"${wireKeyOf(scope, f)}": ${toExpr(f.type, f.codeName, scope: forField(scope, f))}'),
+      ...fields.where((f) => !f.leavesNullOut(storing: scope.storing)).map((f) => '"${wireKeyOf(scope, f)}": ${toExpr(f.type, f.codeName, scope: forField(scope, f))}'),
     ];
     final literal = entries.isEmpty ? '[:]' : '[\n${entries.join(',\n').ident()},\n]';
-    final omittable = fields.where((f) => f.leavesNullOut);
+    final omittable = fields.where((f) => f.leavesNullOut(storing: scope.storing));
     final statements = [
       if (omittable.isEmpty)
         'return ${flattenColumns(scope, literal, fields)}'

@@ -177,6 +177,14 @@ for (name, body) in numberChecks {
     }
 }
 
+do {
+    let nulls = try checkStoreNulls()
+    passed += nulls.passed
+    failures += nulls.failures
+} catch {
+    failures.append("nulls: \(error)")
+}
+
 failures.forEach { print("FAILED \($0)") }
 print("\(passed) passed, \(failures.count) failed")
 exit(failures.isEmpty ? 0 : 1)
